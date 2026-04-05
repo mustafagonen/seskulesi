@@ -1,10 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { useState, useEffect } from 'react';
+import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
 import { Radio, Globe, Lock, Info } from 'lucide-react';
+import type { Room } from '@/types';
 
 interface CreateRoomModalProps {
   onClose: () => void;
@@ -12,15 +13,16 @@ interface CreateRoomModalProps {
   userName: string;
   towerId: string;
   isTowerPublic: boolean; // Kule genele açıksa, oda gizlilik seçimi aktif
+  editRoom?: Room | null; // Düzenleme modu için
 }
 
-export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPublic }: CreateRoomModalProps) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [maxParticipants, setMaxParticipants] = useState(25);
-  const [tags, setTags] = useState('');
+export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPublic, editRoom }: CreateRoomModalProps) {
+  const [name, setName] = useState(editRoom?.name || '');
+  const [description, setDescription] = useState(editRoom?.description || '');
+  const [maxParticipants, setMaxParticipants] = useState(editRoom?.maxParticipants || 25);
+  const [tags, setTags] = useState(editRoom?.tags?.join(', ') || '');
   // Kule özel ise oda da zorunlu olarak özel
-  const [isRoomPublic, setIsRoomPublic] = useState(isTowerPublic);
+  const [isRoomPublic, setIsRoomPublic] = useState(editRoom ? editRoom.isPublic : isTowerPublic);
   const [creating, setCreating] = useState(false);
   const router = require('next/navigation').useRouter();
 
@@ -29,30 +31,45 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
     setCreating(true);
 
     try {
-      const roomId = generateRoomId();
       const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
       // Kule özel ise oda her zaman özel
       const finalIsPublic = !isTowerPublic ? false : isRoomPublic;
 
-      await addDoc(collection(db, 'rooms'), {
-        id: roomId,
-        towerId,
-        name: name.trim(),
-        description: description.trim(),
-        createdBy: userId,
-        createdByName: userName,
-        createdAt: serverTimestamp(),
-        maxParticipants,
-        isPublic: finalIsPublic,
-        isQuickRoom: false,
-        activeParticipants: 0,
-        tags: tagList,
-      });
+      if (editRoom) {
+        // Düzenleme modu
+        const roomRef = doc(db, 'rooms', editRoom.id);
+        await updateDoc(roomRef, {
+          name: name.trim(),
+          description: description.trim(),
+          maxParticipants,
+          isPublic: finalIsPublic,
+          tags: tagList,
+        });
+        onClose();
+      } else {
+        // Yeni oda açma modu
+        const roomId = generateRoomId();
 
-      router.push(`/room/${roomId}`);
-      onClose();
+        await addDoc(collection(db, 'rooms'), {
+          id: roomId,
+          towerId,
+          name: name.trim(),
+          description: description.trim(),
+          createdBy: userId,
+          createdByName: userName,
+          createdAt: serverTimestamp(),
+          maxParticipants,
+          isPublic: finalIsPublic,
+          isQuickRoom: false,
+          activeParticipants: 0,
+          tags: tagList,
+        });
+
+        router.push(`/room/${roomId}`);
+        onClose();
+      }
     } catch (e) {
-      console.error('Oda oluşturma hatası:', e);
+      console.error('Oda kaydetme hatası:', e);
       setCreating(false);
     }
   };
@@ -106,8 +123,8 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
             <Radio size={20} color="var(--accent-primary)" />
           </div>
           <div>
-            <h2 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.25rem', fontWeight: 800 }}>Yeni Oda Oluştur</h2>
-            <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Bu kule içinde yeni bir sesli alan aç.</p>
+            <h2 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.25rem', fontWeight: 800 }}>{editRoom ? 'Odayı Düzenle' : 'Yeni Oda Oluştur'}</h2>
+            <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>{editRoom ? 'Odanın ayarlarını güncelle.' : 'Bu kule içinde yeni bir sesli alan aç.'}</p>
           </div>
         </div>
 
@@ -249,7 +266,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
             style={{ flex: 2, borderRadius: 12, fontWeight: 700 }}
             disabled={!name.trim() || creating}
           >
-            {creating ? 'Oluşturuluyor...' : 'Odayı Kur'}
+            {creating ? 'Kaydediliyor...' : editRoom ? 'KAYDET' : 'Odayı Kur'}
           </button>
         </div>
       </div>

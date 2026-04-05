@@ -178,20 +178,23 @@ export default function GardenPage() {
               }}>
                 <div style={{ width: 36, flexShrink: 0 }}>
                   {showAvatar && (
-                    <div style={{ 
-                      width: 36, 
-                      height: 36, 
-                      borderRadius: 12, 
-                      background: 'linear-gradient(135deg, var(--accent-primary), #d97706)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 12,
-                      fontWeight: 800,
-                      color: '#000'
-                    }}>
-                      {getInitials(msg.senderName)}
-                    </div>
+                    <Link href={`/profile/${msg.senderId}`} style={{ textDecoration: 'none' }}>
+                      <div style={{ 
+                        width: 36, 
+                        height: 36, 
+                        borderRadius: 12, 
+                        background: 'linear-gradient(135deg, var(--accent-primary), #d97706)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        fontSize: 12,
+                        fontWeight: 800,
+                        color: '#000',
+                        cursor: 'pointer'
+                      }}>
+                        {getInitials(msg.senderName)}
+                      </div>
+                    </Link>
                   )}
                 </div>
                 <div style={{ 
@@ -202,7 +205,20 @@ export default function GardenPage() {
                 }}>
                   {showAvatar && (
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 4 }}>
-                      <span style={{ fontSize: 13, fontWeight: 700 }}>{msg.senderName}</span>
+                      <Link 
+                        href={`/profile/${msg.senderId}`} 
+                        style={{ 
+                          fontSize: 13, 
+                          fontWeight: 700, 
+                          color: 'inherit', 
+                          textDecoration: 'none',
+                          cursor: 'pointer' 
+                        }}
+                        onMouseEnter={(e: any) => (e.currentTarget.style.textDecoration = 'underline')}
+                        onMouseLeave={(e: any) => (e.currentTarget.style.textDecoration = 'none')}
+                      >
+                        {msg.senderName}
+                      </Link>
                       <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                         {msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}
                       </span>

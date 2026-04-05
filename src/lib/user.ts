@@ -38,6 +38,49 @@ export async function generateUniqueId(displayName: string): Promise<string> {
 }
 
 /**
+ * Check if a nickname is unique (not taken by another user)
+ */
+export async function isNicknameUnique(nickname: string, excludeUid?: string): Promise<boolean> {
+  const nick = nickname.toLowerCase().trim();
+  const q = query(collection(db, 'users'), where('nickname', '==', nick));
+  const snap = await getDocs(q);
+  
+  if (snap.empty) return true;
+  if (excludeUid && snap.docs[0].id === excludeUid) return true;
+  
+  return false;
+}
+
+/**
+ * Update user nickname
+ */
+export async function updateUserNickname(uid: string, nickname: string): Promise<void> {
+  const userRef = doc(db, 'users', uid);
+  await setDoc(userRef, { 
+    nickname: nickname.toLowerCase().trim(),
+    updatedAt: serverTimestamp() 
+  }, { merge: true });
+}
+
+/**
+ * Update user settings
+ */
+export async function updateUserSettings(uid: string, settings: Partial<UserSettings>): Promise<void> {
+  const userRef = doc(db, 'users', uid);
+  const snap = await getDoc(userRef);
+  
+  if (!snap.exists()) return;
+  
+  const currentData = snap.data() as UserProfile;
+  const newSettings = { ...currentData.settings, ...settings };
+  
+  await setDoc(userRef, { 
+    settings: newSettings,
+    updatedAt: serverTimestamp() 
+  }, { merge: true });
+}
+
+/**
  * Ensure a user has a profile in Firestore and return it
  */
 export async function ensureUserProfile(user: { id: string; name?: string | null; email?: string | null; image?: string | null }): Promise<UserProfile> {

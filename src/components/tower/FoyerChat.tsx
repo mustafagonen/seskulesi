@@ -5,6 +5,7 @@ import { collection, query, orderBy, limit, onSnapshot, addDoc, serverTimestamp 
 import { db } from '@/lib/firebase';
 import { useSession } from 'next-auth/react';
 import { MessageSquare, Send, Sparkles } from 'lucide-react';
+import Link from 'next/link';
 import { formatTimestamp } from '@/lib/utils';
 
 import { isSuper } from '@/lib/roles';
@@ -21,7 +22,7 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
 
-  const isHarbis = userRole === 'harbis' && !isSuper(session?.user?.email);
+  const canAnnounce = isSuper(session?.user?.email) || userRole === 'founder' || userRole === 'commander';
 
   useEffect(() => {
     const q = query(
@@ -39,13 +40,13 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
   }, [towerId]);
 
   const sendMessage = async () => {
-    if (!input.trim() || !session || sending || isHarbis) return;
+    if (!input.trim() || !session || sending || !canAnnounce) return;
     setSending(true);
     try {
       await addDoc(collection(db, 'towers', towerId, 'foyerMessages'), {
         text: input.trim(),
         senderId: session.user.id || session.user.email,
-        senderName: session.user.name,
+        senderName: session.user.nickname || session.user.name,
         createdAt: serverTimestamp(),
       });
       setInput('');
@@ -71,20 +72,52 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
       <div style={{ flex: 1, overflowY: 'auto', padding: '20px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {messages.map((msg) => (
           <div key={msg.id} style={{ alignSelf: msg.senderId === (session?.user?.id || session?.user?.email) ? 'flex-end' : 'flex-start', maxWidth: '80%' }}>
-            <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '4px', display: 'flex', gap: '8px' }}>
-              <strong>{msg.senderName}</strong>
-              <span>{msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}</span>
-            </div>
-            <div style={{ 
-              padding: '10px 16px', 
-              borderRadius: '12px', 
-              background: msg.senderId === (session?.user?.id || session?.user?.email) ? 'var(--accent-primary-muted)' : 'var(--bg-elevated)',
-              color: 'var(--text-primary)',
-              fontSize: '13px',
-              border: msg.senderId === (session?.user?.id || session?.user?.email) ? '1px solid var(--accent-primary-muted)' : '1px solid var(--border-subtle)',
-            }}>
-              {msg.text}
-            </div>
+            {msg.type === 'system' ? (
+              <div style={{
+                padding: '8px 16px',
+                borderRadius: '8px',
+                background: 'rgba(255,255,255,0.03)',
+                color: 'var(--text-muted)',
+                fontSize: '12px',
+                fontStyle: 'italic',
+                borderLeft: '2px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}>
+                <Sparkles size={14} color="var(--accent-primary)" />
+                {msg.text}
+              </div>
+            ) : (
+              <>
+                <div style={{ fontSize: '10px', color: 'var(--text-muted)', marginBottom: '4px', display: 'flex', gap: '8px' }}>
+                  <Link 
+                    href={`/profile/${msg.senderId}`} 
+                    style={{ 
+                      textDecoration: 'none', 
+                      color: msg.senderId === (session?.user?.id || session?.user?.email) ? 'var(--accent-primary)' : 'inherit',
+                      fontWeight: 800,
+                      cursor: 'pointer'
+                    }}
+                    onMouseEnter={(e: React.MouseEvent<HTMLAnchorElement>) => (e.currentTarget.style.textDecoration = 'underline')}
+                    onMouseLeave={(e: React.MouseEvent<HTMLAnchorElement>) => (e.currentTarget.style.textDecoration = 'none')}
+                  >
+                    {msg.senderName}
+                  </Link>
+                  <span>{msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}</span>
+                </div>
+                <div style={{ 
+                  padding: '10px 16px', 
+                  borderRadius: '12px', 
+                  background: msg.senderId === (session?.user?.id || session?.user?.email) ? 'var(--accent-primary-muted)' : 'var(--bg-elevated)',
+                  color: 'var(--text-primary)',
+                  fontSize: '13px',
+                  border: msg.senderId === (session?.user?.id || session?.user?.email) ? '1px solid var(--accent-primary-muted)' : '1px solid var(--border-subtle)',
+                }}>
+                  {msg.text}
+                </div>
+              </>
+            )}
           </div>
         ))}
         {messages.length === 0 && (
@@ -100,45 +133,60 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
       </div>
 
       {/* Input Area */}
-      <div style={{ padding: '16px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
-        <div style={{ 
-          display: 'flex', 
-          gap: '10px', 
-          background: isHarbis ? 'rgba(239,68,68,0.05)' : 'var(--bg-elevated)', 
-          padding: '6px', 
-          borderRadius: '16px', 
-          border: isHarbis ? '1px solid rgba(239,68,68,0.2)' : '1px solid var(--border-subtle)',
-          opacity: isHarbis ? 0.8 : 1
-        }}>
-          <input
-            type="text"
-            placeholder={isHarbis ? "Cezalı olduğunuz için mesaj gönderemezsiniz." : "Kuleye bir selam ver..."}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
-            disabled={isHarbis}
-            style={{ flex: 1, background: 'transparent', border: 'none', color: isHarbis ? '#EF4444' : 'var(--text-primary)', padding: '0 12px', outline: 'none', fontSize: '13px', cursor: isHarbis ? 'not-allowed' : 'text' }}
-          />
-          <button 
-            onClick={sendMessage}
-            disabled={!input.trim() || sending || isHarbis}
-            style={{ 
-              width: '40px', 
-              height: '40px', 
-              borderRadius: '12px', 
-              background: isHarbis ? '#EF444433' : 'var(--accent-primary)', 
-              border: 'none', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center',
-              cursor: isHarbis ? 'not-allowed' : 'pointer',
-              opacity: !input.trim() || sending || isHarbis ? 0.3 : 1
-            }}
-          >
-            <Send size={18} color={isHarbis ? '#EF4444' : "#000"} />
-          </button>
+      {canAnnounce ? (
+        <div style={{ padding: '16px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
+          <div style={{ 
+            display: 'flex', 
+            gap: '10px', 
+            background: 'var(--bg-elevated)', 
+            padding: '6px', 
+            borderRadius: '16px', 
+            border: '1px solid var(--border-subtle)',
+          }}>
+            <input
+              type="text"
+              placeholder="Kule panosuna duyuru yayınla..."
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && sendMessage()}
+              style={{ flex: 1, background: 'transparent', border: 'none', color: 'var(--text-primary)', padding: '0 12px', outline: 'none', fontSize: '13px' }}
+            />
+            <button 
+              onClick={sendMessage}
+              disabled={!input.trim() || sending}
+              style={{ 
+                width: '40px', 
+                height: '40px', 
+                borderRadius: '12px', 
+                background: 'var(--accent-primary)', 
+                border: 'none', 
+                display: 'flex', 
+                alignItems: 'center', 
+                justifyContent: 'center',
+                cursor: 'pointer',
+                opacity: !input.trim() || sending ? 0.3 : 1
+              }}
+            >
+              <Send size={18} color="#000" />
+            </button>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div style={{ 
+          padding: '16px', 
+          borderTop: '1px solid var(--border-subtle)', 
+          background: 'var(--bg-surface)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '8px'
+        }}>
+          <Sparkles size={16} color="var(--text-muted)" />
+          <span style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 500 }}>
+            Sadece yetkililer duyuru yayınlayabilir.
+          </span>
+        </div>
+      )}
     </div>
   );
 }

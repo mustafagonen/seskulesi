@@ -2,6 +2,7 @@
 
 import { signIn } from 'next-auth/react';
 import { useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 
 interface GoogleSignInButtonProps {
   callbackUrl?: string;
@@ -10,15 +11,19 @@ interface GoogleSignInButtonProps {
 }
 
 export function GoogleSignInButton({
-  callbackUrl = '/lobby',
+  callbackUrl: propsCallbackUrl,
   size = 'md',
   label = 'Google ile Giriş Yap',
 }: GoogleSignInButtonProps) {
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
+
+  // Use callbackUrl from props or searchParams (from login page) or default to lobby
+  const finalCallbackUrl = propsCallbackUrl || searchParams.get('callbackUrl') || '/lobby';
 
   const handleSignIn = async () => {
     setLoading(true);
-    await signIn('google', { callbackUrl });
+    await signIn('google', { callbackUrl: finalCallbackUrl });
   };
 
   const sizes = {

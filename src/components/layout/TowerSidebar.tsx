@@ -16,13 +16,13 @@ export function TowerSidebar() {
       style={{
         width: 72,
         height: '100vh',
-        background: 'var(--bg-elevated)',
+        background: 'var(--sidebar-tower-bg)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
         padding: '12px 0',
         gap: 8,
-        borderRight: '1px solid var(--border-subtle)',
+        borderRight: '1px solid rgba(0,0,0,0.1)',
         flexShrink: 0,
         zIndex: 10,
         overflowY: 'auto',
@@ -41,7 +41,7 @@ export function TowerSidebar() {
 
       {/* Sadece üye olduğun kuleler */}
       {joinedTowers.length > 0 && (
-        <div style={{ width: 32, height: 2, background: 'var(--border-subtle)', margin: '4px 0', borderRadius: 1 }} />
+        <div style={{ width: 32, height: 2, background: 'rgba(0,0,0,0.15)', margin: '4px 0', borderRadius: 1 }} />
       )}
 
       {joinedTowers.map((tower) => (
@@ -125,7 +125,7 @@ function TowerNavItem({ active, onClick, icon, initials, label, color, href, isA
             background: active ? 'var(--bg-active)' : (isHovered ? 'var(--bg-hover)' : 'var(--bg-surface)'),
             color: (active || isHovered) 
               ? 'var(--text-contrast)' 
-              : (isAction ? 'var(--color-success)' : 'var(--text-secondary)'),
+              : (isAction ? 'var(--color-success)' : 'var(--text-primary)'),
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',

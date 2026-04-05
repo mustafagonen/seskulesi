@@ -3,10 +3,10 @@
 import { useState, useEffect } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import {
-  Hash, MessageSquare, Plus, LogOut, Settings,
+  Hash, MessageSquare, Plus, LogOut, Settings, PhoneOff,
   Mic, MicOff, Volume2, VolumeX, Circle, Zap, Castle,
   Radio, Play, Activity, Compass
 } from 'lucide-react';
@@ -21,6 +21,8 @@ import { CreateRoomModal } from '@/components/room/CreateRoomModal';
 import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
 import Tooltip from '@/components/ui/Tooltip';
 import { isSuper, hasPermission, getRoleColor, getRoleLabel } from '@/lib/roles';
+import { useVoiceGlobal } from '@/providers/VoiceProvider';
+import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 
 interface SidebarProps {
   activeRoom?: string;
@@ -30,8 +32,11 @@ export function Sidebar({ activeRoom }: SidebarProps) {
   const { data: session } = useSession();
   const { activeTowerId, setActiveTowerId, joinedTowers } = useTower();
   const pathname = usePathname();
-  const [isMuted, setIsMuted] = useState(false);
-  const [isDeafened, setIsDeafened] = useState(false);
+  const router = useRouter();
+  
+  const { activeRoomId, participants, isMuted, setIsMuted, isDeafened, setIsDeafened, leaveRoom } = useVoiceGlobal();
+  const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [tower, setTower] = useState<Tower | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [innerGardens, setInnerGardens] = useState<InnerGarden[]>([]);
@@ -301,70 +306,136 @@ export function Sidebar({ activeRoom }: SidebarProps) {
             </div>
 
             {rooms.map((room) => {
-              const isActive = pathname.includes(`/room/${room.id}`);
+              const isActiveRoute = pathname.includes(`/room/${room.id}`);
+              const isVoiceConnected = activeRoomId === room.id;
               const hasParticipants = (room.activeParticipants || 0) > 0;
               
               return (
-                <Link
-                  key={room.id}
-                  href={`/room/${room.id}`}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    padding: '10px 12px',
-                    borderRadius: 14,
-                    marginBottom: 6,
-                    fontSize: 14,
-                    fontWeight: isActive ? 700 : 500,
-                    color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    background: isActive ? 'var(--bg-active)' : 'transparent',
-                    border: isActive ? '1px solid rgba(245,158,11,0.5)' : '1px solid var(--border-subtle)',
-                    transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
-                    textDecoration: 'none',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    boxShadow: isActive ? '0 4px 15px rgba(245,158,11,0.25), 0 0 12px rgba(245,158,11,0.15)' : 'none',
-                  }}
-                  className="sidebar-room-card"
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    <div style={{
+                <div key={room.id} style={{ marginBottom: 6 }}>
+                  <Link
+                    href={`/room/${room.id}`}
+                    onClick={(e) => {
+                      if (activeRoomId && activeRoomId !== room.id) {
+                        e.preventDefault();
+                        setPendingRoomId(room.id);
+                      }
+                    }}
+                    style={{
                       display: 'flex',
                       alignItems: 'center',
-                      justifyContent: 'center',
-                      width: 24,
-                      height: 24,
-                      borderRadius: 8,
-                      background: isActive ? 'var(--accent-primary-muted)' : 'var(--sidebar-hover)',
-                      color: isActive ? 'var(--accent-primary)' : 'var(--text-muted)',
-                    }}>
-                      {isActive ? <Radio size={15} /> : <Hash size={15} />}
-                    </div>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {room.name}
-                    </span>
-                  </div>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {hasParticipants && (
+                      justifyContent: 'space-between',
+                      padding: '10px 12px',
+                      borderRadius: 14,
+                      fontSize: 14,
+                      fontWeight: isActiveRoute ? 700 : 500,
+                      color: isActiveRoute ? 'var(--text-primary)' : 'var(--text-secondary)',
+                      background: isActiveRoute ? 'var(--bg-active)' : 'transparent',
+                      border: isActiveRoute ? '1px solid rgba(245,158,11,0.5)' : '1px solid var(--border-subtle)',
+                      transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                      textDecoration: 'none',
+                      position: 'relative',
+                      overflow: 'hidden',
+                      boxShadow: isActiveRoute ? '0 4px 15px rgba(245,158,11,0.25), 0 0 12px rgba(245,158,11,0.15)' : 'none',
+                    }}
+                    className="sidebar-room-card"
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                       <div style={{
                         display: 'flex',
                         alignItems: 'center',
-                        gap: 4,
-                        padding: '2px 6px',
-                        background: 'rgba(16,185,129,0.1)',
-                        color: '#10B981',
-                        borderRadius: 6,
-                        fontSize: 10,
-                        fontWeight: 700
+                        justifyContent: 'center',
+                        width: 24,
+                        height: 24,
+                        borderRadius: 8,
+                        background: (isActiveRoute || isVoiceConnected) ? 'var(--accent-primary-muted)' : 'var(--sidebar-hover)',
+                        color: (isActiveRoute || isVoiceConnected) ? 'var(--accent-primary)' : 'var(--text-muted)',
                       }}>
-                        <div className="status-dot online" style={{ width: 4, height: 4 }} />
-                        {room.activeParticipants}
+                        {(isActiveRoute || isVoiceConnected) ? <Radio size={15} /> : <Hash size={15} />}
                       </div>
-                    )}
-                  </div>
-                </Link>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {room.name}
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      {hasParticipants && !isVoiceConnected && (
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          padding: '2px 6px',
+                          background: 'rgba(16,185,129,0.1)',
+                          color: '#10B981',
+                          borderRadius: 6,
+                          fontSize: 10,
+                          fontWeight: 700
+                        }}>
+                          <div className="status-dot online" style={{ width: 4, height: 4 }} />
+                          {room.activeParticipants}
+                        </div>
+                      )}
+                    </div>
+                  </Link>
+
+                  {/* Connected Participants List List under the room */}
+                  {isVoiceConnected && participants.length > 0 && (
+                    <div style={{ 
+                      marginTop: 4, 
+                      paddingLeft: 16, 
+                      display: 'flex', 
+                      flexDirection: 'column', 
+                      gap: 4 
+                    }}>
+                      {participants.map(p => (
+                        <div key={p.identity} style={{ 
+                          display: 'flex', 
+                          alignItems: 'center', 
+                          gap: 8,
+                          padding: '4px 8px',
+                          borderRadius: 8,
+                          background: 'rgba(255,255,255,0.02)'
+                        }}>
+                          <div style={{
+                            width: 24, height: 24,
+                            borderRadius: '50%',
+                            background: 'var(--accent-primary)',
+                            color: '#000',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: 10,
+                            fontWeight: 800,
+                            position: 'relative'
+                          }}>
+                            {getInitials(p.name || p.identity)}
+                            {!p.isMicrophoneEnabled && (
+                              <div style={{
+                                position: 'absolute',
+                                bottom: -2, right: -2,
+                                background: 'var(--color-danger)',
+                                borderRadius: '50%',
+                                padding: 1,
+                                border: '1px solid var(--bg-surface)'
+                              }}>
+                                <MicOff size={8} color="#fff" />
+                              </div>
+                            )}
+                          </div>
+                          <span style={{ 
+                            fontSize: 12, 
+                            color: p.isSpeaking ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                            fontWeight: p.isSpeaking ? 700 : 500,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}>
+                            {p.name || p.identity}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               );
             })}
             
@@ -429,108 +500,116 @@ export function Sidebar({ activeRoom }: SidebarProps) {
         {session ? (
           <>
             {/* Kullanıcı bilgisi */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                padding: '8px',
-                borderRadius: 8,
-                marginBottom: 6,
-              }}
-            >
-              <div style={{ position: 'relative' }}>
-                {/* Advanced Cadet Icon (Dynamic Color + Scanning Glow) */}
-                <div
-                  style={{
-                    width: 42,
-                    height: 42,
-                    borderRadius: 16,
-                    background: 'var(--bg-elevated)',
-                    border: `2px solid ${tower?.bannerColor || 'var(--accent-primary)'}`,
-                    boxShadow: tower?.bannerColor 
-                      ? `0 0 15px ${tower.bannerColor}66, inset 0 0 10px ${tower.bannerColor}44`
-                      : `0 0 15px var(--accent-primary-glow), inset 0 0 10px var(--accent-primary-muted)`,
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 15,
-                    fontWeight: 900,
-                    color: tower?.bannerColor || 'var(--accent-primary)',
-                    fontFamily: 'Outfit, sans-serif',
-                    position: 'relative',
-                    overflow: 'hidden',
-                    transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
-                  }}
-                  className="animate-glow-pulse"
-                >
-                  {/* Internal Scanning Glow Line */}
-                  <div style={{
-                    position: 'absolute',
-                    top: '-100%',
-                    left: 0,
-                    width: '100%',
-                    height: '50%',
-                    background: `linear-gradient(to bottom, transparent, ${(tower?.bannerColor || 'var(--accent-primary)')}33, transparent)`,
-                    animation: 'scan-line 3s linear infinite',
-                    pointerEvents: 'none'
-                  }} />
+            <Tooltip content="Profil Ayarları" position="top" style={{ width: '100%' }}>
+              <Link
+                href="/profile"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '8px',
+                  borderRadius: 8,
+                  marginBottom: 6,
+                  textDecoration: 'none',
+                  transition: 'all 0.2s ease',
+                }}
+                className="sidebar-user-info"
+                onMouseEnter={(e) => (e.currentTarget.style.background = 'var(--bg-hover)')}
+                onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}
+              >
+                <div style={{ position: 'relative' }}>
+                  {/* Advanced Cadet Icon (Dynamic Color + Scanning Glow) */}
+                  <div
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 16,
+                      background: 'var(--bg-elevated)',
+                      border: `2px solid ${tower?.bannerColor || 'var(--accent-primary)'}`,
+                      boxShadow: tower?.bannerColor 
+                        ? `0 0 15px ${tower.bannerColor}66, inset 0 0 10px ${tower.bannerColor}44`
+                        : `0 0 15px var(--accent-primary-glow), inset 0 0 10px var(--accent-primary-muted)`,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: 15,
+                      fontWeight: 900,
+                      color: tower?.bannerColor || 'var(--accent-primary)',
+                      fontFamily: 'Outfit, sans-serif',
+                      position: 'relative',
+                      overflow: 'hidden',
+                      transition: 'all 0.4s cubic-bezier(0.4, 0, 0.2, 1)',
+                    }}
+                    className="animate-glow-pulse"
+                  >
+                    {/* Internal Scanning Glow Line */}
+                    <div style={{
+                      position: 'absolute',
+                      top: '-100%',
+                      left: 0,
+                      width: '100%',
+                      height: '50%',
+                      background: `linear-gradient(to bottom, transparent, ${(tower?.bannerColor || 'var(--accent-primary)')}33, transparent)`,
+                      animation: 'scan-line 3s linear infinite',
+                      pointerEvents: 'none'
+                    }} />
 
-                  {/* Subtle inner border */}
-                  <div style={{
-                    position: 'absolute',
-                    inset: 2,
-                    borderRadius: 9,
-                    border: '1px solid var(--border-subtle)',
-                    pointerEvents: 'none'
+                    {/* Subtle inner border */}
+                    <div style={{
+                      position: 'absolute',
+                      inset: 2,
+                      borderRadius: 9,
+                      border: '1px solid var(--border-subtle)',
+                      pointerEvents: 'none'
+                    }} />
+                    
+                    <span style={{ position: 'relative', zIndex: 2 }}>
+                      {getInitials(session.user?.nickname || session.user?.name || 'C')}
+                    </span>
+                  </div>
+                  <span className="status-dot online" style={{ 
+                    bottom: -2, 
+                    right: -2, 
+                    border: '2px solid var(--bg-primary)',
+                    zIndex: 3,
+                    width: 10,
+                    height: 10,
+                    background: tower?.bannerColor || '#10B981' // Sync dot color too? User might prefer 
                   }} />
-                  
-                  <span style={{ position: 'relative', zIndex: 2 }}>
-                    {getInitials(session.user?.name || 'C')}
-                  </span>
                 </div>
-                <span className="status-dot online" style={{ 
-                  bottom: -2, 
-                  right: -2, 
-                  border: '2px solid var(--bg-primary)',
-                  zIndex: 3,
-                  width: 10,
-                  height: 10,
-                  background: tower?.bannerColor || '#10B981' // Sync dot color too? User might prefer 
-                }} />
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div
-                  style={{
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: 'var(--text-primary)',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                    letterSpacing: '-0.01em'
-                  }}
-                >
-                  {session.user?.name}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontSize: 13,
+                      fontWeight: 700,
+                      color: 'var(--text-primary)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      letterSpacing: '-0.01em'
+                    }}
+                  >
+                    {session.user?.nickname || session.user?.name}
+                  </div>
+                  <div style={{ 
+                    fontSize: 10, 
+                    fontWeight: 800, 
+                    color: getRoleColor(userMember?.role || 'cadet'),
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.05em',
+                    opacity: 0.9,
+                    background: 'var(--bg-elevated)',
+                    border: `1px solid ${getRoleColor(userMember?.role || 'cadet')}33`,
+                    borderRadius: 4,
+                    padding: '2px 6px',
+                    display: 'inline-block',
+                    marginTop: 2
+                  }}>
+                    {getRoleLabel(userMember?.role || 'cadet')} • Ayarlar
+                  </div>
                 </div>
-                <div style={{ 
-                  fontSize: 10, 
-                  fontWeight: 800, 
-                  color: getRoleColor(userMember?.role || 'cadet'),
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.05em',
-                  opacity: 0.9,
-                  background: 'var(--bg-elevated)',
-                  border: `1px solid ${getRoleColor(userMember?.role || 'cadet')}33`,
-                  borderRadius: 4,
-                  padding: '2px 6px',
-                  display: 'inline-block',
-                  marginTop: 2
-                }}>
-                  {getRoleLabel(userMember?.role || 'cadet')} • Çevrimiçi
-                </div>
-              </div>
-            </div>
+              </Link>
+            </Tooltip>
 
             {/* Ses kontrolleri + ayarlar */}
             <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
@@ -554,6 +633,26 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                   {isDeafened ? <VolumeX size={15} color="var(--color-danger)" /> : <Volume2 size={15} />}
                 </button>
               </Tooltip>
+              <Tooltip content="Profil Ayarları" position="top" style={{ flex: 1 }}>
+                <Link
+                  href="/profile"
+                  className="btn btn-icon btn-ghost"
+                  style={{ width: '100%', display: 'flex' }}
+                >
+                  <Settings size={15} />
+                </Link>
+              </Tooltip>
+              {activeRoomId && (
+                <Tooltip content="Odadan Çık" position="top" style={{ flex: 1 }}>
+                  <button
+                    onClick={() => setShowLeaveConfirm(true)}
+                    className="btn btn-icon btn-ghost"
+                    style={{ width: '100%' }}
+                  >
+                    <PhoneOff size={15} color="var(--color-danger)" />
+                  </button>
+                </Tooltip>
+              )}
               <ThemeToggle style={{ flex: 1 }} />
               <Tooltip content="Çıkış yap" position="top" style={{ flex: 1 }}>
                 <button
@@ -576,6 +675,29 @@ export function Sidebar({ activeRoom }: SidebarProps) {
           </div>
         )}
       </div>
+
+      {showLeaveConfirm && (
+        <ConfirmLeaveModal
+          onConfirm={() => {
+            leaveRoom();
+            setShowLeaveConfirm(false);
+          }}
+          onCancel={() => setShowLeaveConfirm(false)}
+        />
+      )}
+
+      {pendingRoomId && (
+        <ConfirmLeaveModal
+          onConfirm={() => {
+            leaveRoom();
+            setPendingRoomId(null);
+            router.push(`/room/${pendingRoomId}`);
+          }}
+          onCancel={() => setPendingRoomId(null)}
+          title="Oda Değiştirilecek"
+          description="Şu anki sesli odanızı terk edip başka bir odaya katılmak istediğinize emin misiniz?"
+        />
+      )}
     </aside>
   );
 }

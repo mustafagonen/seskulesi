@@ -19,6 +19,7 @@ export interface UserProfile {
   uid: string;
   uniqueId: string; // Örn: ali#5566
   displayName: string;
+  nickname?: string;
   email: string;
   photoURL?: string;
   createdAt: Timestamp;

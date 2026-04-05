@@ -24,8 +24,10 @@ import {
   MessageSquare, ChevronRight, ChevronLeft,
   Users, Send, Shield, Settings, Castle
 } from 'lucide-react';
+import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
 import Link from 'next/link';
+import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 import Image from 'next/image';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
@@ -53,16 +55,30 @@ export default function RoomPage() {
   const [userMember, setUserMember] = useState<any>(null);
 
   // Kullanıcı bilgileri
-  const participantName = isGuest ? guestName : (session?.user?.name || 'Kullanıcı');
+  const participantName = isGuest ? guestName : (session?.user?.nickname || session?.user?.name || 'Kullanıcı');
   const participantId = isGuest
     ? (typeof window !== 'undefined' ? JSON.parse(sessionStorage.getItem('guestUser') || '{}').id || `guest_${Date.now()}` : `guest_${Date.now()}`)
     : (session?.user?.id || session?.user?.email || `user_${Date.now()}`);
 
   const userEmail = session?.user?.email;
 
+  const { activeRoomId, joinRoom } = useVoiceGlobal();
+
+  const [isLeaving, setIsLeaving] = useState(false);
+  const hasAttemptedJoin = useRef(false);
+
+  useEffect(() => {
+    // Only join automatically if we haven't joined yet and have a token
+    if (token && !activeRoomId && !isLeaving && !hasAttemptedJoin.current) {
+      joinRoom(roomId, token);
+      hasAttemptedJoin.current = true;
+    }
+  }, [token, activeRoomId, roomId, joinRoom, isLeaving]);
+
   useEffect(() => {
     if (!isGuest && !session) {
-      router.push('/login');
+      const currentUrl = encodeURIComponent(`/room/${roomId}`);
+      router.push(`/login?callbackUrl=${currentUrl}`);
       return;
     }
 
@@ -196,27 +212,59 @@ export default function RoomPage() {
     );
   }
 
+
+
+  if (isLeaving) {
+    return (
+      <div style={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <p style={{ color: 'var(--text-secondary)' }}>Odadan ayrılıyorsunuz...</p>
+      </div>
+    );
+  }
+
+  if (activeRoomId !== roomId) {
+    return (
+      <div
+        style={{
+          height: '100%',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 20,
+        }}
+      >
+        <p style={{ color: 'var(--text-secondary)' }}>
+          {hasAttemptedJoin.current ? 'Ses kanalından ayrıldınız.' : 'Ses sunucusuna bağlanılıyor...'}
+        </p>
+        {hasAttemptedJoin.current && (
+           <button 
+             onClick={() => {
+               hasAttemptedJoin.current = false;
+               // Trigger re-render to fire useEffect
+               setIsLeaving(false); 
+             }}
+             className="btn btn-primary"
+           >
+             Ses Kanalına Geri Katıl
+           </button>
+        )}
+      </div>
+    );
+  }
+
   return (
-    <LiveKitRoom
-      token={token}
-      serverUrl={process.env.NEXT_PUBLIC_LIVEKIT_URL}
-      connect={true}
-      audio={true}
-      video={false}
-      onDisconnected={() => router.push('/lobby')}
-      style={{ height: '100%' }}
-    >
-      <RoomAudioRenderer />
-       <RoomInner
-        roomId={roomId}
-        participantName={participantName}
-        participantId={participantId}
-        isGuest={isGuest}
-        roomData={roomData}
-        towerData={towerData}
-        userMember={userMember}
-      />
-    </LiveKitRoom>
+    <RoomInner
+      roomId={roomId}
+      participantName={participantName}
+      participantId={participantId}
+      isGuest={isGuest}
+      roomData={roomData}
+      towerData={towerData}
+      userMember={userMember}
+      setIsLeaving={setIsLeaving}
+      setToken={setToken}
+    />
   );
 }
 
@@ -224,10 +272,13 @@ export default function RoomPage() {
 function RoomInner({
   roomId,
   participantName,
+  participantId,
   isGuest,
   roomData,
   towerData,
   userMember,
+  setIsLeaving,
+  setToken,
 }: {
   roomId: string;
   participantName: string;
@@ -236,12 +287,13 @@ function RoomInner({
   roomData: any;
   towerData: any;
   userMember: any;
+  setIsLeaving: (v: boolean) => void;
+  setToken: (v: string | null) => void;
 }) {
-  const { localParticipant } = useLocalParticipant();
-  const participants = useParticipants();
+// Remove useLocalParticipant
+  const { participants, isMuted, setIsMuted } = useVoiceGlobal();
+  const { isDeafened, setIsDeafened } = useVoiceGlobal();
   const { data: session } = useSession();
-  const [isMuted, setIsMuted] = useState(false);
-  const [isDeafened, setIsDeafened] = useState(false);
   const [noiseSuppression, setNoiseSuppression] = useState(true);
   const [showChat, setShowChat] = useState(true);
   const router = useRouter();
@@ -254,16 +306,16 @@ function RoomInner({
 
     if (prevIds.length > 0) {
       // Yeni gelenleri bul (Kendi ID'miz hariç)
-      const joined = currentIds.filter(id => !prevIds.includes(id) && id !== localParticipant.identity);
+      const joined = currentIds.filter(id => !prevIds.includes(id) && id !== participantId);
       if (joined.length > 0) playJoinSound();
 
       // Ayrılanları bul
-      const left = prevIds.filter(id => !currentIds.includes(id) && id !== localParticipant.identity);
+      const left = prevIds.filter(id => !currentIds.includes(id) && id !== participantId);
       if (left.length > 0) playLeaveSound();
     }
 
     prevParticipantsRef.current = currentIds;
-  }, [participants, localParticipant.identity]);
+  }, [participants, participantId]);
 
   // Copy room link
   const [linkCopied, setLinkCopied] = useState(false);
@@ -275,30 +327,44 @@ function RoomInner({
 
   const toggleMute = () => {
     if (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) return;
-    localParticipant.setMicrophoneEnabled(isMuted);
     setIsMuted(!isMuted);
   };
 
   // SEFİL MUTE KONTROLÜ
   useEffect(() => {
     if (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) {
-      localParticipant.setMicrophoneEnabled(false);
       setIsMuted(true);
     }
-  }, [userMember, localParticipant, session]);
+  }, [userMember, session]);
 
   const toggleDeafen = () => {
     setIsDeafened(!isDeafened);
     // Volume control handled by RoomAudioRenderer
   };
 
-  const leaveRoom = () => {
+  const leaveRoomImpl = () => {
     if (roomData?.towerId) {
       router.push(`/tower/${roomData.towerId}`);
     } else {
       router.push('/lobby');
     }
   };
+
+  const [showConfirmLeave, setShowConfirmLeave] = useState(false);
+  const { leaveRoom } = useVoiceGlobal();
+
+  const handleLeaveClick = () => {
+    setShowConfirmLeave(true);
+  };
+
+  const confirmLeave = () => {
+    setIsLeaving(true);
+    setToken(null);
+    leaveRoom();
+    leaveRoomImpl();
+    setShowConfirmLeave(false);
+  };
+
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -480,7 +546,7 @@ function RoomInner({
 
         {/* Odayı terk et */}
         <button
-          onClick={leaveRoom}
+          onClick={handleLeaveClick}
           className="btn btn-danger"
           style={{ padding: '10px 20px' }}
           id="room-leave-btn"
@@ -489,6 +555,13 @@ function RoomInner({
           Odadan Ayrıl
         </button>
       </div>
+
+      {showConfirmLeave && (
+        <ConfirmLeaveModal 
+          onConfirm={confirmLeave}
+          onCancel={() => setShowConfirmLeave(false)}
+        />
+      )}
     </div>
   );
 }

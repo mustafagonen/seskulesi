@@ -1,0 +1,406 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useSession } from 'next-auth/react';
+import { 
+  User, Volume2, Monitor, Save, ShieldCheck, 
+  LogOut, Hash, Mail, Calendar, Loader2,
+  CheckCircle2, AlertCircle, Terminal
+} from 'lucide-react';
+import { isNicknameUnique, updateUserNickname, updateUserSettings } from '@/lib/user';
+import { toast } from 'sonner';
+import { motion, AnimatePresence } from 'framer-motion';
+
+type Tab = 'hesap' | 'ses' | 'gorunum';
+
+export default function ProfilePage() {
+  const { data: session, update } = useSession();
+  const [activeTab, setActiveTab] = useState<Tab>('hesap');
+  const [loading, setLoading] = useState(false);
+
+  // Form States
+  const [nickname, setNickname] = useState('');
+  const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+  const [settings, setSettings] = useState((session?.user as any)?.settings || {
+    noiseSuppression: true,
+    inputVolume: 100,
+    outputVolume: 100,
+    pushToTalk: false,
+    theme: 'dark'
+  });
+
+  useEffect(() => {
+    if (session?.user?.nickname) {
+      setNickname((session.user as any).nickname);
+    }
+    if (session?.user?.settings) {
+      setSettings((session.user as any).settings);
+    }
+  }, [session]);
+
+  // Nickname Uniqueness Check
+  useEffect(() => {
+    const nick = nickname.trim().toLowerCase();
+    if (!nick || nick === (session?.user as any)?.nickname) {
+      setAvailability('idle');
+      return;
+    }
+
+    if (nick.length < 3) {
+      setAvailability('idle');
+      return;
+    }
+
+    setAvailability('checking');
+    const timer = setTimeout(async () => {
+      const isUnique = await isNicknameUnique(nick, session?.user?.id);
+      setAvailability(isUnique ? 'available' : 'taken');
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [nickname, session]);
+
+  const handleSaveNickname = async () => {
+    if (availability !== 'available' && nickname !== (session?.user as any)?.nickname) {
+      toast.error('Lütfen geçerli ve kullanılmayan bir takma ad seçin.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await updateUserNickname(session!.user.id, nickname);
+      await update({ nickname });
+      toast.success('Takma adınız başarıyla güncellendi.');
+      setAvailability('idle');
+    } catch (err) {
+      toast.error('Güncelleme sırasında bir hata oluştu.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveSettings = async (newSettings: any) => {
+    setLoading(true);
+    try {
+      await updateUserSettings(session!.user.id, newSettings);
+      await update({ settings: newSettings });
+      toast.success('Ayarlar kaydedildi.');
+    } catch (err) {
+      toast.error('Ayarlar kaydedilemedi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (!session) return null;
+
+  return (
+    <div style={{ padding: '40px 24px', maxWidth: 1000, margin: '0 auto', minHeight: '100%' }}>
+      <div style={{ marginBottom: 40, display: 'flex', alignItems: 'center', gap: 24 }}>
+        <div style={{ 
+          width: 100, height: 100, borderRadius: 32, 
+          background: 'var(--accent-primary-muted)', 
+          border: '3px solid var(--accent-primary)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          fontSize: 32, fontWeight: 900, color: 'var(--accent-primary)',
+          boxShadow: '0 20px 40px rgba(245,158,11,0.15)'
+        }}>
+          {(session.user as any).nickname?.[0]?.toUpperCase() || session.user.name?.[0]?.toUpperCase() || '?'}
+        </div>
+        <div>
+          <h1 style={{ fontSize: 32, fontWeight: 900, marginBottom: 4 }}>Profil Ayarları</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: 16 }}>Hesabını ve tercihlerini buradan yönetebilirsin.</p>
+        </div>
+      </div>
+
+      <div className="profile-layout">
+        {/* Navigation Sidebar */}
+        <div style={{ width: '100%', maxWidth: 280, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <TabButton 
+            active={activeTab === 'hesap'} 
+            onClick={() => setActiveTab('hesap')} 
+            icon={<User size={18} />} 
+            label="Hesap Bilgileri" 
+          />
+          <TabButton 
+            active={activeTab === 'ses'} 
+            onClick={() => setActiveTab('ses')} 
+            icon={<Volume2 size={18} />} 
+            label="Ses & Görüntü" 
+          />
+          <TabButton 
+            active={activeTab === 'gorunum'} 
+            onClick={() => setActiveTab('gorunum')} 
+            icon={<Monitor size={18} />} 
+            label="Görünüm" 
+          />
+          
+          <div style={{ marginTop: 24, padding: '0 12px' }}>
+            <button 
+              onClick={() => window.location.href = '/api/auth/signout'}
+              style={{ 
+                width: '100%', padding: '12px', borderRadius: 12, 
+                display: 'flex', alignItems: 'center', gap: 12,
+                color: '#EF4444', fontWeight: 600, background: 'rgba(239, 68, 68, 0.05)',
+                border: '1px solid rgba(239, 68, 68, 0.1)', cursor: 'pointer'
+              }}
+            >
+              <LogOut size={18} /> Çıkış Yap
+            </button>
+          </div>
+        </div>
+
+        {/* Content Area */}
+        <div style={{ flex: 1 }}>
+          <div className="glass" style={{ padding: 40, borderRadius: 32, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
+            <AnimatePresence mode="wait">
+              {activeTab === 'hesap' && (
+                <motion.div 
+                  key="account"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                >
+                  <SectionTitle icon={<ShieldCheck size={20} />} title="Hesap Bilgileri" />
+                  
+                  <div style={{ display: 'grid', gap: 24 }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 24 }}>
+                      <InfoCard icon={<Mail size={16} />} label="E-posta" value={session.user.email || 'N/A'} />
+                      <InfoCard icon={<Hash size={16} />} label="Benzersiz ID" value={session.user.uniqueId || 'N/A'} isCopyable />
+                    </div>
+
+                    <div style={{ height: 1, background: 'var(--border-subtle)', margin: '12px 0' }} />
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                        Takma Ad (Nickname)
+                      </label>
+                      <div style={{ display: 'flex', gap: 12 }}>
+                        <div style={{ position: 'relative', flex: 1 }}>
+                          <div style={{ position: 'absolute', left: 16, top: 0, bottom: 0, display: 'flex', alignItems: 'center', pointerEvents: 'none' }}>
+                             <Terminal size={18} color="var(--text-muted)" />
+                          </div>
+                          <input 
+                            type="text"
+                            value={nickname}
+                            onChange={(e) => setNickname(e.target.value)}
+                            className="input"
+                            style={{ 
+                              paddingLeft: 48, height: 52, borderRadius: 14, fontSize: 16, border: availability === 'taken' ? '1px solid #EF4444' : (availability === 'available' ? '1px solid #10B981' : undefined)
+                            }}
+                          />
+                          <div style={{ position: 'absolute', right: 16, top: 0, bottom: 0, display: 'flex', alignItems: 'center' }}>
+                            {availability === 'checking' && <Loader2 className="spin" size={16} color="var(--accent-primary)" />}
+                            {availability === 'available' && <CheckCircle2 size={18} color="#10B981" />}
+                            {availability === 'taken' && <AlertCircle size={18} color="#EF4444" />}
+                          </div>
+                        </div>
+                        <button 
+                          onClick={handleSaveNickname}
+                          disabled={loading || (availability !== 'available' && nickname !== (session.user as any).nickname)}
+                          className="btn btn-primary"
+                          style={{ minWidth: 120, height: 52, borderRadius: 14, fontWeight: 800 }}
+                        >
+                          {loading ? <Loader2 className="spin" size={20} /> : 'Güncelle'}
+                        </button>
+                      </div>
+                      {availability === 'taken' && <p style={{ color: '#EF4444', fontSize: 12, marginTop: 8, fontWeight: 500 }}>Bu takma ad maalesef kullanımda.</p>}
+                      <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 12 }}>Takma adınız Ses Kulesi topluluğu içerisinde görünen isminizdir.</p>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {activeTab === 'ses' && (
+                <motion.div 
+                  key="audio"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                >
+                  <SectionTitle icon={<Volume2 size={20} />} title="Ses & Görüntü Ayarları" />
+                  
+                  <div style={{ display: 'grid', gap: 32 }}>
+                    {/* Noise Suppression */}
+                    <ToggleCard 
+                      label="Gürültü Engelleme" 
+                      description="Arka plan gürültülerini yapay zeka ile otomatik olarak temizler."
+                      checked={settings.noiseSuppression}
+                      onChange={(val) => {
+                        const newS = { ...settings, noiseSuppression: val };
+                        setSettings(newS);
+                        handleSaveSettings(newS);
+                      }}
+                    />
+
+                    {/* Push to Talk */}
+                    <ToggleCard 
+                      label="Bas Konuş (Push to Talk)" 
+                      description="Sadece bir tuşa bastığınızda sesiniz iletilir."
+                      checked={settings.pushToTalk}
+                      onChange={(val) => {
+                        const newS = { ...settings, pushToTalk: val };
+                        setSettings(newS);
+                        handleSaveSettings(newS);
+                      }}
+                    />
+
+                    {/* Volume Sliders */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24 }}>
+                      <VolumeControl 
+                        label="Giriş Ses Seviyesi (Mikrofon)"
+                        value={settings.inputVolume}
+                        onChange={(v) => setSettings({ ...settings, inputVolume: v })}
+                        onCommit={(v) => handleSaveSettings({ ...settings, inputVolume: v })}
+                      />
+                      <VolumeControl 
+                        label="Çıkış Ses Seviyesi (Hoparlör)"
+                        value={settings.outputVolume}
+                        onChange={(v) => setSettings({ ...settings, outputVolume: v })}
+                        onCommit={(v) => handleSaveSettings({ ...settings, outputVolume: v })}
+                      />
+                    </div>
+                  </div>
+                </motion.div>
+              )}
+
+              {activeTab === 'gorunum' && (
+                <motion.div 
+                  key="appearance"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                >
+                  <SectionTitle icon={<Monitor size={20} />} title="Görünüm Ayarları" />
+                  <p style={{ color: 'var(--text-muted)', marginBottom: 24 }}>Ses Kulesi arayüzünü kişiselleştir.</p>
+                  
+                  <div style={{ display: 'flex', gap: 16 }}>
+                    <ThemeCard active={settings.theme === 'dark'} label="Koyu Tema" onClick={() => {
+                        const newS = { ...settings, theme: 'dark' };
+                        setSettings(newS);
+                        handleSaveSettings(newS);
+                    }} />
+                    <ThemeCard active={settings.theme === 'light'} label="Aydınlık Tema" onClick={() => {
+                        const newS = { ...settings, theme: 'light' };
+                        setSettings(newS);
+                        handleSaveSettings(newS);
+                    }} />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Helper Components
+function TabButton({ active, onClick, icon, label }: { active: boolean, onClick: () => void, icon: any, label: string }) {
+  return (
+    <button 
+      onClick={onClick}
+      style={{ 
+        display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px',
+        borderRadius: 14, border: 'none', cursor: 'pointer',
+        background: active ? 'var(--accent-primary-muted)' : 'transparent',
+        color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
+        fontWeight: 700, fontSize: 14, transition: 'all 0.2s ease',
+        textAlign: 'left'
+      }}
+    >
+      {icon} {label}
+    </button>
+  );
+}
+
+function SectionTitle({ icon, title }: { icon: any, title: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 32 }}>
+      <div style={{ color: 'var(--accent-primary)' }}>{icon}</div>
+      <h2 style={{ fontSize: 20, fontWeight: 800 }}>{title}</h2>
+    </div>
+  );
+}
+
+function InfoCard({ icon, label, value, isCopyable }: { icon: any, label: string, value: string, isCopyable?: boolean }) {
+  return (
+    <div style={{ padding: 20, background: 'var(--bg-secondary)', borderRadius: 20, border: '1px solid var(--border-subtle)' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-muted)', marginBottom: 8 }}>
+        {icon} <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase' }}>{label}</span>
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <span style={{ fontWeight: 600, fontSize: 15, color: 'var(--text-primary)' }}>{value}</span>
+        {isCopyable && (
+          <button 
+            onClick={() => {
+              navigator.clipboard.writeText(value);
+              toast.success('Kopyalandı!');
+            }}
+            className="btn btn-ghost btn-xs"
+          >Kopyala</button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ToggleCard({ label, description, checked, onChange }: { label: string, description: string, checked: boolean, onChange: (v: boolean) => void }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24 }}>
+      <div style={{ flex: 1 }}>
+        <h4 style={{ fontSize: 15, fontWeight: 700, marginBottom: 4 }}>{label}</h4>
+        <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>{description}</p>
+      </div>
+      <div 
+        onClick={() => onChange(!checked)}
+        style={{ 
+          width: 52, height: 28, borderRadius: 20, background: checked ? 'var(--accent-primary)' : 'var(--bg-elevated)',
+          position: 'relative', cursor: 'pointer', transition: 'all 0.3s ease',
+          border: '1px solid var(--border-subtle)'
+        }}
+      >
+        <div style={{ 
+          position: 'absolute', top: 3, left: checked ? 27 : 3, width: 20, height: 20, 
+          borderRadius: '50%', background: 'white', transition: 'all 0.3s cubic-bezier(0.68, -0.55, 0.265, 1.55)',
+          boxShadow: '0 2px 4px rgba(0,0,0,0.2)'
+        }} />
+      </div>
+    </div>
+  );
+}
+
+function VolumeControl({ label, value, onChange, onCommit }: { label: string, value: number, onChange: (v: number) => void, onCommit: (v: number) => void }) {
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
+        <label style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase' }}>{label}</label>
+        <span style={{ fontSize: 13, fontWeight: 900, color: 'var(--accent-primary)' }}>%{value}</span>
+      </div>
+      <input 
+        type="range" min="0" max="200" step="5"
+        value={value} 
+        onChange={(e) => onChange(parseInt(e.target.value))}
+        onMouseUp={(e: any) => onCommit(parseInt(e.target.value))}
+        style={{ width: '100%', accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+      />
+    </div>
+  );
+}
+
+function ThemeCard({ active, label, onClick }: { active: boolean, label: string, onClick: () => void }) {
+  return (
+    <div 
+      onClick={onClick}
+      style={{ 
+        flex: 1, padding: 24, borderRadius: 20, border: active ? '2px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+        background: active ? 'var(--accent-primary-muted)' : 'var(--bg-secondary)',
+        cursor: 'pointer', textAlign: 'center', transition: 'all 0.2s ease'
+      }}
+    >
+      <div style={{ width: '100%', height: 60, borderRadius: 12, background: label.includes('Koyu') ? '#0a0a0a' : '#f0f0f0', marginBottom: 12, border: '1px solid rgba(0,0,0,0.1)' }} />
+      <span style={{ fontWeight: 700, fontSize: 14, color: active ? 'var(--accent-primary)' : 'var(--text-primary)' }}>{label}</span>
+    </div>
+  );
+}

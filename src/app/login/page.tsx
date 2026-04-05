@@ -1,5 +1,5 @@
 import { Logo } from '@/components/ui/Logo';
-import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+import { LoginView } from '@/components/auth/LoginView';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { Shield, Zap, Mic } from 'lucide-react';
 import Link from 'next/link';
@@ -10,12 +10,16 @@ import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
   title: 'Giriş Yap — Ses Kulesi',
-  description: 'Google hesabınla Ses Kulesi\'ne giriş yap.',
+  description: 'Google veya E-posta ile Ses Kulesi\'ne giriş yap.',
 };
 
-export default async function LoginPage() {
+export default async function LoginPage({ searchParams }: { searchParams: { callbackUrl?: string } }) {
   const session = await getServerSession(authOptions);
-  if (session) redirect('/lobby');
+  
+  if (session) {
+    redirect(searchParams.callbackUrl || '/lobby');
+  }
+
   return (
     <div
       style={{
@@ -81,58 +85,58 @@ export default async function LoginPage() {
         >
           Hoş Geldin
         </h1>
-        <p style={{ color: 'var(--text-secondary)', fontSize: 14, marginBottom: 32, lineHeight: 1.6 }}>
-          Google hesabınla giriş yap ve sesli sohbetin tam deneyimini yaşa.
+        <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 32, lineHeight: 1.6 }}>
+          Google hesabınla veya e-postanla hızlıca giriş yap.
         </p>
 
-        {/* Google Sign In */}
-        <GoogleSignInButton size="lg" label="Google ile Devam Et" callbackUrl="/lobby" />
+        {/* Login Form (Client View) */}
+        <LoginView />
 
-        <div style={{ margin: '24px 0', display: 'flex', alignItems: 'center', gap: 12 }}>
+        <div style={{ margin: '32px 0 24px', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ flex: 1, height: 1, background: 'var(--border-subtle)' }} />
-          <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>veya</span>
+          <span style={{ color: 'var(--text-muted)', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Bonuslar</span>
           <div style={{ flex: 1, height: 1, background: 'var(--border-subtle)' }} />
         </div>
 
         {/* Quick room loginsiz */}
         <Link
           href="/quick"
-          className="btn btn-ghost"
-          style={{ width: '100%' }}
+          className="btn btn-ghost btn-sm"
+          style={{ width: '100%', gap: 8, height: 40, borderRadius: 12 }}
           id="login-quick-room-btn"
         >
-          <Zap size={16} color="var(--accent-primary)" />
-          Loginsiz Hızlı Oda Oluştur
+          <Zap size={14} color="var(--accent-primary)" />
+          Hızlı Oda Oluştur (Kaydolmadan)
         </Link>
 
         {/* Avantajlar */}
         <div
           style={{
-            marginTop: 32,
+            marginTop: 24,
             padding: 16,
-            background: 'var(--accent-primary-muted)',
-            borderRadius: 12,
-            border: '1px solid rgba(245,158,11,0.15)',
+            background: 'var(--bg-elevated)',
+            borderRadius: 14,
+            border: '1px solid var(--border-subtle)',
             textAlign: 'left',
           }}
         >
-          <p style={{ fontSize: 12, fontWeight: 600, color: 'var(--accent-primary)', marginBottom: 10 }}>
-            Giriş yapmanın avantajları:
+          <p style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent-primary)', marginBottom: 12, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+            Giriş yapmanın avantajları
           </p>
           {loginBenefits.map((b) => (
-            <div key={b.text} style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'flex-start' }}>
-              <b.icon size={14} color="var(--accent-primary)" style={{ marginTop: 1, flexShrink: 0 }} />
-              <span style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.5 }}>{b.text}</span>
+            <div key={b.text} style={{ display: 'flex', gap: 8, marginBottom: 10, alignItems: 'flex-start' }}>
+              <b.icon size={13} color="var(--accent-primary)" style={{ marginTop: 2, flexShrink: 0 }} />
+              <span style={{ fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4, fontWeight: 500 }}>{b.text}</span>
             </div>
           ))}
         </div>
 
-        <p style={{ marginTop: 20, fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-          Giriş yaparak{' '}
-          <Link href="/privacy" style={{ color: 'var(--accent-primary)' }}>Gizlilik Politikamızı</Link>
+        <p style={{ marginTop: 20, fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+          Devam ederek{' '}
+          <Link href="/privacy" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>Gizlilik Politikamızı</Link>
           {' '}ve{' '}
-          <Link href="/terms" style={{ color: 'var(--accent-primary)' }}>Kullanım Şartlarını</Link>
-          {' '}kabul etmiş olursun.
+          <Link href="/terms" style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>Kullanım Şartlarını</Link>
+          {' '}onaylamış olursun.
         </p>
       </div>
     </div>
@@ -140,7 +144,7 @@ export default async function LoginPage() {
 }
 
 const loginBenefits = [
-  { icon: Shield, text: 'Kalıcı profil, kullanıcı adı ve avatar' },
-  { icon: Mic, text: 'Gürültü bastırma ve ses ayarlarını kaydet' },
-  { icon: Zap, text: 'Özel mesajlaşma ve sohbet geçmişi' },
+  { icon: Shield, text: 'Kalıcı profil ve takma ad' },
+  { icon: Mic, text: 'Kişisel ses ve profil ayarları' },
+  { icon: Zap, text: 'Özel odalar ve kulere katılım' },
 ];

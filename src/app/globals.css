@@ -67,6 +67,7 @@
   --accent-warm:          #f97316;
 
   --sidebar-bg:    #111009;
+  --sidebar-tower-bg: #0c0a09;
   --sidebar-hover: rgba(245, 158, 11, 0.08);
   --sidebar-active:rgba(245, 158, 11, 0.15);
   --text-contrast: #ffffff;
@@ -104,9 +105,10 @@
   --accent-warm:          #ea580c;
 
   --sidebar-bg:    #faf9f6; /* Warm Architectural frame */
+  --sidebar-tower-bg: #f59e0b; /* Brand Amber (Vibrant) */
   --sidebar-hover: rgba(0, 0, 0, 0.03);
   --sidebar-active:rgba(245, 158, 11, 0.15);
-  --text-contrast: var(--text-primary); /* Contrast text for buttons/active items */
+  --text-contrast: #ffffff; /* Contrast text for buttons/active items */
 
   --scrollbar-track: #faf9f6;
   --scrollbar-thumb: #d6d3d1;
@@ -615,4 +617,17 @@ button {
   animation: waveFloat var(--duration, 1.2s) ease-in-out infinite;
   animation-delay: var(--delay, 0s);
   opacity: 0.8;
+}
+/* Profile Layout */
+.profile-layout {
+  display: flex;
+  gap: 40px;
+  flex-direction: row;
+}
+
+@media (max-width: 900px) {
+  .profile-layout {
+    flex-direction: column;
+    gap: 24px;
+  }
 }

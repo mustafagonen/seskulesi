@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Leaf, X, Save, MessageSquare, Sparkles } from 'lucide-react';
 
@@ -10,11 +10,12 @@ interface CreateGardenModalProps {
   userId: string;
   userName: string;
   towerId: string;
+  editGarden?: { id: string; name: string; description?: string } | null;
 }
 
-export function CreateGardenModal({ onClose, userId, userName, towerId }: CreateGardenModalProps) {
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
+export function CreateGardenModal({ onClose, userId, userName, towerId, editGarden }: CreateGardenModalProps) {
+  const [name, setName] = useState(editGarden?.name || '');
+  const [description, setDescription] = useState(editGarden?.description || '');
   const [creating, setCreating] = useState(false);
 
   const handleCreate = async () => {
@@ -22,18 +23,26 @@ export function CreateGardenModal({ onClose, userId, userName, towerId }: Create
     setCreating(true);
 
     try {
-      await addDoc(collection(db, 'innerGardens'), {
-        towerId,
-        name: name.trim(),
-        description: description.trim(),
-        createdBy: userId,
-        createdByName: userName,
-        createdAt: serverTimestamp(),
-      });
+      if (editGarden) {
+        const gardenRef = doc(db, 'innerGardens', editGarden.id);
+        await updateDoc(gardenRef, {
+          name: name.trim(),
+          description: description.trim(),
+        });
+      } else {
+        await addDoc(collection(db, 'innerGardens'), {
+          towerId,
+          name: name.trim(),
+          description: description.trim(),
+          createdBy: userId,
+          createdByName: userName,
+          createdAt: serverTimestamp(),
+        });
+      }
 
       onClose();
     } catch (e) {
-      console.error('İç Bahçe oluşturma hatası:', e);
+      console.error('İç Bahçe oluşturma/düzenleme hatası:', e);
       setCreating(false);
     }
   };
@@ -94,8 +103,8 @@ export function CreateGardenModal({ onClose, userId, userName, towerId }: Create
             <Leaf size={32} color="#10B981" />
           </div>
           <div>
-            <h2 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em' }}>İç Bahçe Kur</h2>
-            <p style={{ margin: '4px 0 0', fontSize: '10px', color: '#10B981', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em' }}>Sohbetin filizleneceği yer.</p>
+            <h2 style={{ fontSize: '24px', fontWeight: 900, color: 'var(--text-primary)', margin: 0, letterSpacing: '-0.02em' }}>{editGarden ? 'Bahçeyi Düzenle' : 'İç Bahçe Kur'}</h2>
+            <p style={{ margin: '4px 0 0', fontSize: '10px', color: '#10B981', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.15em' }}>{editGarden ? 'Bahçe ayarlarını güncelle' : 'Sohbetin filizleneceği yer.'}</p>
           </div>
         </div>
 
@@ -193,7 +202,7 @@ export function CreateGardenModal({ onClose, userId, userName, towerId }: Create
               boxShadow: '0 8px 16px rgba(16, 185, 129, 0.15)'
             }}
           >
-            {creating ? 'İşleniyor...' : 'BAHÇEYİ KUR'}
+            {creating ? 'İşleniyor...' : editGarden ? 'KAYDET' : 'BAHÇEYİ KUR'}
           </button>
         </div>
       </div>

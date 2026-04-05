@@ -5,12 +5,18 @@ import { Sidebar } from '@/components/layout/Sidebar';
 import { TowerSidebar } from '@/components/layout/TowerSidebar';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { MobileHeader } from '@/components/layout/MobileHeader';
+import SetNicknameModal from '@/components/auth/SetNicknameModal';
+import { useSession } from 'next-auth/react';
 
 export function AppLayoutClient({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const { data: session, status } = useSession();
+
+  const isMissingNickname = status === 'authenticated' && !session?.user?.nickname && !session?.user?.id?.includes('guest_');
 
   return (
     <div className="app-layout" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+      {isMissingNickname && <SetNicknameModal />}
       {/* Desktop Sidebars - Hidden on mobile via CSS class in Sidebar/TowerSidebar */}
       <div className="hide-on-mobile" style={{ display: 'flex' }}>
         <TowerSidebar />

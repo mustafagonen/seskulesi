@@ -121,7 +121,8 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
         joinedAt: fTimestamp(),
         role: 'cadet',
         originalRole: 'cadet',
-        displayName: session.user.name || 'Kullanıcı',
+        displayName: session.user.nickname || session.user.name || 'Kullanıcı',
+        nickname: session.user.nickname || '',
         photoURL: session.user.image || '',
       });
       

@@ -1,16 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { Hash, Lock, Users, Zap, Globe } from 'lucide-react';
+import { Hash, Lock, Users, Zap, Globe, Settings, Trash2 } from 'lucide-react';
 import type { Room } from '@/types';
 
 interface RoomCardProps {
   room: Room;
   index: number;
   isTowerMember?: boolean;
+  canManage?: boolean;
+  onEdit?: (room: Room) => void;
+  onDelete?: (roomId: string) => void;
 }
 
-export function RoomCard({ room, index, isTowerMember = false }: RoomCardProps) {
+export function RoomCard({ room, index, isTowerMember = false, canManage = false, onEdit, onDelete }: RoomCardProps) {
   const isPrivateRoom = !room.isPublic;
 
   return (
@@ -97,22 +100,44 @@ export function RoomCard({ room, index, isTowerMember = false }: RoomCardProps) 
           </div>
         </div>
 
-        {/* Katılımcı sayısı */}
-        <div
-          style={{
-            display: 'flex', alignItems: 'center', gap: 4, fontSize: 12,
-            background: room.activeParticipants > 0 ? 'rgba(34,197,94,0.1)' : 'transparent',
-            padding: '4px 8px', borderRadius: 8,
-            color: room.activeParticipants > 0 ? 'var(--color-success)' : 'var(--text-muted)',
-            flexShrink: 0, marginLeft: 8,
-          }}
-        >
-          <div style={{
-            width: 6, height: 6, borderRadius: '50%',
-            background: room.activeParticipants > 0 ? 'var(--color-success)' : 'var(--text-muted)',
-          }} />
-          <Users size={12} />
-          {room.activeParticipants}/{room.maxParticipants}
+        {/* Yönetim ve Katılımcılar */}
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, flexShrink: 0, marginLeft: 8 }}>
+          {canManage && (
+            <div style={{ display: 'flex', gap: 4 }}>
+              <button 
+                onClick={(e) => { e.preventDefault(); onEdit?.(room); }}
+                className="btn btn-icon btn-ghost"
+                style={{ width: 28, height: 28, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
+                title="Odayı Düzenle"
+              >
+                <Settings size={14} color="var(--text-secondary)" />
+              </button>
+              <button 
+                onClick={(e) => { e.preventDefault(); onDelete?.(room.id); }}
+                className="btn btn-icon btn-ghost"
+                style={{ width: 28, height: 28, background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}
+                title="Odayı Sil"
+              >
+                <Trash2 size={14} color="#EF4444" />
+              </button>
+            </div>
+          )}
+
+          <div
+            style={{
+              display: 'flex', alignItems: 'center', gap: 4, fontSize: 12,
+              background: room.activeParticipants > 0 ? 'rgba(34,197,94,0.1)' : 'transparent',
+              padding: '4px 8px', borderRadius: 8,
+              color: room.activeParticipants > 0 ? 'var(--color-success)' : 'var(--text-muted)',
+            }}
+          >
+            <div style={{
+              width: 6, height: 6, borderRadius: '50%',
+              background: room.activeParticipants > 0 ? 'var(--color-success)' : 'var(--text-muted)',
+            }} />
+            <Users size={12} />
+            {room.activeParticipants}/{room.maxParticipants}
+          </div>
         </div>
       </div>
 
