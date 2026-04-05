@@ -1,24 +1,25 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
-## Getting Started
+### Netlify Deployment
 
-First, run the development server:
+Since the project has been updated to support Netlify, follow these steps:
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+1.  **Connect to GitHub**: Link your repository to Netlify.
+2.  **Netlify Settings**: The `netlify.toml` file will automatically configure:
+    *   **Build Command**: `npm run build`
+    *   **Publish Directory**: `.next`
+    *   **Node Version**: `20`
+3.  **Environment Variables**: You MUST add these in the Netlify UI:
+    *   `NEXTAUTH_URL`: Your Netlify site URL (e.g. `https://seskulesi.netlify.app`)
+    *   `NEXTAUTH_SECRET`: Generate a secure random string
+    *   `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET`: From Google Cloud Console
+    *   `NEXT_PUBLIC_FIREBASE_API_KEY`, etc.: From Firebase Console
+    *   `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `NEXT_PUBLIC_LIVEKIT_URL`: From LiveKit
+4.  **Google OAuth**: Remember to add your Netlify URL to the Authorized redirect URIs in Google Cloud Console: `https://your-site.netlify.app/api/auth/callback/google`
+5.  **Build**: Trigger a manual build if it doesn't start automatically.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
-
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
-
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+> [!IMPORTANT]
+> The project uses **@netlify/plugin-nextjs** for optimal Next.js performance on Netlify.
 
 ## Learn More
 
