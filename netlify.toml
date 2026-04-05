@@ -4,16 +4,11 @@
 
 [build.environment]
   NODE_VERSION = "20"
-  NPM_FLAGS = "--version"
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
 
 [functions]
-  node_compatibility = "v20"
-
-[[redirects]]
-  from = "/*"
-  to = "/index.html"
-  status = 200
-  force = false
+  # Netlify usually inherits NODE_VERSION, 
+  # manually setting node_version as a string is the correct alternative to node_compatibility object.
+  node_version = "20"
