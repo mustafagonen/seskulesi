@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
 import { isSuper } from '@/lib/roles';
+import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
 
 export default function GardenPage() {
   const params = useParams();
@@ -149,8 +150,14 @@ export default function GardenPage() {
       </div>
 
       {/* Messages */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
-        <div style={{ maxWidth: 800, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '24px', position: 'relative' }}>
+        <KuleliWaveSilhouette 
+          color="#10B981" 
+          shadowColor="rgba(16, 185, 129, 0.25)" 
+          height="320px"
+          opacityMultiplier={1.5}
+        />
+        <div style={{ maxWidth: 800, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24, position: 'relative', zIndex: 1 }}>
           {/* Garden Intro */}
           <div style={{ textAlign: 'center', padding: '48px 0', borderBottom: '1px solid var(--border-subtle)', marginBottom: 24 }}>
             <Sparkles size={48} color="var(--accent-primary)" style={{ marginBottom: 16, opacity: 0.5 }} />

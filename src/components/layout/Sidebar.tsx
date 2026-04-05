@@ -256,7 +256,8 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                     fontWeight: isActive ? 700 : 500,
                     color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
                     background: isActive ? 'var(--bg-active)' : 'transparent',
-                    border: `1px solid ${isActive ? 'rgba(16,185,129,0.3)' : 'transparent'}`,
+                    border: isActive ? '1px solid rgba(16,185,129,0.4)' : '1px solid transparent',
+                    boxShadow: isActive ? '0 4px 15px rgba(16,185,129,0.2), 0 0 10px rgba(16,185,129,0.1)' : 'none',
                     transition: 'all 0.2s ease',
                     textDecoration: 'none',
                   }}
@@ -318,12 +319,12 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                     fontWeight: isActive ? 700 : 500,
                     color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
                     background: isActive ? 'var(--bg-active)' : 'transparent',
-                    border: `1px solid ${isActive ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                    border: isActive ? '1px solid rgba(245,158,11,0.5)' : '1px solid var(--border-subtle)',
                     transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                     textDecoration: 'none',
                     position: 'relative',
                     overflow: 'hidden',
-                    boxShadow: isActive ? '0 8px 20px rgba(0,0,0,0.3)' : 'none',
+                    boxShadow: isActive ? '0 4px 15px rgba(245,158,11,0.25), 0 0 12px rgba(245,158,11,0.15)' : 'none',
                   }}
                   className="sidebar-room-card"
                 >
@@ -522,6 +523,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                   background: 'var(--bg-elevated)',
                   border: `1px solid ${getRoleColor(userMember?.role || 'cadet')}33`,
                   borderRadius: 4,
+                  padding: '2px 6px',
                   display: 'inline-block',
                   marginTop: 2
                 }}>

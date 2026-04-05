@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/providers/ThemeProvider';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { Toaster } from 'sonner';
 
 export const metadata: Metadata = {
   title: 'Ses Kulesi — Sesin Yükseldiği Yer',
@@ -56,6 +57,7 @@ export default async function RootLayout({
         <ThemeProvider>
           <AuthProvider session={session}>
             {children}
+            <Toaster position="top-right" theme="system" richColors closeButton />
           </AuthProvider>
         </ThemeProvider>
       </body>

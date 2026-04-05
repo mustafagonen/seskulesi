@@ -20,6 +20,7 @@ import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
 import { FoyerChat } from '@/components/tower/FoyerChat';
 import { useTower } from '@/providers/TowerProvider';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
 
 export default function TowerPage({ params }: { params: Promise<{ towerId: string }> }) {
   const { towerId } = use(params);
@@ -273,7 +274,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
                 <button 
                   onClick={() => {
                     navigator.clipboard.writeText(window.location.href);
-                    alert('Davet linki kopyalandı! 🚀');
+                    toast.success('Davet linki kopyalandı! 🚀');
                   }}
                   style={{ background: 'rgba(245,158,11,0.1)', color: 'var(--accent-primary)', border: '1px solid rgba(245,158,11,0.2)', padding: '6px 12px', borderRadius: '10px', fontSize: '11px', fontWeight: 800, cursor: 'pointer' }}
                 >

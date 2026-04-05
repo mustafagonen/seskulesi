@@ -2,7 +2,19 @@
 
 import React, { useMemo } from 'react';
 
-export function KuleliWaveSilhouette() {
+interface KuleliWaveSilhouetteProps {
+  color?: string;
+  shadowColor?: string;
+  height?: string;
+  opacityMultiplier?: number;
+}
+
+export function KuleliWaveSilhouette({ 
+  color = 'var(--accent-primary)',
+  shadowColor = 'rgba(245, 158, 11, 0.25)',
+  height = '280px',
+  opacityMultiplier = 1
+}: KuleliWaveSilhouetteProps) {
   // Precision mapping for Kuleli Military High School silhouette
   // Refinement: Wider spacing (yayvan) and better visibility
   const barCount = 160; 
@@ -55,16 +67,17 @@ export function KuleliWaveSilhouette() {
       return {
         height: finalHeight,
         // Increased visibility as requested
-        opacity: 0.04 + (finalHeight / 100) * 0.1, 
+        opacity: (0.04 + (finalHeight / 100) * 0.1) * opacityMultiplier, 
       };
     });
-  }, []);
+  }, [opacityMultiplier]);
 
   return (
     <div
       aria-hidden="true"
-      className="absolute bottom-0 left-0 w-full flex items-end justify-center gap-[1px] h-[280px] pointer-events-none"
+      className="absolute bottom-0 left-0 w-full flex items-end justify-center gap-[1px] pointer-events-none"
       style={{
+        height,
         zIndex: 0,
         maskImage: 'linear-gradient(to top, black 20%, transparent 100%)',
         WebkitMaskImage: 'linear-gradient(to top, black 20%, transparent 100%)',
@@ -78,24 +91,22 @@ export function KuleliWaveSilhouette() {
             flex: '1',
             maxWidth: '3px', // Thicker bars for more visibility
             height: `${bar.height}%`,
-            background: 'var(--accent-primary)',
+            background: color,
             opacity: bar.opacity,
             borderRadius: '1px 1px 0 0',
             // Soft neon glow for better visibility
-            boxShadow: bar.height > 60 ? '0 0 10px rgba(245, 158, 11, 0.25)' : 'none',
+            boxShadow: bar.height > 60 ? `0 0 10px ${shadowColor}` : 'none',
             // Steady elegant flicker
             animation: `neonFlicker ${3 + Math.sin(i) * 1.5}s ease-in-out infinite`,
             animationDelay: `${i * 0.02}s`,
-          }}
+            '--custom-base-opacity': bar.opacity,
+          } as React.CSSProperties}
         />
       ))}
       <style jsx>{`
         @keyframes neonFlicker {
-          0%, 100% { opacity: var(--tw-base-opacity); }
-          50% { opacity: calc(var(--tw-base-opacity) * 1.6); }
-        }
-        .kuleli-wave-bar {
-          --tw-base-opacity: 0.06;
+          0%, 100% { opacity: var(--custom-base-opacity); }
+          50% { opacity: calc(var(--custom-base-opacity) * 1.6); }
         }
       `}</style>
     </div>
