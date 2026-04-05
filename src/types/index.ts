@@ -103,3 +103,38 @@ export interface GuestUser {
   nickname: string;
   isGuest: true;
 }
+
+export interface InnerGarden {
+  id: string;
+  towerId: string;
+  name: string;
+  description?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: Timestamp;
+}
+
+export type TowerRole = 'founder' | 'commander' | 'officer' | 'cadet' | 'sefil' | 'harbis';
+
+export interface TowerMember {
+  id: string; // towerId_userId formatında
+  towerId: string;
+  userId: string;
+  displayName: string;
+  photoURL?: string;
+  role: TowerRole;
+  originalRole: TowerRole; // Ceza bitince dönülecek rol
+  joinedAt: Timestamp;
+  punishmentEnd?: Timestamp | null; // Null ise süresiz ceza
+}
+
+export interface GardenMessage {
+  id: string;
+  gardenId: string;
+  senderId: string;
+  senderName: string;
+  senderPhoto?: string;
+  content: string;
+  createdAt: Timestamp;
+  type: 'text' | 'system';
+}

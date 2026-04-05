@@ -339,6 +339,53 @@ button {
 .status-dot.dnd     { background: var(--color-danger); }
 .status-dot.offline { background: var(--text-muted); }
 
+/* Responsive Layout System for Tower Pages */
+.tower-section {
+  width: 100%;
+  padding-left: 40px;
+  padding-right: 40px;
+}
+
+.tower-content {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.tower-main-grid {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  gap: 48px;
+}
+
+@media (max-width: 1100px) {
+  .tower-section {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .tower-main-grid {
+    gap: 32px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .tower-main-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .tower-section {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  .tower-sidebar {
+    display: none !important;
+  }
+}
+
 /* ============================================= */
 /*           COMPONENT BASE STYLES               */
 /* ============================================= */

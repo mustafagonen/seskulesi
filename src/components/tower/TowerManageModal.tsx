@@ -6,10 +6,17 @@ import {
   getDocs, writeBatch, doc
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { Tower } from '@/types';
-import { X, Trash2, LogOut, Users, Crown, Shield, User, AlertTriangle, ChevronRight } from 'lucide-react';
+import type { Tower, TowerRole, TowerMember } from '@/types';
+import { 
+  X, Trash2, LogOut, Users, Crown, Shield, User, 
+  AlertTriangle, ChevronRight, Settings, Radio, 
+  MicOff, Ban, Clock, CheckCircle, ChevronLeft, MoreHorizontal, Info
+} from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import { useSession } from 'next-auth/react';
+import { isSuper, canManage, hasPermission, getRoleLabel, getRoleColor } from '@/lib/roles';
+import { serverTimestamp, updateDoc } from 'firebase/firestore';
 
 interface TowerManageModalProps {
   tower: Tower;
@@ -20,22 +27,18 @@ interface TowerManageModalProps {
   onDelete: () => void;  // Caller handles deletion
 }
 
-interface Member {
-  docId: string;
-  userId: string;
-  joinedAt: any;
-  displayName?: string;
-  photoURL?: string;
-}
-
 export function TowerManageModal({
   tower, userId, isOwner, onClose, onLeave, onDelete
 }: TowerManageModalProps) {
-  const [members, setMembers] = useState<Member[]>([]);
+  const [members, setMembers] = useState<TowerMember[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [confirmAction, setConfirmAction] = useState<'leave' | 'delete' | null>(null);
   const [processing, setProcessing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'members' | 'danger'>('members');
+  const [activeTab, setActiveTab] = useState<'members' | 'manage_members' | 'danger'>('members');
+  const [selectedMember, setSelectedMember] = useState<TowerMember | null>(null);
+  const [currentUserMember, setCurrentUserMember] = useState<TowerMember | null>(null);
+  const { data: session } = useSession();
+  const userEmail = session?.user?.email;
 
   // Üye listesini getir
   useEffect(() => {
@@ -46,10 +49,14 @@ export function TowerManageModal({
 
     const unsub = onSnapshot(q, (snap) => {
       const data = snap.docs.map(d => ({
-        docId: d.id,
+        id: d.id,
         ...d.data()
-      })) as Member[];
+      })) as TowerMember[];
       setMembers(data);
+      
+      const me = data.find(m => m.userId === userId);
+      setCurrentUserMember(me || null);
+      
       setLoadingMembers(false);
     });
 
@@ -109,10 +116,44 @@ export function TowerManageModal({
     }
   };
 
+  const canModerate = isSuper(userEmail) || (currentUserMember && hasPermission(currentUserMember.role, 'punish'));
+
   const tabs = [
     { id: 'members' as const, label: 'Üyeler', icon: Users },
+    { id: 'manage_members' as const, label: 'Telsiz', icon: Radio, hidden: !canModerate },
     { id: 'danger' as const, label: 'Yönetim', icon: Shield },
-  ];
+  ].filter(t => !t.hidden);
+
+  const handleUpdateRole = async (member: TowerMember, newRole: TowerRole, durationHours: number | null = null) => {
+    setProcessing(true);
+    try {
+      const memberRef = doc(db, 'towerMembers', member.id);
+      const updates: any = {
+        role: newRole,
+      };
+
+      if (newRole === 'sefil' || newRole === 'harbis') {
+        updates.originalRole = member.role === 'sefil' || member.role === 'harbis' ? member.originalRole : member.role;
+        if (durationHours) {
+          const end = new Date();
+          end.setHours(end.getHours() + durationHours);
+          updates.punishmentEnd = end;
+        } else {
+          updates.punishmentEnd = null;
+        }
+      } else {
+        updates.originalRole = newRole;
+        updates.punishmentEnd = null;
+      }
+
+      await updateDoc(memberRef, updates);
+      setProcessing(false);
+      setSelectedMember(null);
+    } catch (e) {
+      console.error('Rol güncelleme hatası:', e);
+      setProcessing(false);
+    }
+  };
 
   return (
     <div
@@ -208,11 +249,10 @@ export function TowerManageModal({
                 </p>
               ) : (
                 members.map(member => {
-                  const isThisOwner = member.userId === tower.ownerId;
                   const isThisMe = member.userId === userId;
                   return (
                     <div
-                      key={member.docId}
+                      key={member.id}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 12,
                         padding: '10px 12px', borderRadius: 12,
@@ -223,40 +263,161 @@ export function TowerManageModal({
                       {/* Avatar */}
                       <div style={{
                         width: 36, height: 36, borderRadius: '50%',
-                        background: isThisOwner ? tower.bannerColor || 'var(--accent-primary)' : 'var(--bg-hover)',
+                        background: member.role === 'founder' ? (tower.bannerColor || 'var(--accent-primary)') : 'var(--bg-hover)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         flexShrink: 0, fontSize: 14, fontWeight: 800,
-                        color: isThisOwner ? '#fff' : 'var(--text-secondary)',
+                        color: member.role === 'founder' ? '#fff' : 'var(--text-secondary)',
                         fontFamily: 'Outfit, sans-serif',
                       }}>
-                        {member.userId.substring(0, 1).toUpperCase()}
+                        {member.displayName?.substring(0, 1).toUpperCase() || member.userId.substring(0, 1).toUpperCase()}
                       </div>
 
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {isThisMe ? 'Sen' : member.userId}
+                          <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {isThisMe ? 'Sen' : member.displayName || member.userId}
                           </span>
-                          {isThisOwner && (
-                            <span style={{
-                              fontSize: 10, fontWeight: 700,
-                              background: (tower.bannerColor || '#f59e0b') + '20',
-                              color: tower.bannerColor || 'var(--accent-primary)',
-                              border: `1px solid ${(tower.bannerColor || '#f59e0b')}40`,
-                              padding: '1px 6px', borderRadius: 6,
-                              display: 'flex', alignItems: 'center', gap: 3,
-                            }}>
-                              <Crown size={9} /> Komutan
-                            </span>
-                          )}
+                          <span style={{
+                            fontSize: 9, fontWeight: 800,
+                            background: `${getRoleColor(member.role)}20`,
+                            color: getRoleColor(member.role),
+                            border: `1px solid ${getRoleColor(member.role)}40`,
+                            padding: '1px 5px', borderRadius: 4, textTransform: 'uppercase'
+                          }}>
+                            {getRoleLabel(member.role)}
+                          </span>
                         </div>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          {isThisOwner ? 'Kule sahibi' : 'Üye'}
+                        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                          {member.role === 'founder' ? 'Kule Mimarı' : (member.role === 'commander' ? 'Kule Komutanı' : 'Cadet')}
                         </span>
                       </div>
                     </div>
                   );
                 })
+              )}
+            </div>
+          )}
+
+          {/* TELSİZ (MANAGE MEMBERS) TAB */}
+          {activeTab === 'manage_members' && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              {!selectedMember ? (
+                members.filter(m => m.userId !== userId).map(member => (
+                   <div
+                    key={member.id}
+                    onClick={() => canManage(currentUserMember?.role || 'cadet', member.role, userEmail) && setSelectedMember(member)}
+                    style={{
+                      display: 'flex', alignItems: 'center', gap: 12,
+                      padding: '12px 16px', borderRadius: 16,
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      cursor: canManage(currentUserMember?.role || 'cadet', member.role, userEmail) ? 'pointer' : 'default',
+                      opacity: canManage(currentUserMember?.role || 'cadet', member.role, userEmail) ? 1 : 0.5,
+                      transition: 'all 0.2s',
+                    }}
+                  >
+                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--bg-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800 }}>
+                      {member.displayName?.substring(0, 1).toUpperCase() || member.userId.substring(0, 1).toUpperCase()}
+                    </div>
+                    <div style={{ flex: 1 }}>
+                      <span style={{ fontSize: 13, fontWeight: 600 }}>{member.displayName || member.userId}</span>
+                      <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
+                        <span style={{ 
+                          fontSize: 9, 
+                          fontWeight: 700,
+                          color: getRoleColor(member.role), 
+                          background: `${getRoleColor(member.role)}15`, 
+                          padding: '1px 4px', 
+                          borderRadius: 3,
+                          textTransform: 'uppercase'
+                        }}>
+                          {getRoleLabel(member.role)}
+                        </span>
+                      </div>
+                    </div>
+                    {canManage(currentUserMember?.role || 'cadet', member.role, userEmail) && <Settings size={14} color="var(--text-muted)" />}
+                  </div>
+                ))
+              ) : (
+                <div className="animate-fade-in" style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                  <button 
+                    onClick={() => setSelectedMember(null)}
+                    style={{ background: 'none', border: 'none', color: 'var(--accent-primary)', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4, cursor: 'pointer', padding: 0 }}
+                  >
+                    <ChevronLeft size={14} /> Geri Dön
+                  </button>
+
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border-subtle)' }}>
+                     <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--accent-primary)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 900 }}>
+                        {selectedMember.displayName?.substring(0, 1).toUpperCase() || selectedMember.userId.substring(0, 1).toUpperCase()}
+                     </div>
+                     <div>
+                        <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>{selectedMember.displayName || selectedMember.userId}</h3>
+                        <p style={{ margin: 0, fontSize: 11, color: getRoleColor(selectedMember.role), fontWeight: 600 }}>{getRoleLabel(selectedMember.role)}</p>
+                     </div>
+                  </div>
+
+                  {/* Role Promotion */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase' }}>RÜTBE DEĞİŞTİR</span>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
+                      {(['commander', 'officer', 'cadet'] as TowerRole[]).map(r => (
+                        <button
+                          key={r}
+                          onClick={() => handleUpdateRole(selectedMember, r)}
+                          disabled={processing || selectedMember.role === r}
+                          style={{
+                            padding: '10px', borderRadius: 10, border: '1px solid var(--border-subtle)',
+                            background: selectedMember.role === r ? 'var(--accent-primary)' : 'rgba(255,255,255,0.03)',
+                            color: selectedMember.role === r ? '#000' : '#fff',
+                            fontSize: 12, fontWeight: 700, cursor: 'pointer', opacity: processing ? 0.5 : 1
+                          }}
+                        >
+                          {getRoleLabel(r)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Punishments */}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <span style={{ fontSize: 11, fontWeight: 800, color: '#EF4444', textTransform: 'uppercase' }}>DİSİPLİN CEZALARI</span>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <button
+                        onClick={() => handleUpdateRole(selectedMember, 'sefil', 1)}
+                        className="btn-danger-soft"
+                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px', borderRadius: 12, background: selectedMember.role === 'sefil' ? '#EF4444' : 'rgba(239,68,68,0.1)', color: selectedMember.role === 'sefil' ? '#fff' : '#EF4444', border: '1px solid rgba(239,68,68,0.2)', cursor: 'pointer' }}
+                      >
+                        <MicOff size={18} />
+                        <span style={{ fontSize: 12, fontWeight: 700 }}>SEFİL YAP</span>
+                        <span style={{ fontSize: 10, fontWeight: 400 }}>(Sadece Dinle)</span>
+                      </button>
+                      <button
+                        onClick={() => handleUpdateRole(selectedMember, 'harbis', 24)}
+                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px', borderRadius: 12, background: selectedMember.role === 'harbis' ? '#EF4444' : 'rgba(239,68,68,0.1)', color: selectedMember.role === 'harbis' ? '#fff' : '#EF4444', border: '1px solid rgba(239,68,68,0.2)', cursor: 'pointer' }}
+                      >
+                        <Ban size={18} />
+                        <span style={{ fontSize: 12, fontWeight: 700 }}>HARBİŞ YAP</span>
+                        <span style={{ fontSize: 10, fontWeight: 400 }}>(Tam Tecrit)</span>
+                      </button>
+                    </div>
+                    {/* Ceza Süresi Bilgisi */}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.03)', padding: '8px 12px', borderRadius: 8, marginTop: 4 }}>
+                      <Clock size={12} color="var(--text-muted)" />
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Ceza süresi seçilen türe göre default atanır, manuel süre seçimi yakında.</span>
+                    </div>
+                  </div>
+
+                  {/* Remove Punishment */}
+                  {(selectedMember.role === 'sefil' || selectedMember.role === 'harbis') && (
+                    <button
+                      onClick={() => handleUpdateRole(selectedMember, selectedMember.originalRole || 'cadet')}
+                      style={{ padding: '12px', borderRadius: 12, background: 'var(--color-success)', color: '#fff', border: 'none', fontWeight: 800, fontSize: 13, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                    >
+                      <CheckCircle size={18} /> CEZAYI KALDIR
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           )}

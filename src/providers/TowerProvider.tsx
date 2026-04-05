@@ -39,14 +39,20 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
     // TowerMembers koleksiyonunu dinle
     const qMembers = query(
       collection(db, 'towerMembers'),
-      where('userId', '==', userId),
-      orderBy('joinedAt', 'desc')
+      where('userId', '==', userId)
     );
 
     let unsubTowers: (() => void) | null = null;
 
     const unsubMembers = onSnapshot(qMembers, (membersSnap) => {
-      const towerIds = membersSnap.docs.map(d => d.data().towerId);
+      // Index hatasını önlemek için sıralamayı bellekte (client-side) yapıyoruz
+      const memberDocs = membersSnap.docs.map(d => ({ 
+        towerId: d.data().towerId, 
+        joinedAt: d.data().joinedAt?.toMillis?.() || 0 
+      }));
+      
+      const sortedMemberDocs = memberDocs.sort((a, b) => b.joinedAt - a.joinedAt);
+      const towerIds = sortedMemberDocs.map(d => d.towerId);
       
       if (unsubTowers) unsubTowers();
 
@@ -105,10 +111,18 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      await addDoc(collection(db, 'towerMembers'), {
+      const { doc: fDoc, setDoc, serverTimestamp: fTimestamp } = await import('firebase/firestore');
+      const memberId = `${towerId}_${userId}`;
+      
+      await setDoc(fDoc(db, 'towerMembers', memberId), {
+        id: memberId,
         towerId,
         userId,
-        joinedAt: serverTimestamp(),
+        joinedAt: fTimestamp(),
+        role: 'cadet',
+        originalRole: 'cadet',
+        displayName: session.user.name || 'Kullanıcı',
+        photoURL: session.user.image || '',
       });
       
       setActiveTowerId(towerId);

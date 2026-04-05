@@ -12,13 +12,15 @@ import {
 } from 'lucide-react';
 import { useTower } from '@/providers/TowerProvider';
 import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, orderBy } from 'firebase/firestore';
-import type { Room, Tower } from '@/types';
+import { collection, query, where, onSnapshot, orderBy, doc } from 'firebase/firestore';
+import type { Room, Tower, InnerGarden } from '@/types';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { getInitials } from '@/lib/utils';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
+import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
 import Tooltip from '@/components/ui/Tooltip';
+import { isSuper, hasPermission, getRoleColor, getRoleLabel } from '@/lib/roles';
 
 interface SidebarProps {
   activeRoom?: string;
@@ -32,7 +34,12 @@ export function Sidebar({ activeRoom }: SidebarProps) {
   const [isDeafened, setIsDeafened] = useState(false);
   const [tower, setTower] = useState<Tower | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
+  const [innerGardens, setInnerGardens] = useState<InnerGarden[]>([]);
   const [showCreateRoom, setShowCreateRoom] = useState(false);
+  const [showCreateGarden, setShowCreateGarden] = useState(false);
+  const [userMember, setUserMember] = useState<any>(null);
+
+  const canCreate = activeTowerId && hasPermission(userMember?.role || 'cadet', 'create_room', session?.user?.email);
 
   // Aktif kule bilgilerini ve odalarını getir
   useEffect(() => {
@@ -62,11 +69,36 @@ export function Sidebar({ activeRoom }: SidebarProps) {
       setRooms(sorted);
     });
 
+    // Kuleye ait iç bahçeleri al
+    const gardensQuery = query(
+      collection(db, 'innerGardens'),
+      where('towerId', '==', activeTowerId)
+    );
+    const unsubGardens = onSnapshot(gardensQuery, (snap) => {
+      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as InnerGarden));
+      setInnerGardens(data.sort((a, b) => 
+        (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
+      ));
+    });
+
     return () => {
       unsubTower();
       unsubRooms();
+      unsubGardens();
     };
   }, [activeTowerId]);
+
+  // Fetch user role for permission check
+  useEffect(() => {
+    if (activeTowerId && (session?.user?.id || session?.user?.email)) {
+      const userId = session.user.id || session.user.email || '';
+      const memberId = `${activeTowerId}_${userId}`;
+      const unsub = onSnapshot(doc(db, 'towerMembers', memberId), (snap) => {
+        if (snap.exists()) setUserMember(snap.data());
+      });
+      return () => unsub();
+    }
+  }, [activeTowerId, session]);
 
   const navItems = [
     { href: '/lobby', icon: Hash, label: 'Keşfet' },
@@ -114,7 +146,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
         style={{
           display: 'none', // Hidden by media query
           padding: '12px 16px',
-          background: 'rgba(0,0,0,0.15)',
+          background: 'var(--bg-secondary)',
           borderBottom: '1px solid var(--border-subtle)',
           overflowX: 'auto',
           gap: 12,
@@ -158,24 +190,110 @@ export function Sidebar({ activeRoom }: SidebarProps) {
         ) : (
           // Tower Specific Room List
           <>
+            {/* Kule Fuayesi (Genel Sayfa) */}
+            <Link
+              href={`/tower/${activeTowerId}`}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '12px 12px',
+                borderRadius: 14,
+                marginBottom: 4,
+                marginTop: 12,
+                fontSize: 14,
+                fontWeight: pathname === `/tower/${activeTowerId}` ? 900 : 700,
+                color: pathname === `/tower/${activeTowerId}` ? 'var(--accent-primary)' : 'var(--text-primary)',
+                background: pathname === `/tower/${activeTowerId}` ? 'var(--accent-primary-muted)' : 'transparent',
+                border: `1px solid ${pathname === `/tower/${activeTowerId}` ? 'var(--accent-primary-muted)' : 'transparent'}`,
+                transition: 'all 0.2s ease',
+                textDecoration: 'none',
+                boxShadow: pathname === `/tower/${activeTowerId}` ? '0 4px 12px rgba(0,0,0,0.1)' : 'none',
+              }}
+            >
+              <Castle size={18} />
+              <span style={{ letterSpacing: '0.02em' }}>Fuaye</span>
+            </Link>
+
             <div style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
               padding: '8px 12px',
+              marginTop: 8,
+              marginBottom: 4,
+            }}>
+              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                Metin Kanalları
+              </span>
+              {canCreate && (
+                <Tooltip content="Bahçe Kur" position="top">
+                  <button 
+                    onClick={() => setShowCreateGarden(true)}
+                    className="btn btn-ghost btn-icon" 
+                    style={{ width: 28, height: 28 }}
+                  >
+                    <Plus size={20} />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+
+            {innerGardens.map((garden) => {
+              const isActive = pathname === `/tower/${activeTowerId}/garden/${garden.id}`;
+              return (
+                <Link
+                  key={garden.id}
+                  href={`/tower/${activeTowerId}/garden/${garden.id}`}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '10px 12px',
+                    borderRadius: 14,
+                    marginBottom: 4,
+                    fontSize: 14,
+                    fontWeight: isActive ? 700 : 500,
+                    color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
+                    background: isActive ? 'var(--bg-active)' : 'transparent',
+                    border: `1px solid ${isActive ? 'rgba(16,185,129,0.3)' : 'transparent'}`,
+                    transition: 'all 0.2s ease',
+                    textDecoration: 'none',
+                  }}
+                >
+                  <MessageSquare size={15} color={isActive ? '#10B981' : 'var(--text-muted)'} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {garden.name}
+                  </span>
+                </Link>
+              );
+            })}
+            
+            {innerGardens.length === 0 && (
+              <div style={{ padding: '8px 12px', opacity: 0.5 }}>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Henüz kanal yok.</p>
+              </div>
+            )}
+
+            <div style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              padding: '8px 12px',
+              marginTop: 16,
               marginBottom: 4,
             }}>
               <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 Sesli Kanallar
               </span>
-              {session && (
+              {canCreate && (
                 <Tooltip content="Oda Oluştur" position="top">
                   <button 
                     onClick={() => setShowCreateRoom(true)}
                     className="btn btn-ghost btn-icon" 
-                    style={{ width: 24, height: 24 }}
+                    style={{ width: 28, height: 28 }}
                   >
-                    <Plus size={14} />
+                    <Plus size={20} />
                   </button>
                 </Tooltip>
               )}
@@ -208,21 +326,8 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                     boxShadow: isActive ? '0 8px 20px rgba(0,0,0,0.3)' : 'none',
                   }}
                   className="sidebar-room-card"
-                  onMouseEnter={(e) => {
-                    if (!isActive) {
-                      e.currentTarget.style.background = 'var(--sidebar-hover)';
-                      e.currentTarget.style.transform = 'translateY(-1px)';
-                    }
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!isActive) {
-                      e.currentTarget.style.background = 'rgba(255,255,255,0.02)';
-                      e.currentTarget.style.transform = 'translateY(0)';
-                    }
-                  }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                    {/* Icon with dynamic state */}
                     <div style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -232,16 +337,14 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                       borderRadius: 8,
                       background: isActive ? 'var(--accent-primary-muted)' : 'var(--sidebar-hover)',
                       color: isActive ? 'var(--accent-primary)' : 'var(--text-muted)',
-                    }} className={isActive ? 'animate-glow-pulse' : ''}>
+                    }}>
                       {isActive ? <Radio size={15} /> : <Hash size={15} />}
                     </div>
-                    
                     <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {room.name}
                     </span>
                   </div>
 
-                  {/* Activity Indicators */}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                     {hasParticipants && (
                       <div style={{
@@ -259,23 +362,14 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                         {room.activeParticipants}
                       </div>
                     )}
-                    {isActive && (
-                      <div style={{
-                        width: 4,
-                        height: 16,
-                        background: 'var(--accent-primary)',
-                        borderRadius: 2,
-                        marginLeft: 4
-                      }} />
-                    )}
                   </div>
                 </Link>
               );
             })}
             
             {rooms.length === 0 && (
-              <div style={{ padding: '20px 12px', textAlign: 'center', opacity: 0.5 }}>
-                <p style={{ fontSize: 12 }}>Bu kulede henüz oda yok.</p>
+              <div style={{ padding: '8px 12px', opacity: 0.5 }}>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Henüz kanal yok.</p>
               </div>
             )}
           </>
@@ -311,6 +405,15 @@ export function Sidebar({ activeRoom }: SidebarProps) {
           userName={session.user?.name || 'Kullanıcı'}
           towerId={activeTowerId}
           isTowerPublic={tower?.isPublic ?? true}
+        />
+      )}
+
+      {showCreateGarden && session && activeTowerId && (
+        <CreateGardenModal
+          onClose={() => setShowCreateGarden(false)}
+          userId={session.user?.id || session.user?.email || ''}
+          userName={session.user?.name || 'Kullanıcı'}
+          towerId={activeTowerId}
         />
       )}
 
@@ -412,44 +515,50 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                 <div style={{ 
                   fontSize: 10, 
                   fontWeight: 800, 
-                  color: tower?.bannerColor || 'var(--accent-primary)',
+                  color: getRoleColor(userMember?.role || 'cadet'),
                   textTransform: 'uppercase',
                   letterSpacing: '0.05em',
-                  opacity: 0.8
+                  opacity: 0.9,
+                  background: 'var(--bg-elevated)',
+                  border: `1px solid ${getRoleColor(userMember?.role || 'cadet')}33`,
+                  borderRadius: 4,
+                  display: 'inline-block',
+                  marginTop: 2
                 }}>
-                  Cadet • Çevrimiçi
+                  {getRoleLabel(userMember?.role || 'cadet')} • Çevrimiçi
                 </div>
               </div>
             </div>
 
             {/* Ses kontrolleri + ayarlar */}
             <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-              <Tooltip content={isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} position="top">
+              <Tooltip content={isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} position="top" style={{ flex: 1 }}>
                 <button
                   onClick={() => setIsMuted(!isMuted)}
                   className="btn btn-icon btn-ghost"
                   id="sidebar-mute-btn"
-                  style={{ flex: 1 }}
+                  style={{ width: '100%' }}
                 >
                   {isMuted ? <MicOff size={15} color="var(--color-danger)" /> : <Mic size={15} />}
                 </button>
               </Tooltip>
-              <Tooltip content={isDeafened ? 'Sesi aç' : 'Sesi kapat'} position="top">
+              <Tooltip content={isDeafened ? 'Sesi aç' : 'Sesi kapat'} position="top" style={{ flex: 1 }}>
                 <button
                   onClick={() => setIsDeafened(!isDeafened)}
                   className="btn btn-icon btn-ghost"
                   id="sidebar-deafen-btn"
-                  style={{ flex: 1 }}
+                  style={{ width: '100%' }}
                 >
                   {isDeafened ? <VolumeX size={15} color="var(--color-danger)" /> : <Volume2 size={15} />}
                 </button>
               </Tooltip>
-              <ThemeToggle />
-              <Tooltip content="Çıkış yap" position="top">
+              <ThemeToggle style={{ flex: 1 }} />
+              <Tooltip content="Çıkış yap" position="top" style={{ flex: 1 }}>
                 <button
                   onClick={() => signOut({ callbackUrl: '/' })}
                   className="btn btn-icon btn-ghost"
                   id="sidebar-logout-btn"
+                  style={{ width: '100%' }}
                 >
                   <LogOut size={15} />
                 </button>

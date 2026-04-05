@@ -8,7 +8,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import type { Conversation, PrivateMessage } from '@/types';
-import { MessageSquare, Send, Search, Plus, ArrowLeft } from 'lucide-react';
+import { MessageSquare, Send, Search, Plus, ArrowLeft, AlertCircle, ExternalLink } from 'lucide-react';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 
 export default function MessagesPage() {
@@ -19,23 +19,47 @@ export default function MessagesPage() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [newRecipient, setNewRecipient] = useState('');
   const [showNewDM, setShowNewDM] = useState(false);
+  const [indexError, setIndexError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) return;
 
-    const q = query(
+    const qWithOrder = query(
       collection(db, 'conversations'),
       where('participants', 'array-contains', userId),
       orderBy('lastMessageAt', 'desc')
     );
 
-    const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Conversation[];
-      setConversations(data);
-      setLoading(false);
-    });
+    const unsub = onSnapshot(
+      qWithOrder, 
+      (snap) => {
+        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Conversation[];
+        setConversations(data);
+        setLoading(false);
+        setIndexError(null);
+      },
+      (error: any) => {
+        if (error.code === 'failed-precondition') {
+          console.warn('Firestore İndeksi Eksik. Bellekte sıralanıyor...');
+          const qWithoutOrder = query(
+            collection(db, 'conversations'),
+            where('participants', 'array-contains', userId)
+          );
+          
+          setIndexError(error.message);
+
+          return onSnapshot(qWithoutOrder, (snap) => {
+            const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Conversation[];
+            const sorted = data.sort((a, b) => 
+              (b.lastMessageAt?.toMillis?.() || 0) - (a.lastMessageAt?.toMillis?.() || 0)
+            );
+            setConversations(sorted);
+            setLoading(false);
+          });
+        }
+      }
+    );
 
     return () => unsub();
   }, [userId]);
@@ -43,11 +67,10 @@ export default function MessagesPage() {
   const activeConv = conversations.find((c) => c.id === activeConvId);
 
   return (
-    <div style={{ height: '100%', display: 'flex', overflow: 'hidden' }}>
-      {/* Sol panel — konuşma listesi */}
+    <div style={{ height: '100%', display: 'flex', overflow: 'hidden', background: 'var(--bg-primary)' }}>
       <div
         style={{
-          width: 280,
+          width: 320,
           borderRight: '1px solid var(--border-subtle)',
           display: 'flex',
           flexDirection: 'column',
@@ -55,10 +78,9 @@ export default function MessagesPage() {
           flexShrink: 0,
         }}
       >
-        {/* Başlık */}
         <div
           style={{
-            padding: '16px',
+            padding: '24px',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
@@ -68,48 +90,57 @@ export default function MessagesPage() {
           <h2
             style={{
               fontFamily: 'Outfit, sans-serif',
-              fontSize: '0.95rem',
-              fontWeight: 700,
+              fontSize: '18px',
+              fontWeight: 900,
               display: 'flex',
               alignItems: 'center',
-              gap: 8,
+              gap: 12,
+              margin: 0
             }}
           >
-            <MessageSquare size={16} color="var(--accent-primary)" />
-            Özel Mesajlar
+            <div style={{ padding: '6px', background: 'var(--accent-primary-muted)', borderRadius: '10px' }}>
+              <MessageSquare size={18} color="var(--accent-primary)" />
+            </div>
+            MESAJLAR
           </h2>
           <button
             onClick={() => setShowNewDM(true)}
-            className="btn btn-icon btn-ghost"
+            style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.05)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
             title="Yeni mesaj"
-            id="messages-new-dm-btn"
           >
-            <Plus size={15} />
+            <Plus size={18} />
           </button>
         </div>
 
-        {/* Konuşma listesi */}
-        <div style={{ flex: 1, overflowY: 'auto', padding: '8px' }}>
+        {indexError && (
+          <div style={{ padding: '16px', background: 'rgba(239,68,68,0.05)', borderBottom: '1px solid rgba(239,68,68,0.1)' }}>
+             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
+                <AlertCircle size={16} color="#EF4444" style={{ flexShrink: 0, marginTop: '2px' }} />
+                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.6)', lineHeight: '1.4' }}>
+                  <strong>İndeks Hazırlanıyor:</strong> Mesajlar şu an geçici olarak bellekte sıralanıyor. 
+                  {indexError.includes('https://') && (
+                    <a href={indexError.split('https://')[1].split(' ')[0] ? 'https://' + indexError.split('https://')[1].split(' ')[0] : '#'} target="_blank" style={{ color: 'var(--accent-primary)', display: 'block', marginTop: '4px', textDecoration: 'underline' }}>
+                      Buradan oluşturabilirsin <ExternalLink size={10} style={{ display: 'inline' }} />
+                    </a>
+                  )}
+                </div>
+             </div>
+          </div>
+        )}
+
+        <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
           {loading && (
-            <div style={{ padding: 16 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               {[1, 2, 3].map((i) => (
-                <div key={i} className="skeleton" style={{ height: 56, marginBottom: 8 }} />
+                <div key={i} style={{ height: '72px', background: 'rgba(255,255,255,0.02)', borderRadius: '16px' }} />
               ))}
             </div>
           )}
 
           {!loading && conversations.length === 0 && (
-            <div
-              style={{
-                padding: '32px 16px',
-                textAlign: 'center',
-                color: 'var(--text-muted)',
-                fontSize: 13,
-              }}
-            >
-              <MessageSquare size={32} style={{ margin: '0 auto 12px', opacity: 0.4 }} />
-              <p>Henüz konuşma yok.</p>
-              <p>Yeni bir mesaj başlat!</p>
+            <div style={{ padding: '64px 20px', textAlign: 'center', opacity: 0.3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
+              <MessageSquare size={48} />
+              <p style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Gelen kutusu boş.</p>
             </div>
           )}
 
@@ -122,62 +153,30 @@ export default function MessagesPage() {
               <button
                 key={conv.id}
                 onClick={() => setActiveConvId(conv.id)}
-                id={`conv-item-${conv.id}`}
                 style={{
                   width: '100%',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 10,
-                  padding: '10px 10px',
-                  borderRadius: 8,
-                  background: isActive ? 'var(--sidebar-active)' : 'transparent',
-                  border: 'none',
+                  gap: 14,
+                  padding: '16px',
+                  borderRadius: '16px',
+                  background: isActive ? 'rgba(245,158,11,0.08)' : 'transparent',
+                  border: isActive ? '1px solid rgba(245,158,11,0.15)' : '1px solid transparent',
                   cursor: 'pointer',
                   textAlign: 'left',
-                  marginBottom: 2,
-                  transition: 'all 0.15s',
+                  marginBottom: '8px',
+                  transition: 'all 0.2s',
                 }}
               >
-                <div
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: '50%',
-                    background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: 13,
-                    fontWeight: 700,
-                    color: '#0c0a09',
-                    flexShrink: 0,
-                  }}
-                >
+                <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '16px', fontWeight: 900, color: 'var(--accent-primary)', flexShrink: 0, border: '1px solid rgba(255,255,255,0.05)' }}>
                   {getInitials(otherName)}
                 </div>
                 <div style={{ minWidth: 0, flex: 1 }}>
-                  <div
-                    style={{
-                      fontSize: 13,
-                      fontWeight: 600,
-                      color: isActive ? 'var(--accent-primary)' : 'var(--text-primary)',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
+                  <div style={{ fontSize: '15px', fontWeight: 800, color: isActive ? 'var(--accent-primary)' : 'var(--text-primary)', marginBottom: '4px' }}>
                     {otherName}
                   </div>
                   {conv.lastMessage && (
-                    <div
-                      style={{
-                        fontSize: 12,
-                        color: 'var(--text-muted)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                    >
+                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {conv.lastMessage}
                     </div>
                   )}
@@ -188,7 +187,6 @@ export default function MessagesPage() {
         </div>
       </div>
 
-      {/* Sağ panel — mesaj penceresi */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
         {activeConv && activeConvId ? (
           <ConversationView
@@ -198,32 +196,24 @@ export default function MessagesPage() {
             userName={userName}
           />
         ) : (
-          <div
-            style={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 16,
-              color: 'var(--text-muted)',
-            }}
-          >
-            <MessageSquare size={56} style={{ opacity: 0.3 }} />
-            <p style={{ fontSize: 16, fontWeight: 600 }}>Bir konuşma seç</p>
-            <p style={{ fontSize: 14 }}>veya yeni bir mesaj başlat</p>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '32px', color: 'var(--text-muted)' }}>
+            <div style={{ width: '120px', height: '120px', borderRadius: '40px', background: 'rgba(255,255,255,0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <MessageSquare size={56} style={{ opacity: 0.1 }} />
+            </div>
+            <div style={{ textAlign: 'center' }}>
+               <p style={{ fontSize: '18px', fontWeight: 900, color: 'white', margin: '0 0 8px' }}>Sohbet Başlat</p>
+               <p style={{ fontSize: '14px', margin: 0, opacity: 0.5 }}>Soldaki menüden birini seç veya yeni mesaj oluştur.</p>
+            </div>
             <button
-              onClick={() => setShowNewDM(true)}
-              className="btn btn-primary"
-              id="messages-start-dm-btn"
+               onClick={() => setShowNewDM(true)}
+               style={{ height: '56px', padding: '0 32px', borderRadius: '16px', background: 'var(--accent-primary)', color: 'black', fontWeight: 900, fontSize: '15px', border: 'none', cursor: 'pointer', boxShadow: '0 8px 20px rgba(245,158,11,0.2)' }}
             >
-              <Plus size={16} /> Yeni Mesaj
+              <Plus size={18} /> YENİ MESAJ
             </button>
           </div>
         )}
       </div>
 
-      {/* Yeni DM Modal */}
       {showNewDM && (
         <NewDMModal
           onClose={() => setShowNewDM(false)}
@@ -239,7 +229,6 @@ export default function MessagesPage() {
   );
 }
 
-// ===== CONVERSATION VIEW =====
 function ConversationView({
   conversationId,
   conversation,
@@ -305,77 +294,28 @@ function ConversationView({
 
   return (
     <>
-      {/* Header */}
-      <div
-        style={{
-          padding: '14px 20px',
-          borderBottom: '1px solid var(--border-subtle)',
-          background: 'var(--bg-surface)',
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-        }}
-      >
-        <div
-          style={{
-            width: 36,
-            height: 36,
-            borderRadius: '50%',
-            background: 'linear-gradient(135deg, #f59e0b, #d97706)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 13,
-            fontWeight: 700,
-            color: '#0c0a09',
-          }}
-        >
-          {getInitials(otherName)}
+      <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+          <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 900, color: 'var(--accent-primary)', border: '1px solid rgba(255,255,255,0.05)' }}>
+            {getInitials(otherName)}
+          </div>
+          <div>
+             <h3 style={{ fontSize: '16px', fontWeight: 900, margin: 0, color: 'white' }}>{otherName}</h3>
+             <div style={{ fontSize: '10px', color: '#10B981', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', marginTop: '2px' }}>AKTİF BAĞLANTI</div>
+          </div>
         </div>
-        <span style={{ fontFamily: 'Outfit, sans-serif', fontWeight: 700, fontSize: '1rem' }}>
-          {otherName}
-        </span>
       </div>
 
-      {/* Mesajlar */}
-      <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px' }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: '32px 24px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {messages.map((msg) => {
           const isOwn = msg.senderId === userId;
           return (
-            <div
-              key={msg.id}
-              style={{
-                display: 'flex',
-                justifyContent: isOwn ? 'flex-end' : 'flex-start',
-                marginBottom: 10,
-              }}
-            >
-              <div
-                style={{
-                  maxWidth: '70%',
-                  padding: '10px 14px',
-                  borderRadius: isOwn ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-                  background: isOwn
-                    ? 'var(--accent-primary)'
-                    : 'var(--bg-elevated)',
-                  color: isOwn ? '#0c0a09' : 'var(--text-primary)',
-                  fontSize: 14,
-                  lineHeight: 1.5,
-                  wordBreak: 'break-word',
-                  boxShadow: isOwn ? '0 2px 12px var(--accent-primary-glow)' : 'none',
-                }}
-              >
-                <p>{msg.content}</p>
-                <p
-                  style={{
-                    fontSize: 10,
-                    marginTop: 4,
-                    opacity: 0.7,
-                    textAlign: 'right',
-                  }}
-                >
+            <div key={msg.id} style={{ display: 'flex', justifyContent: isOwn ? 'flex-end' : 'flex-start' }}>
+              <div style={{ maxWidth: '65%', padding: '14px 18px', borderRadius: isOwn ? '20px 20px 4px 20px' : '20px 20px 20px 4px', background: isOwn ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)', color: isOwn ? 'black' : 'white', boxShadow: isOwn ? '0 8px 24px rgba(245,158,11,0.2)' : 'none' }}>
+                <p style={{ margin: 0, fontSize: '14px', fontWeight: 500, lineHeight: '1.6' }}>{msg.content}</p>
+                <div style={{ fontSize: '10px', marginTop: '6px', opacity: 0.5, textAlign: 'right', fontWeight: 700 }}>
                   {msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}
-                </p>
+                </div>
               </div>
             </div>
           );
@@ -383,42 +323,30 @@ function ConversationView({
         <div ref={bottomRef} />
       </div>
 
-      {/* Input */}
-      <div
-        style={{
-          padding: '12px 20px',
-          borderTop: '1px solid var(--border-subtle)',
-          background: 'var(--bg-surface)',
-          display: 'flex',
-          gap: 10,
-          alignItems: 'flex-end',
-        }}
-      >
-        <input
-          type="text"
-          placeholder={`${otherName} ile mesajlaş...`}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
-          className="input"
-          style={{ flex: 1 }}
-          id="dm-chat-input"
-          maxLength={1000}
-        />
-        <button
-          onClick={sendMessage}
-          className="btn btn-primary"
-          disabled={!input.trim() || sending}
-          id="dm-chat-send-btn"
-        >
-          <Send size={16} />
-        </button>
+      <div style={{ padding: '24px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
+        <div style={{ display: 'flex', gap: '12px', background: 'rgba(255,255,255,0.03)', padding: '8px', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.05)' }}>
+          <input
+            type="text"
+            placeholder={`${otherName} ile mesajlaş...`}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
+            style={{ flex: 1, background: 'transparent', border: 'none', color: 'white', padding: '0 16px', outline: 'none', fontSize: '14px' }}
+            maxLength={1000}
+          />
+          <button
+            onClick={sendMessage}
+            disabled={!input.trim() || sending}
+            style={{ width: '44px', height: '44px', borderRadius: '14px', background: 'var(--accent-primary)', color: 'black', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: !input.trim() || sending ? 0.3 : 1 }}
+          >
+            <Send size={18} />
+          </button>
+        </div>
       </div>
     </>
   );
 }
 
-// ===== NEW DM MODAL =====
 function NewDMModal({
   onClose,
   userId,
@@ -446,7 +374,6 @@ function NewDMModal({
     setError('');
 
     try {
-      // Önce varolan konuşmayı kontrol et
       const existingQ = query(
         collection(db, 'conversations'),
         where('participants', 'array-contains', userId)
@@ -462,7 +389,6 @@ function NewDMModal({
         return;
       }
 
-      // Yeni konuşma oluştur
       const convRef = await addDoc(collection(db, 'conversations'), {
         participants: [userId, email],
         participantNames: { [userId]: userName, [email]: email },
@@ -481,35 +407,12 @@ function NewDMModal({
 
   return (
     <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 100,
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: 24,
-        background: 'rgba(0,0,0,0.6)',
-        backdropFilter: 'blur(4px)',
-      }}
+      style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(12px)' }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div
-        className="glass animate-fade-in-up"
-        style={{
-          width: '100%',
-          maxWidth: 380,
-          borderRadius: 18,
-          padding: '28px 24px',
-          border: '1px solid var(--border-default)',
-        }}
-      >
-        <h2 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.1rem', fontWeight: 800, marginBottom: 4 }}>
-          Yeni Mesaj Başlat
-        </h2>
-        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 20 }}>
-          Kullanıcının Google e-posta adresini gir.
-        </p>
+      <div style={{ width: '100%', maxWidth: 400, borderRadius: '32px', padding: '40px', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', boxShadow: '0 32px 64px rgba(0,0,0,0.5)' }}>
+        <h2 style={{ fontSize: '24px', fontWeight: 900, color: 'white', margin: '0 0 8px' }}>Yeni Mesaj</h2>
+        <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '32px' }}>Kullanıcının e-posta adresini girerek sohbete başla.</p>
 
         <input
           type="email"
@@ -517,25 +420,22 @@ function NewDMModal({
           value={recipientEmail}
           onChange={(e) => { setRecipientEmail(e.target.value); setError(''); }}
           onKeyDown={(e) => e.key === 'Enter' && handleStart()}
-          className="input"
+          style={{ width: '100%', padding: '16px 20px', borderRadius: '16px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.05)', color: 'white', outline: 'none', fontSize: '15px', boxSizing: 'border-box' }}
           autoFocus
-          id="new-dm-email-input"
         />
 
         {error && (
-          <p style={{ fontSize: 13, color: 'var(--color-danger)', marginTop: 8 }}>{error}</p>
+          <p style={{ fontSize: '12px', color: '#EF4444', marginTop: '12px', fontWeight: 600 }}>{error}</p>
         )}
 
-        <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
-          <button onClick={onClose} className="btn btn-ghost" style={{ flex: 1 }}>İptal</button>
+        <div style={{ display: 'flex', gap: '12px', marginTop: '40px' }}>
+          <button onClick={onClose} style={{ flex: 1, height: '56px', borderRadius: '16px', background: 'transparent', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer' }}>İPTAL</button>
           <button
             onClick={handleStart}
-            className="btn btn-primary"
-            style={{ flex: 2 }}
             disabled={!recipientEmail.trim() || loading}
-            id="new-dm-start-btn"
+            style={{ flex: 2, height: '56px', borderRadius: '16px', background: 'var(--accent-primary)', border: 'none', color: 'black', fontWeight: 900, cursor: 'pointer', opacity: !recipientEmail.trim() || loading ? 0.3 : 1 }}
           >
-            {loading ? 'Başlatılıyor...' : 'Mesaj Başlat'}
+            {loading ? 'YÜKLENİYOR...' : 'MESAJ BAŞLAT'}
           </button>
         </div>
       </div>

@@ -6,7 +6,7 @@ import { Sun, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import Tooltip from '@/components/ui/Tooltip';
 
-export function ThemeToggle({ className }: { className?: string }) {
+export function ThemeToggle({ className, style }: { className?: string, style?: React.CSSProperties }) {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -24,7 +24,7 @@ export function ThemeToggle({ className }: { className?: string }) {
   const isDark = theme === 'dark';
 
   return (
-    <Tooltip content={isDark ? 'Aydınlık moda geç' : 'Karanlık moda geç'} position="top">
+    <Tooltip content={isDark ? 'Aydınlık moda geç' : 'Karanlık moda geç'} position="top" style={style}>
       <button
         onClick={() => setTheme(isDark ? 'light' : 'dark')}
         className={cn('btn btn-icon btn-ghost', className)}

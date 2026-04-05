@@ -9,13 +9,15 @@ interface TooltipProps {
   children: React.ReactNode;
   position?: 'top' | 'bottom' | 'left' | 'right';
   delay?: number;
+  style?: React.CSSProperties;
 }
 
 export default function Tooltip({ 
   content, 
   children, 
   position = 'top', 
-  delay = 200 
+  delay = 200,
+  style
 }: TooltipProps) {
   const [isVisible, setIsVisible] = useState(false);
   const [coords, setCoords] = useState({ top: 0, left: 0 });
@@ -98,6 +100,7 @@ export default function Tooltip({
       className="inline-flex items-center justify-center"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
+      style={style}
     >
       {children}
       

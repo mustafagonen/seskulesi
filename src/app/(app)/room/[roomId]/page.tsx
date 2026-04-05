@@ -30,6 +30,8 @@ import Image from 'next/image';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
 import Tooltip from '@/components/ui/Tooltip';
+import { playJoinSound, playLeaveSound } from '@/lib/audio';
+import { isSuper } from '@/lib/roles';
 
 export default function RoomPage() {
   const params = useParams();
@@ -48,11 +50,15 @@ export default function RoomPage() {
   const [towerData, setTowerData] = useState<any>(null);
   const { setActiveTowerId } = useTower();
 
+  const [userMember, setUserMember] = useState<any>(null);
+
   // Kullanıcı bilgileri
   const participantName = isGuest ? guestName : (session?.user?.name || 'Kullanıcı');
   const participantId = isGuest
     ? (typeof window !== 'undefined' ? JSON.parse(sessionStorage.getItem('guestUser') || '{}').id || `guest_${Date.now()}` : `guest_${Date.now()}`)
     : (session?.user?.id || session?.user?.email || `user_${Date.now()}`);
+
+  const userEmail = session?.user?.email;
 
   useEffect(() => {
     if (!isGuest && !session) {
@@ -64,22 +70,38 @@ export default function RoomPage() {
       try {
         // Fetch Room Data
         const q = query(collection(db, 'rooms'), where('id', '==', roomId));
-        const snap = onSnapshot(q, (querySnap) => {
+        const unsubRoom = onSnapshot(q, (querySnap) => {
           if (!querySnap.empty) {
             const rData = querySnap.docs[0].data();
             setRoomData(rData);
             
-            // If towerId exists, fetch tower info
+            // If towerId exists, fetch tower and member info
             if (rData.towerId) {
               setActiveTowerId(rData.towerId);
+              
               const towerQuery = query(collection(db, 'towers'), where('id', '==', rData.towerId));
-              getDoc(doc(db, 'towers', rData.towerId)).then(d => {
-                // Since we used addDoc, doc ID might be different from our internal 'id' field
-                // but let's query by our unique id field for consistency
-              });
               onSnapshot(towerQuery, (tSnap) => {
                 if (!tSnap.empty) setTowerData(tSnap.docs[0].data());
               });
+
+              // Fetch Member Role
+              if (!isGuest) {
+                const memberId = `${rData.towerId}_${participantId}`;
+                onSnapshot(doc(db, 'towerMembers', memberId), (mSnap) => {
+                  if (mSnap.exists()) {
+                    const mData = mSnap.data();
+                    setUserMember(mData);
+                    
+                    // HARBİŞ KONTROLÜ
+                    if (mData.role === 'harbis' && !isSuper(userEmail)) {
+                      setError('Bu haksızlık! Harbiş rolünde olduğun için odaya girişin yasaklandı.');
+                    }
+                  } else {
+                    // Üye değilse ama odaya girdiyse (belki public oda)
+                    setUserMember({ role: 'cadet' });
+                  }
+                });
+              }
             }
           }
         });
@@ -106,7 +128,7 @@ export default function RoomPage() {
     };
 
     fetchRoomAndToken();
-  }, [roomId, session, isGuest]);
+  }, [roomId, session, isGuest, participantId, userEmail]);
 
   if (loading) {
     return (
@@ -154,11 +176,22 @@ export default function RoomPage() {
           textAlign: 'center',
         }}
       >
-        <p style={{ color: 'var(--color-danger)', fontSize: 16 }}>{error || 'Bağlantı hatası'}</p>
-        <button onClick={() => window.location.reload()} className="btn btn-primary">
-          Tekrar Dene
-        </button>
-        <Link href="/lobby" className="btn btn-ghost">Lobiye Dön</Link>
+        {error.includes('Harbiş') ? (
+           <div style={{ padding: 32, background: 'rgba(239,68,68,0.1)', borderRadius: 24, border: '1px solid rgba(239,68,68,0.2)', maxWidth: 400 }}>
+             <Shield size={48} color="#EF4444" style={{ marginBottom: 16 }} />
+             <h3 style={{ color: '#EF4444', marginBottom: 8, fontWeight: 800 }}>ERİŞİM ENGELLENDİ</h3>
+             <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6 }}>{error}</p>
+             <Link href="/lobby" className="btn btn-danger" style={{ marginTop: 24, width: '100%' }}>Geri Dön</Link>
+           </div>
+        ) : (
+          <>
+            <p style={{ color: 'var(--color-danger)', fontSize: 16 }}>{error || 'Bağlantı hatası'}</p>
+            <button onClick={() => window.location.reload()} className="btn btn-primary">
+              Tekrar Dene
+            </button>
+            <Link href="/lobby" className="btn btn-ghost">Lobiye Dön</Link>
+          </>
+        )}
       </div>
     );
   }
@@ -181,6 +214,7 @@ export default function RoomPage() {
         isGuest={isGuest}
         roomData={roomData}
         towerData={towerData}
+        userMember={userMember}
       />
     </LiveKitRoom>
   );
@@ -193,6 +227,7 @@ function RoomInner({
   isGuest,
   roomData,
   towerData,
+  userMember,
 }: {
   roomId: string;
   participantName: string;
@@ -200,14 +235,35 @@ function RoomInner({
   isGuest: boolean;
   roomData: any;
   towerData: any;
+  userMember: any;
 }) {
   const { localParticipant } = useLocalParticipant();
   const participants = useParticipants();
+  const { data: session } = useSession();
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
   const [noiseSuppression, setNoiseSuppression] = useState(true);
   const [showChat, setShowChat] = useState(true);
   const router = useRouter();
+  const prevParticipantsRef = useRef<string[]>([]);
+
+  // Join/Leave Ses Bildirimleri
+  useEffect(() => {
+    const currentIds = participants.map(p => p.identity);
+    const prevIds = prevParticipantsRef.current;
+
+    if (prevIds.length > 0) {
+      // Yeni gelenleri bul (Kendi ID'miz hariç)
+      const joined = currentIds.filter(id => !prevIds.includes(id) && id !== localParticipant.identity);
+      if (joined.length > 0) playJoinSound();
+
+      // Ayrılanları bul
+      const left = prevIds.filter(id => !currentIds.includes(id) && id !== localParticipant.identity);
+      if (left.length > 0) playLeaveSound();
+    }
+
+    prevParticipantsRef.current = currentIds;
+  }, [participants, localParticipant.identity]);
 
   // Copy room link
   const [linkCopied, setLinkCopied] = useState(false);
@@ -218,9 +274,18 @@ function RoomInner({
   };
 
   const toggleMute = () => {
+    if (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) return;
     localParticipant.setMicrophoneEnabled(isMuted);
     setIsMuted(!isMuted);
   };
+
+  // SEFİL MUTE KONTROLÜ
+  useEffect(() => {
+    if (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) {
+      localParticipant.setMicrophoneEnabled(false);
+      setIsMuted(true);
+    }
+  }, [userMember, localParticipant, session]);
 
   const toggleDeafen = () => {
     setIsDeafened(!isDeafened);
@@ -367,12 +432,18 @@ function RoomInner({
         }}
       >
         {/* Mikrofon */}
-        <Tooltip content={isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} position="top">
+        <Tooltip content={userMember?.role === 'sefil' ? 'Sefil rolündesiniz, konuşamazsınız' : (isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat')} position="top">
           <button
             onClick={toggleMute}
             className={`btn btn-icon ${isMuted ? 'btn-danger' : 'btn-ghost'}`}
-            style={{ width: 44, height: 44 }}
+            style={{ 
+              width: 44, 
+              height: 44, 
+              opacity: (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) ? 0.5 : 1,
+              cursor: (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) ? 'not-allowed' : 'pointer'
+            }}
             id="room-mute-btn"
+            disabled={userMember?.role === 'sefil' && !isSuper(session?.user?.email)}
           >
             {isMuted ? <MicOff size={18} color="var(--color-danger)" /> : <Mic size={18} />}
           </button>

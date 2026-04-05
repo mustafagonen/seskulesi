@@ -60,11 +60,18 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
         bannerColor,
       });
 
-      // Auto-join the creator to the tower
-      await addDoc(collection(db, 'towerMembers'), {
+      const { doc: fDoc, setDoc, serverTimestamp: fTimestamp } = await import('firebase/firestore');
+      const memberId = `${towerId}_${userId}`;
+      
+      await setDoc(fDoc(db, 'towerMembers', memberId), {
+        id: memberId,
         towerId,
         userId,
-        joinedAt: serverTimestamp(),
+        joinedAt: fTimestamp(),
+        role: 'founder',
+        originalRole: 'founder',
+        displayName: userName || 'Kullanıcı',
+        photoURL: '', // Session has image, but we can update this later
       });
 
       // Redirect to the new tower page

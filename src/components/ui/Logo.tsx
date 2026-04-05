@@ -115,8 +115,8 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
         <rect x="26.5" y="32.5" width="2" height="2.5" rx="0.5" fill="#fff" opacity="0.6" />
         <rect x="33.5" y="32.5" width="2" height="2.5" rx="0.5" fill="#fff" opacity="0.6" />
 
-        {/* Merkez kapı girişi */}
-        <rect x="28.5" y="44" width="7" height="12" rx="3.5 3.5 0 0" fill="#78350f" opacity="0.9" />
+        {/* Merkez kapı girişi — Üstten yuvarlatılmış (Path ile düzeltildi) */}
+        <path d="M 28.5 56 V 47.5 A 3.5 3.5 0 0 1 35.5 47.5 V 56 Z" fill="#78350f" opacity="0.9" />
         <rect x="31" y="47" width="2" height="5" rx="1" fill="#0c0a09" opacity="0.4" />
 
         {/* === SES DALGALARI (Kule'nin sol tarafında) === */}
