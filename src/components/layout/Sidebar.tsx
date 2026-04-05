@@ -227,7 +227,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                 Metin Kanalları
               </span>
               {canCreate && (
-                <Tooltip content="Bahçe Kur" position="top">
+                <Tooltip content="İç Bahçe Kur" position="top">
                   <button 
                     onClick={() => setShowCreateGarden(true)}
                     className="btn btn-ghost btn-icon" 

@@ -153,7 +153,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
             {isTowerMember ? (
               <>
                 <button onClick={() => setShowGardenModal(true)} style={{ height: '48px', padding: '0 20px', borderRadius: '14px', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', color: 'var(--text-primary)', fontWeight: 700, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Leaf size={18} color="#10B981" /> Bahçe Kur
+                  <Leaf size={18} color="#10B981" /> İç Bahçe Kur
                 </button>
                 <button onClick={() => setShowCreateModal(true)} style={{ height: '48px', padding: '0 24px', borderRadius: '14px', border: 'none', background: 'var(--accent-primary)', color: 'black', fontWeight: 800, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', boxShadow: '0 8px 20px rgba(245,158,11,0.2)' }}>
                   <Plus size={20} /> Oda Aç
@@ -217,7 +217,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
                   </Link>
                 ))}
                 {textChannels.length === 0 && (
-                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', paddingLeft: '8px' }}>Henüz bahçe kurulmadı.</p>
+                  <p style={{ fontSize: '12px', color: 'var(--text-muted)', paddingLeft: '8px' }}>Henüz iç bahçe kurulmadı.</p>
                 )}
               </div>
             </section>
