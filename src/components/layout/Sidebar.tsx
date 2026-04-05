@@ -8,7 +8,7 @@ import Image from 'next/image';
 import {
   Hash, MessageSquare, Plus, LogOut, Settings,
   Mic, MicOff, Volume2, VolumeX, Circle, Zap, Castle,
-  Radio, Play, Activity
+  Radio, Play, Activity, Compass
 } from 'lucide-react';
 import { useTower } from '@/providers/TowerProvider';
 import { db } from '@/lib/firebase';
@@ -106,6 +106,52 @@ export function Sidebar({ activeRoom }: SidebarProps) {
              </h2>
           </div>
         )}
+      </div>
+
+      {/* Mobile Tower List - Horizontal Swiping (Only visible inside Drawer on Mobile) */}
+      <div 
+        className="show-on-mobile"
+        style={{
+          display: 'none', // Hidden by media query
+          padding: '12px 16px',
+          background: 'rgba(0,0,0,0.15)',
+          borderBottom: '1px solid var(--border-subtle)',
+          overflowX: 'auto',
+          gap: 12,
+          alignItems: 'center',
+          msOverflowStyle: 'none',
+          scrollbarWidth: 'none',
+        }}
+        id="mobile-tower-list"
+      >
+        <SidebarTowerItem
+          active={activeTowerId === null}
+          onClick={() => setActiveTowerId(null)}
+          icon={<Compass size={20} />}
+          label="Keşfet"
+          color="var(--accent-primary)"
+        />
+        
+        {(() => {
+          const { joinedTowers, publicTowers } = useTower();
+          const allVisible = [...publicTowers];
+          joinedTowers.forEach(jt => {
+            if (!allVisible.find(p => p.id === jt.id)) {
+              allVisible.push(jt);
+            }
+          });
+
+          return allVisible.map((t) => (
+            <SidebarTowerItem
+              key={t.id}
+              active={activeTowerId === t.id}
+              onClick={() => setActiveTowerId(t.id)}
+              label={t.name}
+              color={t.bannerColor || 'var(--accent-primary)'}
+              initials={(t.shortName || t.name).substring(0, 2).toUpperCase()}
+            />
+          ));
+        })()}
       </div>
 
       {/* Navigasyon / Oda Listesi */}
@@ -456,5 +502,40 @@ function SidebarNavLink({ item, isActive }: { item: any; isActive: boolean }) {
       <item.icon size={17} />
       {item.label}
     </Link>
+  );
+}
+
+function SidebarTowerItem({ active, onClick, icon, initials, label, color }: {
+  active: boolean;
+  onClick: () => void;
+  icon?: React.ReactNode;
+  initials?: string;
+  label: string;
+  color: string;
+}) {
+  return (
+    <div
+      onClick={onClick}
+      style={{
+        width: 44,
+        height: 44,
+        borderRadius: 12,
+        flexShrink: 0,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        background: active ? 'var(--bg-active)' : 'var(--bg-surface)',
+        color: active ? color : 'var(--text-secondary)',
+        border: `2px solid ${active ? color : 'var(--border-subtle)'}`,
+        cursor: 'pointer',
+        fontSize: 14,
+        fontWeight: 800,
+        fontFamily: 'Outfit, sans-serif',
+        transition: 'all 0.2s ease',
+        boxShadow: active ? `0 0 10px ${color}44` : 'none',
+      }}
+    >
+      {icon || initials}
+    </div>
   );
 }
