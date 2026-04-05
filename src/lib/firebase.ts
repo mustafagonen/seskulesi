@@ -12,8 +12,15 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
-const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = getFirestore(app);
+const isConfigValid = !!firebaseConfig.apiKey && !!firebaseConfig.projectId;
+
+const app = getApps().length 
+  ? getApp() 
+  : (isConfigValid ? initializeApp(firebaseConfig) : null);
+
+// Use type casting to avoid breaking existing imports, 
+// but we handle null checks where used or rely on Error Boundaries.
+const auth = (app ? getAuth(app) : null) as any;
+const db = (app ? getFirestore(app) : null) as any;
 
 export { app, auth, db };

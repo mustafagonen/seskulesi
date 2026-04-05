@@ -1,0 +1,75 @@
+'use client';
+
+import { useEffect } from 'react';
+import Link from 'next/link';
+
+export default function Error({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  useEffect(() => {
+    // Log the error to an error reporting service
+    console.error('Global Error Boundary caught:', error);
+  }, [error]);
+
+  return (
+    <div 
+      style={{ 
+        minHeight: '100vh', 
+        display: 'flex', 
+        flexDirection: 'column', 
+        alignItems: 'center', 
+        justifyContent: 'center', 
+        background: 'var(--bg-primary)',
+        color: 'var(--text-primary)',
+        padding: '24px',
+        textAlign: 'center',
+        fontFamily: 'Inter, sans-serif'
+      }}
+    >
+      <div 
+        style={{
+          width: 80,
+          height: 80,
+          borderRadius: '50%',
+          background: 'rgba(239, 68, 68, 0.1)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: 24,
+          color: '#ef4444'
+        }}
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      </div>
+      
+      <h1 style={{ fontSize: '2rem', fontWeight: 800, marginBottom: 12, fontFamily: 'Outfit, sans-serif' }}>
+        Bir Sunucu Hatası Oluştu
+      </h1>
+      
+      <p style={{ color: 'var(--text-secondary)', maxWidth: 480, lineHeight: 1.6, marginBottom: 32 }}>
+        Uygulama şu an yüklenemiyor. Bu genellikle eksik yapılandırma veya oturum servisiyle ilgili geçici bir sorundan kaynaklanır.
+      </p>
+
+      <div style={{ display: 'flex', gap: 12 }}>
+        <button
+          onClick={() => reset()}
+          className="btn btn-primary"
+          style={{ minWidth: 160 }}
+        >
+          Yeniden Dene
+        </button>
+        <Link href="/" className="btn btn-ghost" style={{ minWidth: 160 }}>
+          Ana Sayfaya Dön
+        </Link>
+      </div>
+
+      <div style={{ marginTop: 48, fontSize: 11, color: 'var(--text-muted)', fontFamily: 'monospace', opacity: 0.5 }}>
+        Hata Kodu: {error.digest || 'UNKNOWN_SERVER_ERROR'}
+      </div>
+    </div>
+  );
+}

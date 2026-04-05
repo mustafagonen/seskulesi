@@ -10,7 +10,12 @@ import { authOptions } from '@/lib/auth';
 import { redirect } from 'next/navigation';
 
 export default async function LandingPage() {
-  const session = await getServerSession(authOptions);
+  let session = null;
+  try {
+    session = await getServerSession(authOptions);
+  } catch (error) {
+    console.warn('LandingPage Session Error (Falling back to guest):', error);
+  }
 
   if (session) {
     redirect('/lobby');
