@@ -7,26 +7,34 @@ import { authOptions } from '@/lib/auth';
 import { Toaster } from 'sonner';
 
 export const metadata: Metadata = {
-  title: 'Ses Kulesi — Sesin Yükseldiği Yer',
+  title: 'Ses Kulesi | Oyun İçin Kesintisiz Sesli Sohbet',
   description:
-    'Türkiye\'nin en kaliteli sesli sohbet platformu. Gürültü bastırma, hızlı oda oluşturma ve yüksek ses kalitesiyle sesli sohbetin tadını çıkar.',
-  keywords: ['sesli sohbet', 'voice chat', 'Türkiye', 'ses kulesi', 'discord alternatifi'],
+    'Oyuncular için tasarlanmış Türkiye\'nin en kaliteli ve hızlı sesli sohbet platformu. Oyunda konuş, odanı hemen oluştur ve gürültü bastırma ile net iletişimin keyfini çıkar.',
+  keywords: [
+    'sesli sohbet', 
+    'oyun için sesli sohbet', 
+    'oyunda konuş', 
+    'oyuncu sesli sohbet', 
+    'oyun sohbet odası', 
+    'voice chat', 
+    'Türkiye', 
+    'ses kulesi', 
+    'discord alternatifi',
+    'kesintisiz sesli sohbet'
+  ],
   authors: [{ name: 'Ses Kulesi' }],
   creator: 'Ses Kulesi',
-  metadataBase: new URL('https://seskulesi.com'),
+  metadataBase: new URL('https://seskulesi.netlify.app'),
   openGraph: {
     type: 'website',
     locale: 'tr_TR',
-    url: 'https://seskulesi.com',
-    title: 'Ses Kulesi — Sesin Yükseldiği Yer',
-    description: 'Türkiye\'nin en kaliteli sesli sohbet platformu.',
+    url: 'https://seskulesi.netlify.app',
+    title: 'Ses Kulesi | Oyun İçin Kesintisiz Sesli Sohbet',
+    description: 'Oyuncular için tasarlanmış, gürültü engellemeli ve hızlı sesli sohbet platformu. Hemen ücretsiz dene.',
     siteName: 'Ses Kulesi',
   },
   manifest: '/manifest.json',
-  icons: {
-    icon: '/favicon.ico',
-    apple: '/apple-touch-icon.png',
-  },
+  // Next.js App Router automatically uses /app/icon.svg and /app/apple-icon.tsx so icons object is removed.
 };
 
 export const viewport: Viewport = {
