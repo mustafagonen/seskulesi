@@ -7,8 +7,3 @@
 
 [[plugins]]
   package = "@netlify/plugin-nextjs"
-
-[functions]
-  # Netlify usually inherits NODE_VERSION, 
-  # manually setting node_version as a string is the correct alternative to node_compatibility object.
-  node_version = "20"
