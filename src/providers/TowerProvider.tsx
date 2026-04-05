@@ -12,6 +12,7 @@ interface TowerContextType {
   joinedTowers: Tower[];
   publicTowers: Tower[];
   joinTower: (towerId: string) => Promise<void>;
+  leaveTower: (towerId: string) => Promise<void>;
   loading: boolean;
 }
 
@@ -116,13 +117,39 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const leaveTower = async (towerId: string) => {
+    if (!session?.user?.id && !session?.user?.email) return;
+    const userId = session.user.id || session.user.email || '';
+
+    try {
+      const { getDocs, query: fQuery, where: fWhere, writeBatch } = await import('firebase/firestore');
+      const q = fQuery(
+        collection(db, 'towerMembers'),
+        fWhere('towerId', '==', towerId),
+        fWhere('userId', '==', userId)
+      );
+      const snap = await getDocs(q);
+      const batch = writeBatch(db);
+      snap.docs.forEach(d => batch.delete(d.ref));
+      await batch.commit();
+
+      // Eğer ayrılan kule aktifse sıfırla
+      if (activeTowerId === towerId) {
+        setActiveTowerId(null);
+      }
+    } catch (e) {
+      console.error('Kuleden ayrılma hatası:', e);
+    }
+  };
+
   return (
     <TowerContext.Provider value={{ 
       activeTowerId, 
       setActiveTowerId, 
       joinedTowers, 
       publicTowers,
-      joinTower, 
+      joinTower,
+      leaveTower,
       loading 
     }}>
       {children}

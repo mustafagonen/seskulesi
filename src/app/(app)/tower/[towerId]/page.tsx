@@ -8,19 +8,23 @@ import { db } from '@/lib/firebase';
 import type { Tower, Room } from '@/types';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
-import { Plus, Hash, Castle, ChevronLeft, Settings, Users, Info, Radio, Lock, ArrowLeft } from 'lucide-react';
+import { Plus, Hash, Castle, ChevronLeft, Settings, Users, Info, Radio, Lock, ArrowLeft, LogOut } from 'lucide-react';
 import { RoomCard } from '@/components/room/RoomCard';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
+import { TowerManageModal } from '@/components/tower/TowerManageModal';
 import { useTower } from '@/providers/TowerProvider';
+import { useRouter } from 'next/navigation';
 
 export default function TowerPage({ params }: { params: Promise<{ towerId: string }> }) {
   const { towerId } = use(params);
   const { data: session } = useSession();
-  const { setActiveTowerId, joinTower, joinedTowers } = useTower();
+  const router = useRouter();
+  const { setActiveTowerId, joinTower, joinedTowers, leaveTower } = useTower();
   const [tower, setTower] = useState<Tower | null>(null);
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showManageModal, setShowManageModal] = useState(false);
 
   const isMember = joinedTowers.some((t) => t.id === towerId);
   const isOwner = tower?.ownerId === session?.user?.id;
@@ -246,7 +250,19 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
                   </div>
                 )}
                 {session?.user?.id === tower?.ownerId && (
-                  <button className="btn btn-icon btn-ghost" style={{ borderRadius: '50%' }}>
+                  <span style={{
+                    padding: '3px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700,
+                    background: 'rgba(245,158,11,0.15)', color: 'var(--accent-primary)',
+                    border: '1px solid rgba(245,158,11,0.2)'
+                  }}>Komutan</span>
+                )}
+                {isTowerMember && (
+                  <button
+                    onClick={() => setShowManageModal(true)}
+                    className="btn btn-icon btn-ghost"
+                    style={{ borderRadius: '50%' }}
+                    title="Üye listesi ve yönetim"
+                  >
                     <Settings size={18} />
                   </button>
                 )}
@@ -269,7 +285,11 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
             </div>
 
             <div style={{ display: 'flex', gap: 12 }}>
-              {session ? (
+              {!session ? (
+                <Link href="/" className="btn btn-primary" style={{ height: 48, padding: '0 24px', borderRadius: 12, fontWeight: 700, textDecoration: 'none' }}>
+                  Katılmak İçin Giriş Yap
+                </Link>
+              ) : isTowerMember ? (
                 <button
                   onClick={() => setShowCreateModal(true)}
                   className="btn btn-primary"
@@ -278,9 +298,13 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
                   <Plus size={18} /> Oda Oluştur
                 </button>
               ) : (
-                <Link href="/" className="btn btn-primary" style={{ height: 48, padding: '0 24px', borderRadius: 12, fontWeight: 700, textDecoration: 'none' }}>
-                  Katılmak İçin Giriş Yap
-                </Link>
+                <button
+                  onClick={() => joinTower(tower?.id || '')}
+                  className="btn btn-primary"
+                  style={{ height: 48, padding: '0 24px', borderRadius: 12, fontWeight: 700 }}
+                >
+                  <Users size={18} /> Bu Kuleye Katıl
+                </button>
               )}
             </div>
           </div>
@@ -347,6 +371,23 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
           userName={session.user?.name || 'Kullanıcı'}
           towerId={tower.id}
           isTowerPublic={tower.isPublic}
+        />
+      )}
+
+      {showManageModal && tower && session && (
+        <TowerManageModal
+          tower={tower}
+          userId={session.user?.id || session.user?.email || ''}
+          isOwner={isOwner}
+          onClose={() => setShowManageModal(false)}
+          onLeave={() => {
+            leaveTower(tower.id);
+            router.push('/lobby');
+          }}
+          onDelete={() => {
+            setActiveTowerId(null);
+            router.push('/lobby');
+          }}
         />
       )}
     </div>
