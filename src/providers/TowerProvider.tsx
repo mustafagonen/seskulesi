@@ -1,0 +1,139 @@
+'use client';
+
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { collection, query, where, onSnapshot, orderBy, addDoc, serverTimestamp } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
+import { useSession } from 'next-auth/react';
+import type { Tower } from '@/types';
+
+interface TowerContextType {
+  activeTowerId: string | null;
+  setActiveTowerId: (id: string | null) => void;
+  joinedTowers: Tower[];
+  publicTowers: Tower[];
+  joinTower: (towerId: string) => Promise<void>;
+  loading: boolean;
+}
+
+const TowerContext = createContext<TowerContextType | undefined>(undefined);
+
+export function TowerProvider({ children }: { children: React.ReactNode }) {
+  const { data: session } = useSession();
+  const [activeTowerId, setActiveTowerId] = useState<string | null>(null);
+  const [joinedTowers, setJoinedTowers] = useState<Tower[]>([]);
+  const [publicTowers, setPublicTowers] = useState<Tower[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  // Üyenin dahil olduğu kuleleri getir
+  useEffect(() => {
+    if (!session?.user?.id && !session?.user?.email) {
+      setJoinedTowers([]);
+      setPublicTowers([]);
+      setLoading(false);
+      return;
+    }
+
+    const userId = session.user.id || session.user.email || '';
+
+    // TowerMembers koleksiyonunu dinle
+    const qMembers = query(
+      collection(db, 'towerMembers'),
+      where('userId', '==', userId),
+      orderBy('joinedAt', 'desc')
+    );
+
+    let unsubTowers: (() => void) | null = null;
+
+    const unsubMembers = onSnapshot(qMembers, (membersSnap) => {
+      const towerIds = membersSnap.docs.map(d => d.data().towerId);
+      
+      if (unsubTowers) unsubTowers();
+
+      if (towerIds.length === 0) {
+        setJoinedTowers([]);
+        setLoading(false);
+        return;
+      }
+
+      const qTowers = query(
+        collection(db, 'towers'),
+        where('id', 'in', towerIds.slice(0, 10))
+      );
+
+      unsubTowers = onSnapshot(qTowers, (tSnap) => {
+        const towers = tSnap.docs.map(d => d.data() as Tower);
+        // Ensure order matches the member joined date
+        const sorted = towers.sort((a, b) => 
+          towerIds.indexOf(a.id) - towerIds.indexOf(b.id)
+        );
+        setJoinedTowers(sorted);
+        setLoading(false);
+      });
+    });
+
+    return () => {
+      unsubMembers();
+      if (unsubTowers) unsubTowers();
+    };
+  }, [session]);
+
+  // Genel kule listesini (Public) getir
+  useEffect(() => {
+    const q = query(
+      collection(db, 'towers'),
+      where('isPublic', '==', true)
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      const towers = snap.docs.map(d => d.data() as Tower);
+      setPublicTowers(towers);
+    });
+
+    return () => unsub();
+  }, []);
+
+  const joinTower = async (towerId: string) => {
+    if (!session?.user?.id && !session?.user?.email) return;
+    const userId = session.user.id || session.user.email || '';
+
+    try {
+      // Zaten üye mi kontrol et
+      const existing = joinedTowers.find(t => t.id === towerId);
+      if (existing) {
+        setActiveTowerId(towerId);
+        return;
+      }
+
+      await addDoc(collection(db, 'towerMembers'), {
+        towerId,
+        userId,
+        joinedAt: serverTimestamp(),
+      });
+      
+      setActiveTowerId(towerId);
+    } catch (e) {
+      console.error('Kuleye katılma hatası:', e);
+    }
+  };
+
+  return (
+    <TowerContext.Provider value={{ 
+      activeTowerId, 
+      setActiveTowerId, 
+      joinedTowers, 
+      publicTowers,
+      joinTower, 
+      loading 
+    }}>
+      {children}
+    </TowerContext.Provider>
+  );
+}
+
+export function useTower() {
+  const context = useContext(TowerContext);
+  if (context === undefined) {
+    throw new Error('useTower must be used within a TowerProvider');
+  }
+  return context;
+}

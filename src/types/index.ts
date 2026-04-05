@@ -1,0 +1,105 @@
+import { Timestamp } from 'firebase/firestore';
+
+export interface Tower {
+  id: string;
+  uniqueId: string; // Örn: MUDO#1234 (Arama ve davet için)
+  name: string;
+  shortName: string; // 1-3 characters for logo
+  description?: string;
+  ownerId: string;
+  ownerName: string;
+  createdAt: Timestamp;
+  roomCount: number;
+  isPublic: boolean;
+  tags: string[];
+  bannerColor?: string; // Random or selected color for UI card
+}
+
+export interface UserProfile {
+  uid: string;
+  uniqueId: string; // Örn: ali#5566
+  displayName: string;
+  email: string;
+  photoURL?: string;
+  createdAt: Timestamp;
+  lastSeen: Timestamp;
+  status: UserStatus;
+  currentRoom?: string;
+  settings: UserSettings;
+  updatedAt?: Timestamp;
+}
+
+export interface Room {
+  id: string;
+  towerId: string; // Parent tower reference
+  name: string;
+  description?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: Timestamp;
+  maxParticipants: number;
+  isPublic: boolean; // Heritage or individual
+  isQuickRoom: boolean;
+  activeParticipants: number;
+  tags: string[];
+  expiresAt?: Timestamp;
+}
+
+export interface RoomFormData {
+  name: string;
+  description?: string;
+  maxParticipants: number;
+  isPublic: boolean;
+  tags: string[];
+}
+
+export interface RoomMessage {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  senderPhoto?: string;
+  content: string;
+  createdAt: Timestamp;
+  type: 'text' | 'system';
+}
+
+export interface Conversation {
+  id: string;
+  participants: string[];
+  participantNames: Record<string, string>;
+  participantPhotos: Record<string, string>;
+  lastMessage?: string;
+  lastMessageAt?: Timestamp;
+  createdAt: Timestamp;
+}
+
+export interface PrivateMessage {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  senderName: string;
+  content: string;
+  createdAt: Timestamp;
+  read: boolean;
+}
+
+export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline';
+
+export interface UserSettings {
+  noiseSuppression: boolean;
+  theme: 'dark' | 'light' | 'system';
+  inputDevice?: string;
+  outputDevice?: string;
+  inputVolume: number;
+  outputVolume: number;
+  pushToTalk: boolean;
+  pushToTalkKey?: string;
+}
+
+
+export interface GuestUser {
+  id: string;
+  nickname: string;
+  isGuest: true;
+}

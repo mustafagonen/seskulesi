@@ -1,0 +1,41 @@
+'use client';
+
+import { useTheme } from 'next-themes';
+import { useEffect, useState } from 'react';
+import { Sun, Moon } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import Tooltip from '@/components/ui/Tooltip';
+
+export function ThemeToggle({ className }: { className?: string }) {
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => { setMounted(true); }, []);
+
+  if (!mounted) {
+    return (
+      <div
+        className={cn('btn btn-icon btn-ghost skeleton', className)}
+        style={{ width: 36, height: 36 }}
+      />
+    );
+  }
+
+  const isDark = theme === 'dark';
+
+  return (
+    <Tooltip content={isDark ? 'Aydınlık moda geç' : 'Karanlık moda geç'} position="top">
+      <button
+        onClick={() => setTheme(isDark ? 'light' : 'dark')}
+        className={cn('btn btn-icon btn-ghost', className)}
+        aria-label="Tema değiştir"
+      >
+        {isDark ? (
+          <Sun size={16} color="#fbbf24" />
+        ) : (
+          <Moon size={16} color="#d97706" />
+        )}
+      </button>
+    </Tooltip>
+  );
+}
