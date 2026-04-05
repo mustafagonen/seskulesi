@@ -12,15 +12,21 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID,
 };
 
+// Modül seviyesinde çökme olmaması için daha kapsamlı kontrol
 const isConfigValid = !!firebaseConfig.apiKey && !!firebaseConfig.projectId;
 
-const app = getApps().length 
-  ? getApp() 
-  : (isConfigValid ? initializeApp(firebaseConfig) : null);
+let firebaseApp: any = null;
+try {
+  if (getApps().length > 0) {
+    firebaseApp = getApp();
+  } else if (isConfigValid) {
+    firebaseApp = initializeApp(firebaseConfig);
+  }
+} catch (error) {
+  console.error('Firebase Initialization Error:', error);
+}
 
-// Use type casting to avoid breaking existing imports, 
-// but we handle null checks where used or rely on Error Boundaries.
-const auth = (app ? getAuth(app) : null) as any;
-const db = (app ? getFirestore(app) : null) as any;
+const auth = (firebaseApp ? getAuth(firebaseApp) : null) as any;
+const db = (firebaseApp ? getFirestore(firebaseApp) : null) as any;
 
-export { app, auth, db };
+export { firebaseApp as app, auth, db };
