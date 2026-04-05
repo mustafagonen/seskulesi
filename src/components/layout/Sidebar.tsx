@@ -26,7 +26,7 @@ interface SidebarProps {
 
 export function Sidebar({ activeRoom }: SidebarProps) {
   const { data: session } = useSession();
-  const { activeTowerId, setActiveTowerId } = useTower();
+  const { activeTowerId, setActiveTowerId, joinedTowers } = useTower();
   const pathname = usePathname();
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
@@ -132,26 +132,16 @@ export function Sidebar({ activeRoom }: SidebarProps) {
           color="var(--accent-primary)"
         />
         
-        {(() => {
-          const { joinedTowers, publicTowers } = useTower();
-          const allVisible = [...publicTowers];
-          joinedTowers.forEach(jt => {
-            if (!allVisible.find(p => p.id === jt.id)) {
-              allVisible.push(jt);
-            }
-          });
-
-          return allVisible.map((t) => (
-            <SidebarTowerItem
-              key={t.id}
-              active={activeTowerId === t.id}
-              onClick={() => setActiveTowerId(t.id)}
-              label={t.name}
-              color={t.bannerColor || 'var(--accent-primary)'}
-              initials={(t.shortName || t.name).substring(0, 2).toUpperCase()}
-            />
-          ));
-        })()}
+        {joinedTowers.map((t) => (
+          <SidebarTowerItem
+            key={t.id}
+            active={activeTowerId === t.id}
+            onClick={() => setActiveTowerId(t.id)}
+            label={t.name}
+            color={t.bannerColor || 'var(--accent-primary)'}
+            initials={(t.shortName || t.name).substring(0, 2).toUpperCase()}
+          />
+        ))}
       </div>
 
       {/* Navigasyon / Oda Listesi */}
@@ -320,6 +310,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
           userId={session.user?.id || session.user?.email || ''}
           userName={session.user?.name || 'Kullanıcı'}
           towerId={activeTowerId}
+          isTowerPublic={tower?.isPublic ?? true}
         />
       )}
 

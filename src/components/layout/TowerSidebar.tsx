@@ -8,7 +8,7 @@ import { useSession } from 'next-auth/react';
 import Tooltip from '@/components/ui/Tooltip';
 
 export function TowerSidebar() {
-  const { activeTowerId, setActiveTowerId, joinedTowers, publicTowers } = useTower();
+  const { activeTowerId, setActiveTowerId, joinedTowers } = useTower();
   const { data: session } = useSession();
 
   return (
@@ -29,6 +29,7 @@ export function TowerSidebar() {
       }}
       className="tower-sidebar no-scrollbar"
     >
+      {/* Keşfet — Lobi */}
       <TowerNavItem
         active={activeTowerId === null}
         onClick={() => setActiveTowerId(null)}
@@ -38,46 +39,37 @@ export function TowerSidebar() {
         href="/lobby"
       />
 
-      <div style={{ width: 32, height: 2, background: 'var(--border-subtle)', margin: '4px 0', borderRadius: 1 }} />
+      {/* Sadece üye olduğun kuleler */}
+      {joinedTowers.length > 0 && (
+        <div style={{ width: 32, height: 2, background: 'var(--border-subtle)', margin: '4px 0', borderRadius: 1 }} />
+      )}
 
-      {(() => {
-        const allVisible = [...publicTowers];
-        joinedTowers.forEach(jt => {
-          if (!allVisible.find(p => p.id === jt.id)) {
-            allVisible.push(jt);
-          }
-        });
-
-        return allVisible.map((tower) => {
-          const towerId = tower.id;
-          const towerName = tower.name;
-          const towerColor = tower.bannerColor || 'var(--accent-primary)';
-          const towerShort = tower.shortName || tower.name.substring(0, 3).toUpperCase();
-          
-          return (
-            <TowerNavItem
-              key={towerId}
-              active={activeTowerId === towerId}
-              onClick={() => setActiveTowerId(towerId)}
-              label={towerName}
-              color={towerColor}
-              href={`/tower/${towerId}`}
-              initials={towerShort}
-            />
-          );
-        });
-      })()}
-
-      {session && (
+      {joinedTowers.map((tower) => (
         <TowerNavItem
-          active={false}
-          onClick={() => {}} 
-          icon={<Plus size={26} />}
-          label="Kule Oluştur"
-          color="var(--color-success)"
-          href="/lobby"
-          isAction
+          key={tower.id}
+          active={activeTowerId === tower.id}
+          onClick={() => setActiveTowerId(tower.id)}
+          label={tower.name}
+          color={tower.bannerColor || 'var(--accent-primary)'}
+          href={`/tower/${tower.id}`}
+          initials={tower.shortName || tower.name.substring(0, 3).toUpperCase()}
         />
+      ))}
+
+      {/* Kule oluştur butonu — sadece giriş yapmış kullanıcılar */}
+      {session && (
+        <>
+          <div style={{ flex: 1 }} />
+          <TowerNavItem
+            active={false}
+            onClick={() => {}}
+            icon={<Plus size={26} />}
+            label="Kule Oluştur"
+            color="var(--color-success)"
+            href="/lobby"
+            isAction
+          />
+        </>
       )}
     </div>
   );

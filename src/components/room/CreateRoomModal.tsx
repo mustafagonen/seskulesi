@@ -4,20 +4,23 @@ import { useState } from 'react';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
-import { Plus, X, Radio } from 'lucide-react';
+import { Radio, Globe, Lock, Info } from 'lucide-react';
 
 interface CreateRoomModalProps {
   onClose: () => void;
   userId: string;
   userName: string;
   towerId: string;
+  isTowerPublic: boolean; // Kule genele açıksa, oda gizlilik seçimi aktif
 }
 
-export function CreateRoomModal({ onClose, userId, userName, towerId }: CreateRoomModalProps) {
+export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPublic }: CreateRoomModalProps) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [maxParticipants, setMaxParticipants] = useState(25);
   const [tags, setTags] = useState('');
+  // Kule özel ise oda da zorunlu olarak özel
+  const [isRoomPublic, setIsRoomPublic] = useState(isTowerPublic);
   const [creating, setCreating] = useState(false);
   const router = require('next/navigation').useRouter();
 
@@ -28,6 +31,8 @@ export function CreateRoomModal({ onClose, userId, userName, towerId }: CreateRo
     try {
       const roomId = generateRoomId();
       const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
+      // Kule özel ise oda her zaman özel
+      const finalIsPublic = !isTowerPublic ? false : isRoomPublic;
 
       await addDoc(collection(db, 'rooms'), {
         id: roomId,
@@ -38,7 +43,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId }: CreateRo
         createdByName: userName,
         createdAt: serverTimestamp(),
         maxParticipants,
-        isPublic: true,
+        isPublic: finalIsPublic,
         isQuickRoom: false,
         activeParticipants: 0,
         tags: tagList,
@@ -72,28 +77,38 @@ export function CreateRoomModal({ onClose, userId, userName, towerId }: CreateRo
         className="glass animate-fade-in-up"
         style={{
           width: '100%',
-          maxWidth: 440,
+          maxWidth: 460,
           borderRadius: 20,
           padding: '32px 28px',
           border: '1px solid var(--border-default)',
           background: 'var(--bg-surface)',
+          position: 'relative',
+          overflow: 'hidden',
         }}
         role="dialog"
       >
+        {/* Dekoratif arka plan ışığı */}
+        <div style={{
+          position: 'absolute', top: -80, right: -80,
+          width: 160, height: 160,
+          background: 'var(--accent-primary)',
+          filter: 'blur(80px)', opacity: 0.08,
+          pointerEvents: 'none'
+        }} />
+
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 24 }}>
           <div style={{
-            width: 40,
-            height: 40,
-            borderRadius: 10,
+            width: 40, height: 40, borderRadius: 10,
             background: 'var(--accent-primary-muted)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
             border: '1px solid rgba(245,158,11,0.2)'
           }}>
             <Radio size={20} color="var(--accent-primary)" />
           </div>
-          <h2 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.25rem', fontWeight: 800 }}>Yeni Oda Oluştur</h2>
+          <div>
+            <h2 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.25rem', fontWeight: 800 }}>Yeni Oda Oluştur</h2>
+            <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Bu kule içinde yeni bir sesli alan aç.</p>
+          </div>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -103,7 +118,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId }: CreateRo
             </label>
             <input
               type="text"
-              placeholder="Sohbet Odası, Müzik Kanallı..."
+              placeholder="Sohbet Odası, Müzik Kanalı..."
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="input"
@@ -152,20 +167,86 @@ export function CreateRoomModal({ onClose, userId, userName, towerId }: CreateRo
               style={{ width: '100%', accentColor: 'var(--accent-primary)', height: 16 }}
             />
           </div>
+
+          {/* Oda Gizlilik Seçimi */}
+          <div>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 600, marginBottom: 10, color: 'var(--text-secondary)' }}>
+              Oda Erişimi
+              {!isTowerPublic && (
+                <span style={{
+                  fontSize: 11, background: 'rgba(239,68,68,0.1)', color: '#EF4444',
+                  border: '1px solid rgba(239,68,68,0.2)', borderRadius: 6, padding: '2px 8px', fontWeight: 700
+                }}>
+                  Özel Kule — Kilitli
+                </span>
+              )}
+            </label>
+
+            {!isTowerPublic ? (
+              /* Kule özel ise oda da zorunlu özel — bilgi göster */
+              <div style={{
+                display: 'flex', alignItems: 'flex-start', gap: 10,
+                background: 'rgba(239,68,68,0.07)', border: '1px solid rgba(239,68,68,0.2)',
+                borderRadius: 12, padding: '12px 14px',
+              }}>
+                <Lock size={16} color="#EF4444" style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  <p style={{ fontSize: 13, fontWeight: 700, color: '#EF4444', marginBottom: 2 }}>Bu oda otomatik olarak özeldir.</p>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    Kule özel (gizli) olduğu için tüm odaları yalnızca kule üyeleri görebilir ve girebilir.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              /* Kule genel ise oda tercihi yapılabilir */
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <button
+                  type="button"
+                  onClick={() => setIsRoomPublic(true)}
+                  style={{
+                    background: isRoomPublic ? 'var(--accent-primary-muted)' : 'var(--bg-elevated)',
+                    border: `1.5px solid ${isRoomPublic ? 'var(--accent-primary)' : 'var(--border-subtle)'}`,
+                    borderRadius: 12, padding: '12px 10px',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+                    cursor: 'pointer', transition: 'all 0.2s',
+                  }}
+                >
+                  <Globe size={18} color={isRoomPublic ? 'var(--accent-primary)' : 'var(--text-muted)'} />
+                  <span style={{ fontSize: 12, fontWeight: 700, color: isRoomPublic ? 'var(--text-primary)' : 'var(--text-muted)' }}>Herkese Açık</span>
+                  <span style={{ fontSize: 10, color: 'var(--text-muted)', textAlign: 'center' }}>Ziyaretçiler de girebilir</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsRoomPublic(false)}
+                  style={{
+                    background: !isRoomPublic ? 'rgba(239,68,68,0.08)' : 'var(--bg-elevated)',
+                    border: `1.5px solid ${!isRoomPublic ? '#EF4444' : 'var(--border-subtle)'}`,
+                    borderRadius: 12, padding: '12px 10px',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6,
+                    cursor: 'pointer', transition: 'all 0.2s',
+                  }}
+                >
+                  <Lock size={18} color={!isRoomPublic ? '#EF4444' : 'var(--text-muted)'} />
+                  <span style={{ fontSize: 12, fontWeight: 700, color: !isRoomPublic ? 'var(--text-primary)' : 'var(--text-muted)' }}>Sadece Üyeler</span>
+                  <span style={{ fontSize: 10, color: 'var(--text-muted)', textAlign: 'center' }}>Kule üyeleri girebilir</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         <div style={{ display: 'flex', gap: 10, marginTop: 24 }}>
           <button
             onClick={onClose}
             className="btn btn-ghost"
-            style={{ flex: 1 }}
+            style={{ flex: 1, borderRadius: 12 }}
           >
             Vazgeç
           </button>
           <button
             onClick={handleCreate}
             className="btn btn-primary"
-            style={{ flex: 2 }}
+            style={{ flex: 2, borderRadius: 12, fontWeight: 700 }}
             disabled={!name.trim() || creating}
           >
             {creating ? 'Oluşturuluyor...' : 'Odayı Kur'}

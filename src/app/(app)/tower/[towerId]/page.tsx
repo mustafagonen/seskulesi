@@ -24,7 +24,15 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   const isMember = joinedTowers.some((t) => t.id === towerId);
   const isOwner = tower?.ownerId === session?.user?.id;
-  const hasAccess = isOwner || isMember || (tower && tower.isPublic);
+  const isTowerMember = isOwner || isMember;
+  const hasAccess = isTowerMember || (tower && tower.isPublic);
+
+  // Odaları gizlilik kuralına göre filtrele:
+  // - Kule üyesiyse: tüm odaları gör
+  // - Kule üyesi değilse: sadece public odaları gör
+  const visibleRooms = isTowerMember
+    ? rooms
+    : rooms.filter((r) => r.isPublic);
 
   // Sayfa yüklendiğinde bu kuleyi aktif seç
   useEffect(() => {
@@ -286,11 +294,11 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
             <Hash size={20} color="var(--accent-primary)" />
             <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Sesli Odalar</h2>
             <span style={{ fontSize: 12, color: 'var(--text-muted)', background: 'var(--bg-elevated)', padding: '2px 8px', borderRadius: 12 }}>
-              {rooms.length} Aktif
+              {visibleRooms.length} {isTowerMember ? 'Aktif' : 'Açık'}
             </span>
           </div>
 
-          {rooms.length === 0 ? (
+          {visibleRooms.length === 0 ? (
             <div style={{
               padding: '60px 40px',
               textAlign: 'center',
@@ -299,9 +307,11 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
               border: '1px dashed var(--border-subtle)',
             }}>
               <Radio size={48} color="var(--text-muted)" style={{ marginBottom: 16, opacity: 0.3 }} />
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: 8 }}>Henüz Oda Yok</h3>
+              <h3 style={{ fontSize: '1.1rem', fontWeight: 700, marginBottom: 8 }}>Henüz Görünür Oda Yok</h3>
               <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>
-                Bu kulede henüz sessizlik hakim. {session ? 'İlk odayı sen oluştur!' : 'Bir oda kurulmasını bekle.'}
+                {isTowerMember
+                  ? 'Bu kulede henüz sessizlik hakim. İlk odayı sen oluştur!'
+                  : 'Bu kulede şu an herkese açık oda yok. Katılmak için üye ol.'}
               </p>
             </div>
           ) : (
@@ -310,8 +320,8 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
               gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))',
               gap: 16
             }}>
-              {rooms.map((room, i) => (
-                <RoomCard key={room.id} room={room} index={i} />
+              {visibleRooms.map((room, i) => (
+                <RoomCard key={room.id} room={room} index={i} isTowerMember={isTowerMember} />
               ))}
             </div>
           )}
@@ -336,6 +346,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
           userId={session.user?.id || session.user?.email || ''}
           userName={session.user?.name || 'Kullanıcı'}
           towerId={tower.id}
+          isTowerPublic={tower.isPublic}
         />
       )}
     </div>
