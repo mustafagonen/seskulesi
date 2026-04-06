@@ -43,13 +43,13 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (session?.user?.nickname) {
-      setNickname((session.user as any).nickname);
+      setNickname((session?.user as any).nickname);
     }
     if (session?.user?.settings) {
-      setSettings((session.user as any).settings);
+      setSettings((session?.user as any).settings);
     }
     if ((session?.user as any)?.status) {
-      setUserStatus((session.user as any).status);
+      setUserStatus((session?.user as any).status);
     }
   }, [session]);
 
