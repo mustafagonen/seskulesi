@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, Suspense } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   collection, onSnapshot, query, orderBy, addDoc,
@@ -25,43 +25,54 @@ export default function MessagesPage() {
   useEffect(() => {
     if (!userId) return;
 
-    const qWithOrder = query(
-      collection(db, 'conversations'),
-      where('participants', 'array-contains', userId),
-      orderBy('lastMessageAt', 'desc')
-    );
+    let unsub: (() => void) | null = null;
+    let fallbackUnsub: (() => void) | null = null;
 
-    const unsub = onSnapshot(
-      qWithOrder, 
-      (snap) => {
-        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Conversation[];
-        setConversations(data);
-        setLoading(false);
-        setIndexError(null);
-      },
-      (error: any) => {
-        if (error.code === 'failed-precondition') {
-          console.warn('Firestore İndeksi Eksik. Bellekte sıralanıyor...');
-          const qWithoutOrder = query(
+    const startListener = (useOrder: boolean) => {
+      const q = useOrder
+        ? query(
+            collection(db, 'conversations'),
+            where('participants', 'array-contains', userId),
+            orderBy('lastMessageAt', 'desc')
+          )
+        : query(
             collection(db, 'conversations'),
             where('participants', 'array-contains', userId)
           );
-          
-          setIndexError(error.message);
 
-          return onSnapshot(qWithoutOrder, (snap) => {
-            const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Conversation[];
-            const sorted = data.sort((a, b) => 
-              (b.lastMessageAt?.toMillis?.() || 0) - (a.lastMessageAt?.toMillis?.() || 0)
-            );
-            setConversations(sorted);
+      return onSnapshot(
+        q,
+        (snap) => {
+          const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Conversation[];
+          if (!useOrder) {
+            // Bellekte sıralama yap (İndeks hazır olana kadar)
+            data.sort((a, b) => (b.lastMessageAt?.toMillis?.() || 0) - (a.lastMessageAt?.toMillis?.() || 0));
+          }
+          setConversations(data);
+          setLoading(false);
+          setIndexError(null);
+        },
+        (error: any) => {
+          if (error.code === 'failed-precondition' && useOrder) {
+            console.warn('Firestore İndeksi Eksik. Bellekte sıralamaya geçiliyor...');
+            setIndexError(error.message);
+            // Mevcut (hatalı) dinleyiciyi kapat ve fallback başlat
+            if (unsub) unsub();
+            fallbackUnsub = startListener(false);
+          } else {
+            console.error('Firestore Dinleyici Hatası:', error);
             setLoading(false);
-          });
+          }
         }
-      }
-    );
+      );
+    };
 
-    return () => unsub();
+    unsub = startListener(true);
+
+    return () => {
+      if (unsub) unsub();
+      if (fallbackUnsub) fallbackUnsub();
+    };
   }, [userId]);
 
   const activeConv = conversations.find((c) => c.id === activeConvId);
@@ -374,32 +385,40 @@ function NewDMModal({
     setError('');
 
     try {
-      const existingQ = query(
+      // 1. Önce bu e-posta ile mevcut bir konuşma var mı kontrol et (Tekil sorgu)
+      const q = query(
         collection(db, 'conversations'),
         where('participants', 'array-contains', userId)
       );
-      const existingSnap = await getDocs(existingQ);
-      const existing = existingSnap.docs.find((d) => {
-        const data = d.data();
-        return data.participants.includes(email);
+      
+      const snap = await getDocs(q);
+      const existingConv = snap.docs.find(doc => {
+        const participants = doc.data().participants as string[];
+        return participants.includes(email);
       });
 
-      if (existing) {
-        onConversationCreated(existing.id);
+      if (existingConv) {
+        onConversationCreated(existingConv.id);
         return;
       }
 
+      // 2. Mevcut konuşma yoksa yeni oluştur
       const convRef = await addDoc(collection(db, 'conversations'), {
         participants: [userId, email],
-        participantNames: { [userId]: userName, [email]: email },
+        participantNames: { 
+          [userId]: userName, 
+          [email]: email.split('@')[0] // Varsayılan isim olarak mail başını kullan
+        },
         participantPhotos: {},
         createdAt: serverTimestamp(),
         lastMessageAt: serverTimestamp(),
+        lastMessage: 'Konuşma başlatıldı.'
       });
 
       onConversationCreated(convRef.id);
-    } catch (e) {
-      setError('Konuşma başlatılamadı. Lütfen tekrar deneyin.');
+    } catch (e: any) {
+      console.error('Konuşma başlatma hatası:', e);
+      setError('İşlem tamamlanamadı. Lütfen e-postayı kontrol edip tekrar deneyin.');
     } finally {
       setLoading(false);
     }

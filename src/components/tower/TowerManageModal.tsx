@@ -482,8 +482,8 @@ export function TowerManageModal({
                 </div>
               )}
 
-              {/* Kuleyi Sil (Sadece sahip) */}
-              {isOwner && (
+              {/* Kuleyi Sil (Sahip veya General) */}
+              {(isOwner || isSuper(userEmail)) && (
                 <div style={{
                   borderRadius: 16, border: '1px solid rgba(239,68,68,0.3)',
                   overflow: 'hidden',

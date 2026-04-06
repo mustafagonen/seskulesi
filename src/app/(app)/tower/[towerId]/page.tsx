@@ -220,7 +220,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
                 <div style={{ background: 'var(--bg-elevated)', padding: '4px 10px', borderRadius: '8px', color: 'var(--accent-primary)', fontWeight: 800 }}>
                   {tower?.uniqueId}
                 </div>
-                <span>{isSuper(tower?.ownerId === session?.user?.id ? session?.user?.email : null) ? 'GENERAL' : 'FOUNDER'}: <strong>
+                <span>{isSuper(session?.user?.email) ? 'GENERAL' : 'FOUNDER'}: <strong>
                   <Link 
                     href={`/profile/${tower?.ownerId}`}
                     style={{ 

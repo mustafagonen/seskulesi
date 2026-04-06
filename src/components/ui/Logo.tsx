@@ -150,6 +150,7 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
             Ses Kulesi
           </span>
           <span
+            className="hide-on-mobile"
             style={{
               fontFamily: 'Inter, sans-serif',
               fontSize: '10px',

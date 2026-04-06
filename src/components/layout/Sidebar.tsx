@@ -7,7 +7,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import {
   Hash, MessageSquare, Plus, LogOut, Settings, PhoneOff,
-  Mic, MicOff, Volume2, VolumeX, Circle, Zap, Castle,
+  Mic, MicOff, Headphones, HeadphoneOff, Circle, Zap, Castle,
   Radio, Play, Activity, Compass
 } from 'lucide-react';
 import { useTower } from '@/providers/TowerProvider';
@@ -670,7 +670,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                   id="sidebar-deafen-btn"
                   style={{ width: '100%' }}
                 >
-                  {isDeafened ? <VolumeX size={15} color="var(--color-danger)" /> : <Volume2 size={15} />}
+                  {isDeafened ? <HeadphoneOff size={15} color="var(--color-danger)" /> : <Headphones size={15} />}
                 </button>
               </Tooltip>
               <Tooltip content="Profil Ayarları" position="top" style={{ flex: 1 }}>

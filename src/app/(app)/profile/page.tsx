@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { 
-  User, Volume2, Monitor, Save, ShieldCheck, 
+  User, Headphones, Monitor, Save, ShieldCheck, 
   LogOut, Hash, Mail, Loader2,
   CheckCircle2, AlertCircle, Terminal
 } from 'lucide-react';
@@ -139,7 +139,7 @@ export default function ProfilePage() {
           <TabButton 
             active={activeTab === 'ses'} 
             onClick={() => setActiveTab('ses')} 
-            icon={<Volume2 size={18} />} 
+            icon={<Headphones size={18} />} 
             label="Ses & Görüntü" 
           />
           <TabButton 
@@ -285,7 +285,7 @@ export default function ProfilePage() {
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -10 }}
                 >
-                  <SectionTitle icon={<Volume2 size={20} />} title="Ses & Görüntü Ayarları" />
+                  <SectionTitle icon={<Headphones size={20} />} title="Ses & Görüntü Ayarları" />
                   
                   <div style={{ display: 'grid', gap: 32 }}>
                     {/* Noise Suppression */}

@@ -3,27 +3,14 @@ import Link from 'next/link';
 import { Mic, Shield, Zap, Users, MessageSquare, ArrowRight, Star, type LucideIcon } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
-import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { WaveVisualizer } from '@/components/landing/WaveVisualizer';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { NavSessionActions, HeroSessionActions, BottomSessionActions } from '@/components/landing/HomeSessionActions';
+import { HomeRedirect } from '@/components/auth/HomeRedirect';
 
-import { redirect } from 'next/navigation';
-
-export default async function LandingPage() {
-  let session = null;
-  try {
-    session = await getServerSession(authOptions);
-  } catch (error) {
-    console.warn('LandingPage Session Error (Falling back to guest):', error);
-  }
-
-  if (session) {
-    redirect('/lobby');
-  }
-
+export default function LandingPage() {
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-primary)' }}>
+      <HomeRedirect />
       {/* ===== NAVBAR ===== */}
       <nav
         className="glass"
@@ -31,7 +18,6 @@ export default async function LandingPage() {
           position: 'sticky',
           top: 0,
           zIndex: 50,
-          padding: '0 24px',
           height: 64,
           display: 'flex',
           alignItems: 'center',
@@ -39,25 +25,15 @@ export default async function LandingPage() {
           borderBottom: '1px solid var(--border-subtle)',
         }}
       >
-        <Logo size="sm" />
+        <div style={{ display: 'flex', alignItems: 'center', padding: '0 16px', width: '100%', justifyContent: 'space-between', maxWidth: 1200, margin: '0 auto' }}>
+          <Logo size="sm" />
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <ThemeToggle />
-          {session ? (
-            <Link href="/lobby" className="btn btn-primary btn-sm">
-              Lobiye Git
-              <ArrowRight size={14} />
-            </Link>
-          ) : (
-            <>
-              <Link href="/login" className="btn btn-ghost btn-sm" id="nav-login-btn">
-                Giriş Yap
-              </Link>
-              <Link href="/quick" className="btn btn-primary btn-sm" id="nav-quick-btn">
-                Hızlı Oda Oluştur
-              </Link>
-            </>
-          )}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <ThemeToggle />
+            <Suspense fallback={<div className="h-8 w-24 animate-pulse bg-surface rounded-md" />}>
+              <NavSessionActions />
+            </Suspense>
+          </div>
         </div>
       </nav>
 
@@ -89,7 +65,6 @@ export default async function LandingPage() {
             pointerEvents: 'none',
           }}
         />
-
 
         {/* Badge */}
         <div className="animate-fade-in" style={{ marginBottom: 24 }}>
@@ -142,48 +117,17 @@ export default async function LandingPage() {
           </p>
         </div>
 
-        {/* CTA Butonları */}
+        {/* CTA Butonları (Optimized for Speed) */}
         <div
           className="animate-fade-in-up"
           style={{
             animationDelay: '0.3s',
-            display: 'flex',
-            gap: 12,
-            flexWrap: 'wrap',
-            justifyContent: 'center',
             marginBottom: 56,
           }}
         >
-          <Link
-            href="/quick"
-            className="btn btn-primary btn-lg amber-glow"
-            id="hero-quick-room-btn"
-            style={{ minWidth: 220 }}
-          >
-            <Zap size={18} />
-            Hızlı Oda Oluştur
-            <span
-              style={{
-                fontSize: 11,
-                background: 'rgba(0,0,0,0.2)',
-                padding: '2px 6px',
-                borderRadius: 4,
-                marginLeft: 2,
-              }}
-            >
-              Loginsiz
-            </span>
-          </Link>
-
-          {session ? (
-            <Link href="/lobby" className="btn btn-ghost btn-lg" id="hero-lobby-btn">
-              Lobiye Git <ArrowRight size={18} />
-            </Link>
-          ) : (
-            <Suspense fallback={<div className="h-12 w-full animate-pulse bg-surface rounded-lg" />}>
-              <GoogleSignInButton size="lg" label="Google ile Giriş Yap" />
-            </Suspense>
-          )}
+          <Suspense fallback={<div className="h-12 w-64 animate-pulse bg-surface rounded-lg mx-auto" />}>
+            <HeroSessionActions />
+          </Suspense>
         </div>
 
         {/* Wave Visualizer */}
@@ -380,21 +324,9 @@ export default async function LandingPage() {
           Saniyeler içinde oda oluştur, arkadaşlarını davet et ve sesli sohbetin keyfini çıkar.
         </p>
 
-        <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-          <Link
-            href="/quick"
-            className="btn btn-primary btn-lg amber-glow"
-            id="cta-quick-room-btn"
-          >
-            <Zap size={18} />
-            Hızlı Oda Oluştur — Ücretsiz
-          </Link>
-          {!session && (
-            <Suspense fallback={<div className="h-12 w-32 animate-pulse bg-surface rounded-lg" />}>
-              <GoogleSignInButton size="lg" label="Google ile Kayıt Ol" />
-            </Suspense>
-          )}
-        </div>
+        <Suspense fallback={<div className="h-12 w-64 animate-pulse bg-surface rounded-lg mx-auto" />}>
+          <BottomSessionActions />
+        </Suspense>
       </section>
 
       {/* ===== FOOTER ===== */}

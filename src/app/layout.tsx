@@ -37,26 +37,11 @@ export const metadata: Metadata = {
   // Next.js App Router automatically uses /app/icon.svg and /app/apple-icon.tsx so icons object is removed.
 };
 
-export const dynamic = 'force-dynamic';
-
-export const viewport: Viewport = {
-  width: 'device-width',
-  initialScale: 1,
-  themeColor: '#f59e0b',
-};
-
-export default async function RootLayout({
+export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  let session = null;
-  try {
-    session = await getServerSession(authOptions);
-  } catch (error) {
-    console.error('RootLayout Session Error:', error);
-  }
-
   return (
     <html lang="tr" suppressHydrationWarning>
       <head>
@@ -65,7 +50,7 @@ export default async function RootLayout({
       </head>
       <body suppressHydrationWarning>
         <ThemeProvider>
-          <AuthProvider session={session}>
+          <AuthProvider>
             {children}
             <Toaster position="top-right" theme="system" richColors closeButton />
           </AuthProvider>
