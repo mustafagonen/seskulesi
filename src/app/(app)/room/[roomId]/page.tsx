@@ -13,18 +13,24 @@ import {
   RoomAudioRenderer,
   ControlBar,
 } from '@livekit/components-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Track } from 'livekit-client';
 import {
   collection, onSnapshot, query, orderBy, addDoc, serverTimestamp, limit, where, getDoc, doc
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import type { RoomMessage } from '@/types';
+import { toast } from 'sonner';
 import {
-  Mic, MicOff, Volume2, VolumeX, PhoneOff,
+  Mic, MicOff, PhoneOff,
   MessageSquare, ChevronRight, ChevronLeft,
-  Users, Send, Shield, Settings, Castle
+  Users, Send, Shield, Settings, Castle,
+  Headphones,
+  HeadphoneOff,
+  ChevronUp
 } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
+import { updateUserSettings } from '@/lib/user';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
 import Link from 'next/link';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
@@ -32,6 +38,7 @@ import Image from 'next/image';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
 import Tooltip from '@/components/ui/Tooltip';
+import { CustomSelect } from '@/components/ui/CustomSelect';
 import { playJoinSound, playLeaveSound } from '@/lib/audio';
 import { isSuper } from '@/lib/roles';
 
@@ -90,11 +97,11 @@ export default function RoomPage() {
           if (!querySnap.empty) {
             const rData = querySnap.docs[0].data();
             setRoomData(rData);
-            
+
             // If towerId exists, fetch tower and member info
             if (rData.towerId) {
               setActiveTowerId(rData.towerId);
-              
+
               const towerQuery = query(collection(db, 'towers'), where('id', '==', rData.towerId));
               onSnapshot(towerQuery, (tSnap) => {
                 if (!tSnap.empty) setTowerData(tSnap.docs[0].data());
@@ -107,7 +114,7 @@ export default function RoomPage() {
                   if (mSnap.exists()) {
                     const mData = mSnap.data();
                     setUserMember(mData);
-                    
+
                     // HARBİŞ KONTROLÜ
                     if (mData.role === 'harbis' && !isSuper(userEmail)) {
                       setError('Bu haksızlık! Harbiş rolünde olduğun için odaya girişin yasaklandı.');
@@ -193,12 +200,12 @@ export default function RoomPage() {
         }}
       >
         {error.includes('Harbiş') ? (
-           <div style={{ padding: 32, background: 'rgba(239,68,68,0.1)', borderRadius: 24, border: '1px solid rgba(239,68,68,0.2)', maxWidth: 400 }}>
-             <Shield size={48} color="#EF4444" style={{ marginBottom: 16 }} />
-             <h3 style={{ color: '#EF4444', marginBottom: 8, fontWeight: 800 }}>ERİŞİM ENGELLENDİ</h3>
-             <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6 }}>{error}</p>
-             <Link href="/lobby" className="btn btn-danger" style={{ marginTop: 24, width: '100%' }}>Geri Dön</Link>
-           </div>
+          <div style={{ padding: 32, background: 'rgba(239,68,68,0.1)', borderRadius: 24, border: '1px solid rgba(239,68,68,0.2)', maxWidth: 400 }}>
+            <Shield size={48} color="#EF4444" style={{ marginBottom: 16 }} />
+            <h3 style={{ color: '#EF4444', marginBottom: 8, fontWeight: 800 }}>ERİŞİM ENGELLENDİ</h3>
+            <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6 }}>{error}</p>
+            <Link href="/lobby" className="btn btn-danger" style={{ marginTop: 24, width: '100%' }}>Geri Dön</Link>
+          </div>
         ) : (
           <>
             <p style={{ color: 'var(--color-danger)', fontSize: 16 }}>{error || 'Bağlantı hatası'}</p>
@@ -238,16 +245,16 @@ export default function RoomPage() {
           {hasAttemptedJoin.current ? 'Ses kanalından ayrıldınız.' : 'Ses sunucusuna bağlanılıyor...'}
         </p>
         {hasAttemptedJoin.current && (
-           <button 
-             onClick={() => {
-               hasAttemptedJoin.current = false;
-               // Trigger re-render to fire useEffect
-               setIsLeaving(false); 
-             }}
-             className="btn btn-primary"
-           >
-             Ses Kanalına Geri Katıl
-           </button>
+          <button
+            onClick={() => {
+              hasAttemptedJoin.current = false;
+              // Trigger re-render to fire useEffect
+              setIsLeaving(false);
+            }}
+            className="btn btn-primary"
+          >
+            Ses Kanalına Geri Katıl
+          </button>
         )}
       </div>
     );
@@ -290,13 +297,19 @@ function RoomInner({
   setIsLeaving: (v: boolean) => void;
   setToken: (v: string | null) => void;
 }) {
-// Remove useLocalParticipant
-  const { participants, isMuted, setIsMuted } = useVoiceGlobal();
-  const { isDeafened, setIsDeafened } = useVoiceGlobal();
-  const { data: session } = useSession();
-  const [noiseSuppression, setNoiseSuppression] = useState(true);
+  // Remove useLocalParticipant
+  const { 
+    participants, isMuted, setIsMuted, isDeafened, setIsDeafened, 
+    audioInputs, audioOutputs, refreshDevices 
+  } = useVoiceGlobal();
+  const { data: session, update } = useSession();
+  const [showDeviceSettings, setShowDeviceSettings] = useState(false);
+
+  const userSettings = (session?.user as any)?.settings;
+  const [noiseSuppression, setNoiseSuppression] = useState(userSettings?.noiseSuppression ?? true);
   const [showChat, setShowChat] = useState(true);
   const router = useRouter();
+  const deviceSettingsRef = useRef<HTMLDivElement>(null);
   const prevParticipantsRef = useRef<string[]>([]);
 
   // Join/Leave Ses Bildirimleri
@@ -316,6 +329,17 @@ function RoomInner({
 
     prevParticipantsRef.current = currentIds;
   }, [participants, participantId]);
+
+  // Click outside listener for device settings
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (deviceSettingsRef.current && !deviceSettingsRef.current.contains(event.target as Node)) {
+        setShowDeviceSettings(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   // Copy room link
   const [linkCopied, setLinkCopied] = useState(false);
@@ -395,15 +419,15 @@ function RoomInner({
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             {towerData && (
               <>
-                <Link href={`/tower/${towerData.id}`} style={{ 
-                  color: 'var(--text-muted)', 
-                  textDecoration: 'none', 
+                <Link href={`/tower/${towerData.id}`} style={{
+                  color: 'var(--text-muted)',
+                  textDecoration: 'none',
                   fontSize: '0.9rem',
                   display: 'flex',
                   alignItems: 'center',
                   gap: 4
                 }}>
-                   <Castle size={14} /> {towerData.name}
+                  <Castle size={14} /> {towerData.name}
                 </Link>
                 <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>/</span>
               </>
@@ -502,9 +526,9 @@ function RoomInner({
           <button
             onClick={toggleMute}
             className={`btn btn-icon ${isMuted ? 'btn-danger' : 'btn-ghost'}`}
-            style={{ 
-              width: 44, 
-              height: 44, 
+            style={{
+              width: 44,
+              height: 44,
               opacity: (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) ? 0.5 : 1,
               cursor: (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) ? 'not-allowed' : 'pointer'
             }}
@@ -523,14 +547,21 @@ function RoomInner({
             style={{ width: 44, height: 44 }}
             id="room-deafen-btn"
           >
-            {isDeafened ? <VolumeX size={18} color="var(--color-danger)" /> : <Volume2 size={18} />}
+            {isDeafened ? <HeadphoneOff size={18} color="var(--color-danger)" /> : <Headphones size={18} />}
           </button>
         </Tooltip>
 
         {/* Gürültü bastırma */}
         <Tooltip content={noiseSuppression ? 'Gürültü bastırma açık' : 'Gürültü bastırma kapalı'} position="top">
           <button
-            onClick={() => setNoiseSuppression(!noiseSuppression)}
+            onClick={async () => {
+              const newVal = !noiseSuppression;
+              setNoiseSuppression(newVal);
+              const newS = { ...userSettings, noiseSuppression: newVal };
+              await updateUserSettings(session!.user.id, newS);
+              await update({ settings: newS });
+              toast.success(`Gürültü bastırma ${newVal ? 'açıldı' : 'kapatıldı'}.`);
+            }}
             className="btn btn-icon btn-ghost"
             style={{
               width: 44,
@@ -554,10 +585,97 @@ function RoomInner({
           <PhoneOff size={16} />
           Odadan Ayrıl
         </button>
+
+        {/* Cihaz Ayarları Butonu */}
+        <div ref={deviceSettingsRef} style={{ position: 'relative' }}>
+          <Tooltip content="Cihaz Ayarları" position="top">
+            <button
+              onClick={() => {
+                setShowDeviceSettings(!showDeviceSettings);
+                if (!showDeviceSettings) refreshDevices();
+              }}
+              className="btn btn-icon btn-ghost"
+              style={{
+                width: 44,
+                height: 44,
+                background: showDeviceSettings ? 'var(--bg-elevated)' : 'transparent',
+                border: showDeviceSettings ? '1px solid var(--accent-primary)' : '1px solid var(--border-default)',
+              }}
+            >
+              <Settings size={18} />
+            </button>
+          </Tooltip>
+
+          {/* Cihaz Seçim Menüsü (Popover) */}
+          <AnimatePresence>
+            {showDeviceSettings && (
+              <motion.div
+                initial={{ opacity: 0, y: 10, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 10, scale: 0.95 }}
+                style={{
+                  position: 'absolute',
+                  bottom: 'calc(100% + 12px)',
+                  right: 0,
+                  width: 360,
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 24,
+                  padding: 24,
+                  boxShadow: '0 20px 40px rgba(0,0,0,0.6)',
+                  zIndex: 200,
+                  backdropFilter: 'blur(20px) saturate(180%)',
+                }}
+              >
+                <div style={{ display: 'grid', gap: 20 }}>
+                  <CustomSelect 
+                    label="Giriş Cihazı"
+                    icon={<Mic size={14} />}
+                    value={userSettings?.preferredInputId || ''}
+                    onChange={async (val: string) => {
+                      const newS = { ...userSettings, preferredInputId: val };
+                      await updateUserSettings(session!.user.id, newS);
+                      await update({ settings: newS });
+                      toast.success('Giriş cihazı değiştirildi.');
+                    }}
+                    options={[
+                        { value: '', label: 'Varsayılan', icon: <Mic size={14} /> },
+                        ...audioInputs.map(d => ({
+                            value: d.deviceId,
+                            label: d.label || 'Mikrofon',
+                            icon: <Mic size={14} />
+                        }))
+                    ]}
+                  />
+
+                  <CustomSelect 
+                    label="Çıkış Cihazı"
+                    icon={<Headphones size={14} />}
+                    value={userSettings?.preferredOutputId || ''}
+                    onChange={async (val: string) => {
+                      const newS = { ...userSettings, preferredOutputId: val };
+                      await updateUserSettings(session!.user.id, newS);
+                      await update({ settings: newS });
+                      toast.success('Çıkış cihazı değiştirildi.');
+                    }}
+                    options={[
+                        { value: '', label: 'Varsayılan', icon: <Headphones size={14} /> },
+                        ...audioOutputs.map(d => ({
+                            value: d.deviceId,
+                            label: d.label || 'Hoparlör',
+                            icon: <Headphones size={14} />
+                        }))
+                    ]}
+                  />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </div>
 
       {showConfirmLeave && (
-        <ConfirmLeaveModal 
+        <ConfirmLeaveModal
           onConfirm={confirmLeave}
           onCancel={() => setShowConfirmLeave(false)}
         />

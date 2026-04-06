@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Hash, Lock, Users, Zap, Globe, Settings, Trash2 } from 'lucide-react';
+import { Lock, Users, Zap, Globe, Settings, Trash2, Headphones } from 'lucide-react';
 import type { Room } from '@/types';
 
 interface RoomCardProps {
@@ -59,7 +59,7 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
             {isPrivateRoom ? (
               <Lock size={20} color="#EF4444" />
             ) : (
-              <Hash size={20} color="var(--accent-primary)" />
+              <Headphones size={20} color="var(--accent-primary)" />
             )}
           </div>
 

@@ -84,41 +84,52 @@ export function LoginView() {
             <div style={{ flex: 1, height: 1, background: 'var(--border-subtle)' }} />
           </div>
 
-          <form onSubmit={handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ position: 'relative' }}>
+          <div style={{ position: 'relative', opacity: 0.6, cursor: 'not-allowed' }}>
+            <div style={{ 
+              position: 'absolute', 
+              top: -10, 
+              right: 12, 
+              background: 'var(--bg-active)', 
+              color: 'var(--text-secondary)', 
+              padding: '2px 8px', 
+              borderRadius: 6, 
+              fontSize: 10, 
+              fontWeight: 800, 
+              border: '1px solid var(--border-subtle)',
+              zIndex: 10,
+              textTransform: 'uppercase'
+            }}>
+              Yakında
+            </div>
+            <div style={{ position: 'relative', marginBottom: 12 }}>
               <div style={{ position: 'absolute', left: 16, top: 0, bottom: 0, display: 'flex', alignItems: 'center', pointerEvents: 'none' }}>
                 <Mail size={18} color="var(--text-muted)" />
               </div>
               <input
                 type="email"
-                placeholder="E-posta adresiniz"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={loading}
-                required
+                placeholder="E-posta ile giriş (Yakında)"
+                disabled
                 style={{
                   width: '100%',
                   padding: '14px 16px 14px 48px',
                   borderRadius: 14,
                   background: 'var(--bg-elevated)',
                   border: '1px solid var(--border-subtle)',
-                  color: 'var(--text-primary)',
+                  color: 'var(--text-muted)',
                   fontSize: 14,
-                  transition: 'all 0.2s',
+                  cursor: 'not-allowed'
                 }}
               />
             </div>
             <button
-              type="submit"
-              disabled={loading}
-              className="btn btn-primary"
-              style={{ width: '100%', height: 48, borderRadius: 14, fontWeight: 700 }}
+              type="button"
+              disabled
+              className="btn btn-ghost"
+              style={{ width: '100%', height: 48, borderRadius: 14, fontWeight: 700, pointerEvents: 'none' }}
             >
-              {loading ? <Loader2 className="spin" size={20} /> : (
-                <>Devam Et <ArrowRight size={18} /></>
-              )}
+              E-posta ile Devam Et
             </button>
-          </form>
+          </div>
         </>
       ) : (
         <form onSubmit={handleVerifyOtp} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>

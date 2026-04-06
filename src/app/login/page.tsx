@@ -87,7 +87,7 @@ export default async function LoginPage({ searchParams }: { searchParams: { call
           Hoş Geldin
         </h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: 13, marginBottom: 32, lineHeight: 1.6 }}>
-          Google hesabınla veya e-postanla hızlıca giriş yap.
+          Güvenli ve hızlı bir deneyim için Google hesabınla giriş yap.
         </p>
 
         {/* Login Form (Client View) */}

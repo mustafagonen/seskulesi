@@ -5,6 +5,8 @@ import { LiveKitRoom, useParticipants, useLocalParticipant, RoomAudioRenderer } 
 import type { Participant } from 'livekit-client';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import { playMuteSound, playUnmuteSound, playDeafenSound, playUndeafenSound } from '@/lib/audio';
+import { useRef } from 'react';
 
 interface VoiceContextProps {
   activeRoomId: string | null;
@@ -15,6 +17,9 @@ interface VoiceContextProps {
   setIsMuted: (val: boolean) => void;
   isDeafened: boolean;
   setIsDeafened: (val: boolean) => void;
+  audioInputs: MediaDeviceInfo[];
+  audioOutputs: MediaDeviceInfo[];
+  refreshDevices: () => Promise<void>;
 }
 
 const VoiceContext = createContext<VoiceContextProps>({
@@ -26,6 +31,9 @@ const VoiceContext = createContext<VoiceContextProps>({
   setIsMuted: () => {},
   isDeafened: false,
   setIsDeafened: () => {},
+  audioInputs: [],
+  audioOutputs: [],
+  refreshDevices: async () => {},
 });
 
 export function useVoiceGlobal() {
@@ -38,6 +46,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
+  const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
+  const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([]);
   
   const { data: session } = useSession();
 
@@ -53,6 +63,25 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setParticipants([]);
   };
 
+  const refreshDevices = async () => {
+    if (typeof window === 'undefined' || !navigator.mediaDevices) return;
+    
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      setAudioInputs(devices.filter(d => d.kind === 'audioinput'));
+      setAudioOutputs(devices.filter(d => d.kind === 'audiooutput'));
+    } catch (err) {
+      console.error('Device enumeration error:', err);
+    }
+  };
+
+  useEffect(() => {
+    refreshDevices();
+    // Re-check when devices change
+    navigator.mediaDevices?.addEventListener('devicechange', refreshDevices);
+    return () => navigator.mediaDevices?.removeEventListener('devicechange', refreshDevices);
+  }, []);
+
   // Prevent closing tab unconditionally while in room
   useEffect(() => {
     if (!activeRoomId) return;
@@ -67,6 +96,27 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [activeRoomId]);
 
+  // Ses bildirimleri için ref'ler
+  const prevMutedRef = useRef<boolean>(isMuted);
+  const prevDeafenedRef = useRef<boolean>(isDeafened);
+
+  // Mute/Deafen Ses Bildirimleri
+  useEffect(() => {
+    if (isMuted !== prevMutedRef.current) {
+      if (isMuted) playMuteSound();
+      else playUnmuteSound();
+      prevMutedRef.current = isMuted;
+    }
+  }, [isMuted]);
+
+  useEffect(() => {
+    if (isDeafened !== prevDeafenedRef.current) {
+      if (isDeafened) playDeafenSound();
+      else playUndeafenSound();
+      prevDeafenedRef.current = isDeafened;
+    }
+  }, [isDeafened]);
+
   const userSettings = (session?.user as any)?.settings;
 
   return (
@@ -80,6 +130,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         setIsMuted,
         isDeafened,
         setIsDeafened,
+        audioInputs,
+        audioOutputs,
+        refreshDevices,
       }}
     >
       {children}
@@ -92,6 +145,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             echoCancellation: true,
             noiseSuppression: userSettings?.noiseSuppression ?? true,
             autoGainControl: true,
+            deviceId: userSettings?.preferredInputId,
           }}
           video={false}
           onDisconnected={leaveRoom}

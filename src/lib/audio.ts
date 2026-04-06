@@ -47,8 +47,36 @@ class AudioSystem {
     this.beep(554.37, 'sine', 0.1, 0.08);
     setTimeout(() => this.beep(440, 'sine', 0.2, 0.08), 100);
   }
+
+  // Mikrofon kapatıldığında (Düşük, kısa ton)
+  playMute() {
+    this.beep(400, 'sine', 0.08, 0.1);
+    setTimeout(() => this.beep(350, 'sine', 0.12, 0.1), 30);
+  }
+
+  // Mikrofon açıldığında (Yüksek, kısa ton)
+  playUnmute() {
+    this.beep(450, 'sine', 0.08, 0.1);
+    setTimeout(() => this.beep(550, 'sine', 0.1, 0.1), 30);
+  }
+
+  // Ses kapatıldığında / Sağırlaştırıldığında (İkili düşen ton)
+  playDeafen() {
+    this.beep(350, 'sine', 0.1, 0.08);
+    setTimeout(() => this.beep(300, 'sine', 0.12, 0.08), 80);
+  }
+
+  // Ses açıldığında (İkili yükselen ton)
+  playUndeafen() {
+    this.beep(500, 'sine', 0.1, 0.08);
+    setTimeout(() => this.beep(600, 'sine', 0.12, 0.08), 80);
+  }
 }
 
 export const audioSystem = new AudioSystem();
 export const playJoinSound = () => audioSystem.playJoin();
 export const playLeaveSound = () => audioSystem.playLeave();
+export const playMuteSound = () => audioSystem.playMute();
+export const playUnmuteSound = () => audioSystem.playUnmute();
+export const playDeafenSound = () => audioSystem.playDeafen();
+export const playUndeafenSound = () => audioSystem.playUndeafen();

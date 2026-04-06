@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { collection, addDoc, doc, updateDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
-import { Radio, Globe, Lock, Info, ShieldAlert } from 'lucide-react';
+import { Globe, Lock, Info, ShieldAlert, Headphones } from 'lucide-react';
 import { isPremiumUser } from '@/lib/roles';
 import { useSession } from 'next-auth/react';
 import type { Room } from '@/types';
@@ -146,7 +146,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             border: '1px solid rgba(245,158,11,0.2)'
           }}>
-            <Radio size={20} color="var(--accent-primary)" />
+            <Headphones size={20} color="var(--accent-primary)" />
           </div>
           <div>
             <h2 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.25rem', fontWeight: 800 }}>{editRoom ? 'Odayı Düzenle' : 'Yeni Oda Oluştur'}</h2>

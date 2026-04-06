@@ -4,7 +4,7 @@ import { AppLayoutClient } from '@/components/layout/AppLayoutClient';
 import { VoiceProvider } from '@/providers/VoiceProvider';
 
 export const metadata: Metadata = {
-  title: 'Lobiye Giriş — Ses Kulesi',
+  title: 'Ses Kulesi',
 };
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {

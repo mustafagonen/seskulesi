@@ -39,5 +39,5 @@ export function getInitials(name: string): string {
     .map((n) => n[0])
     .join('')
     .toUpperCase()
-    .substring(0, 2);
+    .substring(0, 3);
 }

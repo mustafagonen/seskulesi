@@ -2,21 +2,29 @@
 
 import { useState, useEffect } from 'react';
 import { useSession, signOut } from 'next-auth/react';
+import { useRouter } from 'next/navigation';
 import { 
   User, Headphones, Monitor, Save, ShieldCheck, 
   LogOut, Hash, Mail, Loader2,
-  CheckCircle2, AlertCircle, Terminal
+  CheckCircle2, AlertCircle, Terminal,
+  Copy, Check
 } from 'lucide-react';
 import { isNicknameUnique, updateUserNickname, updateUserSettings, validateNickname } from '@/lib/user';
 import { isPremiumUser } from '@/lib/roles';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShieldAlert, Sparkles } from 'lucide-react';
+import { ShieldAlert, Sparkles, Mic, Volume2 } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { useVoiceGlobal } from '@/providers/VoiceProvider';
+import { CustomSelect } from '@/components/ui/CustomSelect';
 
 type Tab = 'hesap' | 'ses' | 'gorunum';
 
 export default function ProfilePage() {
   const { data: session, update } = useSession();
+  const router = useRouter();
+  const { theme, setTheme } = useTheme();
+  const { audioInputs, audioOutputs, refreshDevices } = useVoiceGlobal();
   const [activeTab, setActiveTab] = useState<Tab>('hesap');
   const [loading, setLoading] = useState(false);
   const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
@@ -112,7 +120,7 @@ export default function ProfilePage() {
     <div style={{ padding: '40px 24px', maxWidth: 1000, margin: '0 auto', minHeight: '100%' }}>
       <div style={{ marginBottom: 40, display: 'flex', alignItems: 'center', gap: 24 }}>
         <div style={{ 
-          width: 100, height: 100, borderRadius: 32, 
+          width: 100, height: 100, borderRadius: 24, 
           background: 'var(--accent-primary-muted)', 
           border: '3px solid var(--accent-primary)',
           display: 'flex', alignItems: 'center', justifyContent: 'center',
@@ -166,7 +174,7 @@ export default function ProfilePage() {
 
         {/* Content Area */}
         <div style={{ flex: 1 }}>
-          <div className="glass" style={{ padding: 40, borderRadius: 32, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
+          <div className="glass" style={{ padding: 40, borderRadius: 24, border: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
             <AnimatePresence mode="wait">
               {activeTab === 'hesap' && (
                 <motion.div 
@@ -312,6 +320,73 @@ export default function ProfilePage() {
                       }}
                     />
 
+                    {/* Device Selection */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24, padding: '24px', background: 'rgba(255,255,255,0.02)', borderRadius: 20, border: '1px solid var(--border-subtle)' }}>
+                      <CustomSelect 
+                        label="Giriş Cihazı (Mikrofon)"
+                        icon={<Mic size={14} />}
+                        value={settings.preferredInputId || ''}
+                        onChange={(val: string) => {
+                            const newS = { ...settings, preferredInputId: val };
+                            setSettings(newS);
+                            handleSaveSettings(newS);
+                        }}
+                        options={[
+                            { value: '', label: 'Varsayılan', icon: <Mic size={14} /> },
+                            ...audioInputs.map(d => ({
+                                value: d.deviceId,
+                                label: d.label || `Mikrofon (${d.deviceId.slice(0, 5)})`,
+                                icon: <Mic size={14} />
+                            }))
+                        ]}
+                      />
+                      
+                      <CustomSelect 
+                        label="Çıkış Cihazı (Hoparlör)"
+                        icon={<Volume2 size={14} />}
+                        value={settings.preferredOutputId || ''}
+                        onChange={(val: string) => {
+                            const newS = { ...settings, preferredOutputId: val };
+                            setSettings(newS);
+                            handleSaveSettings(newS);
+                        }}
+                        options={[
+                            { value: '', label: 'Varsayılan', icon: <Volume2 size={14} /> },
+                            ...audioOutputs.map(d => ({
+                                value: d.deviceId,
+                                label: d.label || `Hoparlör (${d.deviceId.slice(0, 5)})`,
+                                icon: <Volume2 size={14} />
+                            }))
+                        ]}
+                      />
+
+                      {audioInputs.length > 0 && !audioInputs[0].label && (
+                        <div style={{ gridColumn: '1 / -1' }}>
+                          <button 
+                            onClick={async () => {
+                              try {
+                                await navigator.mediaDevices.getUserMedia({ audio: true });
+                                refreshDevices();
+                              } catch (err) {
+                                toast.error('Mikrofon izni verilmedi.');
+                              }
+                            }}
+                            className="btn btn-ghost"
+                            style={{ 
+                                fontSize: 13, 
+                                color: 'var(--accent-primary)', 
+                                padding: '10px 16px',
+                                background: 'rgba(245,158,11,0.05)',
+                                borderRadius: 12,
+                                fontWeight: 700 
+                            }}
+                          >
+                            <Mic size={14} /> Cihaz isimlerini görmek için mikrofon izni verin
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
                     {/* Volume Sliders */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 24 }}>
                       <VolumeControl 
@@ -345,11 +420,13 @@ export default function ProfilePage() {
                     <ThemeCard active={settings.theme === 'dark'} label="Koyu Tema" onClick={() => {
                         const newS = { ...settings, theme: 'dark' };
                         setSettings(newS);
+                        setTheme('dark');
                         handleSaveSettings(newS);
                     }} />
                     <ThemeCard active={settings.theme === 'light'} label="Aydınlık Tema" onClick={() => {
                         const newS = { ...settings, theme: 'light' };
                         setSettings(newS);
+                        setTheme('light');
                         handleSaveSettings(newS);
                     }} />
                   </div>
@@ -370,7 +447,7 @@ function TabButton({ active, onClick, icon, label }: { active: boolean, onClick:
       onClick={onClick}
       style={{ 
         display: 'flex', alignItems: 'center', gap: 12, padding: '14px 18px',
-        borderRadius: 14, border: 'none', cursor: 'pointer',
+        borderRadius: 12, border: 'none', cursor: 'pointer',
         background: active ? 'var(--accent-primary-muted)' : 'transparent',
         color: active ? 'var(--accent-primary)' : 'var(--text-secondary)',
         fontWeight: 700, fontSize: 14, transition: 'all 0.2s ease',
@@ -392,21 +469,47 @@ function SectionTitle({ icon, title }: { icon: any, title: string }) {
 }
 
 function InfoCard({ icon, label, value, isCopyable }: { icon: any, label: string, value: string, isCopyable?: boolean }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(value);
+    setCopied(true);
+    toast.success(`${label} kopyalandı!`);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   return (
-    <div style={{ padding: 20, background: 'var(--bg-secondary)', borderRadius: 20, border: '1px solid var(--border-subtle)' }}>
+    <div style={{ padding: 20, background: 'var(--bg-secondary)', borderRadius: 16, border: '1px solid var(--border-subtle)', position: 'relative' }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--text-muted)', marginBottom: 8 }}>
         {icon} <span style={{ fontSize: 12, fontWeight: 700, textTransform: 'uppercase' }}>{label}</span>
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <span style={{ fontWeight: 600, fontSize: 15, color: 'var(--text-primary)' }}>{value}</span>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <span style={{ 
+          fontWeight: 600, 
+          fontSize: 15, 
+          color: 'var(--text-primary)',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap'
+        }} title={value}>
+          {value}
+        </span>
         {isCopyable && (
           <button 
-            onClick={() => {
-              navigator.clipboard.writeText(value);
-              toast.success('Kopyalandı!');
+            onClick={handleCopy}
+            className={`btn btn-icon ${copied ? 'btn-success' : 'btn-ghost'}`}
+            style={{ 
+              width: 32, 
+              height: 32, 
+              minWidth: 32,
+              borderRadius: 10,
+              background: copied ? 'rgba(16, 185, 129, 0.1)' : 'var(--bg-elevated)',
+              border: `1px solid ${copied ? 'rgba(16, 185, 129, 0.2)' : 'var(--border-subtle)'}`
             }}
-            className="btn btn-ghost btn-xs"
-          >Kopyala</button>
+            title="Kopyala"
+          >
+            {copied ? <Check size={14} color="#10B981" /> : <Copy size={14} color="var(--text-muted)" />}
+          </button>
         )}
       </div>
     </div>

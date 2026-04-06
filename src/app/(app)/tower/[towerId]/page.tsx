@@ -10,7 +10,7 @@ import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { 
   Plus, Hash, Castle, ChevronLeft, Settings, Users, Info, 
-  Radio, Lock, ArrowLeft, LogOut, MessageSquare, Leaf, Sparkles, PlusCircle, Trash2, AlertTriangle
+  Lock, ArrowLeft, LogOut, MessageSquare, Leaf, Sparkles, PlusCircle, Trash2, AlertTriangle, Headphones
 } from 'lucide-react';
 import { isSuper, hasPermission } from '@/lib/roles';
 import { RoomCard } from '@/components/room/RoomCard';
@@ -272,7 +272,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
           {[
             { id: 'foyer', label: 'Duyurular & Aktiviteler', icon: Sparkles },
             { id: 'members', label: 'Konsey & Üyeler', icon: Users },
-            { id: 'voice', label: 'Sesli Kanallar', icon: Radio },
+            { id: 'voice', label: 'Sesli Kanallar', icon: Headphones },
             { id: 'text', label: 'İç Bahçeler', icon: Leaf },
           ].map((tab) => {
             const isActive = activeTab === tab.id;
@@ -383,7 +383,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
                 ))}
                 {visibleRooms.length === 0 && (
                   <div style={{ padding: 40, textAlign: 'center', background: 'var(--bg-elevated)', borderRadius: 24, border: '1px dashed var(--border-subtle)' }}>
-                     <Radio size={32} color="var(--text-muted)" style={{ marginBottom: 12 }} />
+                     <Headphones size={32} color="var(--text-muted)" style={{ marginBottom: 12 }} />
                      <h4 style={{ color: 'var(--text-primary)', fontWeight: 800 }}>Henüz Sesli Oda Yok</h4>
                      <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>Görünüşe göre burada hiç sesli kanal açılmamış.</p>
                   </div>

@@ -1,16 +1,32 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Sidebar } from '@/components/layout/Sidebar';
 import { TowerSidebar } from '@/components/layout/TowerSidebar';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import SetNicknameModal from '@/components/auth/SetNicknameModal';
 import { useSession } from 'next-auth/react';
+import { useTheme } from 'next-themes';
 
 export function AppLayoutClient({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { data: session, status } = useSession();
+  const { theme, setTheme } = useTheme();
+
+  const hasSyncedTheme = React.useRef<string | null>(null);
+
+  // Session bazlı tema senkronizasyonu - Sadece oturum değiştiğinde veya ilk girişte
+  useEffect(() => {
+    // Sadece bir kullanıcı gerçekten giriş yaptığında ve henüz bu ID için senkronize edilmediyse
+    if (!session?.user?.id || hasSyncedTheme.current === session.user.id) return;
+
+    const userTheme = (session?.user as any)?.settings?.theme;
+    if (userTheme) {
+      setTheme(userTheme);
+      hasSyncedTheme.current = session.user.id;
+    }
+  }, [session?.user?.id, setTheme]);
 
   const isMissingNickname = status === 'authenticated' && !session?.user?.nickname && !session?.user?.id?.includes('guest_');
   const isLoading = status === 'loading';

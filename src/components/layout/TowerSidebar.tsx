@@ -122,7 +122,7 @@ function TowerNavItem({ active, onClick, icon, initials, label, color, href, isA
             width: 48,
             height: 48,
             borderRadius: 16,
-            background: active ? 'var(--bg-active)' : (isHovered ? 'var(--bg-hover)' : 'var(--bg-surface)'),
+            background: active ? 'var(--sidebar-active)' : (isHovered ? 'var(--bg-hover)' : 'var(--bg-surface)'),
             color: (active || isHovered) 
               ? 'var(--text-contrast)' 
               : (isAction ? 'var(--color-success)' : 'var(--text-primary)'),

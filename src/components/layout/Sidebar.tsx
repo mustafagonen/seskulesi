@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
@@ -269,7 +269,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                     fontSize: 14,
                     fontWeight: isActive ? 700 : 500,
                     color: isActive ? 'var(--text-primary)' : 'var(--text-secondary)',
-                    background: isActive ? 'var(--bg-active)' : 'transparent',
+                    background: isActive ? 'var(--sidebar-active)' : 'transparent',
                     border: isActive ? '1px solid rgba(16,185,129,0.4)' : '1px solid transparent',
                     boxShadow: isActive ? '0 4px 15px rgba(16,185,129,0.2), 0 0 10px rgba(16,185,129,0.1)' : 'none',
                     transition: 'all 0.2s ease',
@@ -338,7 +338,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                       fontSize: 14,
                       fontWeight: isActiveRoute ? 700 : 500,
                       color: isActiveRoute ? 'var(--text-primary)' : 'var(--text-secondary)',
-                      background: isActiveRoute ? 'var(--bg-active)' : 'transparent',
+                      background: isActiveRoute ? 'var(--sidebar-active)' : 'transparent',
                       border: isActiveRoute ? '1px solid rgba(245,158,11,0.5)' : '1px solid var(--border-subtle)',
                       transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
                       textDecoration: 'none',
@@ -359,7 +359,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                         background: (isActiveRoute || isVoiceConnected) ? 'var(--accent-primary-muted)' : 'var(--sidebar-hover)',
                         color: (isActiveRoute || isVoiceConnected) ? 'var(--accent-primary)' : 'var(--text-muted)',
                       }}>
-                        {(isActiveRoute || isVoiceConnected) ? <Radio size={15} /> : <Hash size={15} />}
+                        {(isActiveRoute || isVoiceConnected) ? <Headphones size={15} /> : <Headphones size={15} style={{ opacity: 0.6 }} />}
                       </div>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {room.name}
@@ -778,7 +778,7 @@ function SidebarTowerItem({ active, onClick, icon, initials, label, color }: {
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
-        background: active ? 'var(--bg-active)' : 'var(--bg-surface)',
+        background: active ? 'var(--sidebar-active)' : 'var(--bg-surface)',
         color: active ? color : 'var(--text-secondary)',
         border: `2px solid ${active ? color : 'var(--border-subtle)'}`,
         cursor: 'pointer',
