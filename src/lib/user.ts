@@ -12,6 +12,15 @@ import {
 } from 'firebase/firestore';
 import type { UserProfile, UserStatus, UserSettings } from '@/types';
 
+const RESTRICTED_NICKNAMES = [
+  'admin', 'staff', 'mod', 'moderator', 'support', 'seskulesi', 'system', 'owner',
+  'antigravity', 'bot', 'official'
+];
+
+const PROFANITY_LIST = [
+  'küfür1', 'küfür2' // User can expand this list
+];
+
 /**
  * Generate a unique ID like "username#1234"
  */
@@ -35,6 +44,48 @@ export async function generateUniqueId(displayName: string): Promise<string> {
   
   // Fallback if somehow many collisions (highly unlikely)
   return `${base}#${Math.floor(Date.now() % 10000)}`;
+}
+
+/**
+ * Validates a nickname according to community rules
+ */
+export function validateNickname(nickname: string): { isValid: boolean; error?: string } {
+  const trimmed = nickname.trim();
+  
+  // 1. Empty Check
+  if (!trimmed) {
+    return { isValid: false, error: 'Takma ad boş olamaz.' };
+  }
+
+  // 2. Length Check (2-32)
+  if (trimmed.length < 2 || trimmed.length > 32) {
+    return { isValid: false, error: 'Takma ad 2 ile 32 karakter arasında olmalıdır.' };
+  }
+
+  // 3. Invisible Characters / Space spam
+  // Remove zero-width spaces and other non-printing characters
+  const clean = trimmed.replace(/[\u200B-\u200D\uFEFF]/g, '');
+  if (clean !== trimmed) {
+    return { isValid: false, error: 'Geçersiz (görünmeyen) karakterler tespit edildi.' };
+  }
+
+  // 4. Impersonation
+  const lower = trimmed.toLowerCase();
+  if (RESTRICTED_NICKNAMES.some(term => lower.includes(term))) {
+    return { isValid: false, error: 'Bu takma ad sistem tarafından ayrılmıştır (Taklit yasaktır).' };
+  }
+
+  // 5. Profanity (basic)
+  if (PROFANITY_LIST.some(term => lower.includes(term))) {
+    return { isValid: false, error: 'Lütfen daha uygun bir takma ad seçin.' };
+  }
+
+  // 6. Special character spam (e.g. "!!!!!" or "____")
+  if (/([^a-zA-Z0-9çğüşöıİ\s])\1{3,}/.test(trimmed)) {
+    return { isValid: false, error: 'Çok fazla ardışık özel karakter kullanılamaz.' };
+  }
+
+  return { isValid: true };
 }
 
 /**

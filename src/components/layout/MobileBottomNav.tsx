@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Compass, MessageSquare, Castle, User, LogOut } from 'lucide-react';
+import { Compass, MessageSquare, Castle, User } from 'lucide-react';
 import { useTower } from '@/providers/TowerProvider';
 import { useSession, signOut } from 'next-auth/react';
 
@@ -32,16 +32,16 @@ export function MobileBottomNav() {
       icon: Castle, 
       active: !!activeTowerId && pathname.includes(`/tower/${activeTowerId}`) 
     },
-    session ? { 
-      label: 'Çıkış', 
-      onClick: () => signOut({ callbackUrl: '/' }), 
-      icon: LogOut, 
-      active: false 
-    } : {
+    !session ? {
       label: 'Giriş',
       href: '/login',
       icon: User,
       active: pathname === '/login'
+    } : {
+      label: 'Profil',
+      href: '/profile',
+      icon: User,
+      active: pathname === '/profile'
     },
   ].filter(item => !item.loginRequired || !!session);
 
@@ -105,11 +105,12 @@ export function MobileBottomNav() {
           </div>
         );
 
-        if (item.onClick) {
+        const itemTyped = item as any;
+        if (itemTyped.onClick) {
           return (
             <button 
               key={index} 
-              onClick={item.onClick}
+              onClick={itemTyped.onClick}
               style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer' }}
             >
               {content}
@@ -118,7 +119,7 @@ export function MobileBottomNav() {
         }
 
         return (
-          <Link key={index} href={item.href} style={{ textDecoration: 'none' }}>
+          <Link key={index} href={itemTyped.href} style={{ textDecoration: 'none' }}>
             {content}
           </Link>
         );

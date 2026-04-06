@@ -13,10 +13,11 @@ export function AppLayoutClient({ children }: { children: React.ReactNode }) {
   const { data: session, status } = useSession();
 
   const isMissingNickname = status === 'authenticated' && !session?.user?.nickname && !session?.user?.id?.includes('guest_');
+  const isLoading = status === 'loading';
 
   return (
     <div className="app-layout" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
-      {isMissingNickname && <SetNicknameModal />}
+      {!isLoading && isMissingNickname && <SetNicknameModal />}
       {/* Desktop Sidebars - Hidden on mobile via CSS class in Sidebar/TowerSidebar */}
       <div className="hide-on-mobile" style={{ display: 'flex' }}>
         <TowerSidebar />

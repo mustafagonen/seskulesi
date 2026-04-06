@@ -1,11 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { doc, updateDoc, getDocs, collection, query, where, serverTimestamp } from 'firebase/firestore';
+import { doc, setDoc, getDocs, collection, query, where, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useSession } from 'next-auth/react';
-import { UserCircle, Terminal, ArrowRight, Loader } from 'lucide-react';
+import { UserCircle, Terminal, ArrowRight, Loader, ShieldAlert, CheckCircle, Info } from 'lucide-react';
 import { toast } from 'sonner';
+import { validateNickname } from '@/lib/user';
 
 export default function SetNicknameModal() {
   const { data: session, update } = useSession();
@@ -14,17 +15,15 @@ export default function SetNicknameModal() {
   const [error, setError] = useState('');
   const [availability, setAvailability] = useState<'idle'|'checking'|'available'|'taken'>('idle');
 
-  // Regex rules
-  const isValidSyntax = (val: string) => /^[a-z0-9_ğüşöçı]+$/.test(val) && val.length >= 3 && val.length <= 20;
-
   // Real-time unique check using simple debounce
   useEffect(() => {
-    const nick = nickname.trim().toLowerCase();
+    const nick = nickname.trim();
     
-    // Clear state if empty or invalid syntax
-    if (!nick || !isValidSyntax(nick)) {
+    // 1. Basic Validation First (Length, Restricted, etc.)
+    const validation = validateNickname(nick);
+    if (!validation.isValid) {
       setAvailability('idle');
-      setError('');
+      setError(validation.error || 'Geçersiz karakterler.');
       return;
     }
 
@@ -54,13 +53,19 @@ export default function SetNicknameModal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (availability !== 'available') {
-      if (availability === 'taken') setError('Bu takma ad kullanımda. Lütfn değiştirin.');
-      else setError('Geçerli bir takma ad girin (Örn: mustafa_01). Boşluk bırakmayınız.');
+    const validation = validateNickname(nickname);
+    if (!validation.isValid) {
+      setError(validation.error || 'Lütfen kurallara uygun bir takma ad seçin.');
       return;
     }
     
-    let nick = nickname.trim().toLowerCase();
+    if (availability !== 'available') {
+      if (availability === 'taken') setError('Bu takma ad kullanımda. Lütfen değiştirin.');
+      else setError('Takma ad müsaitlik kontrolü yapılıyor...');
+      return;
+    }
+    
+    let nick = nickname.trim();
     setLoading(true);
 
     try {
@@ -75,18 +80,31 @@ export default function SetNicknameModal() {
       }
 
       // Firestore Güncellemesi
-      const userRef = doc(db, 'users', session.user.id);
-      await updateDoc(userRef, {
+      const targetId = session.user.id;
+      const userRef = doc(db, 'users', targetId);
+      
+      console.log(`[SetNickname] Saving nickname "${nick}" to users/${targetId}`);
+      
+      await setDoc(userRef, {
+        uid: targetId,
+        email: session.user.email,
+        displayName: session.user.name,
         nickname: nick,
-        updatedAt: serverTimestamp()
-      });
+        updatedAt: serverTimestamp(),
+        // Yeni döküman ise default verileri koru
+        uniqueId: session.user.uniqueId || `${(session.user.name || 'user').toLowerCase().replace(/\s+/g, '')}#0000`,
+      }, { merge: true });
 
-      // Session Güncellemesi
+      // Session Güncellemesi (Zorunlu)
+      console.log(`[SetNickname] Updating JWT session with nickname: ${nick}`);
       await update({ nickname: nick });
+      
       toast.success('Takma adınız başarıyla belirlendi!');
       
-      // Güvenlik için sayfayı tamamen yenile (session propogation)
-      window.location.reload();
+      // Güvenlik için 500ms bekle ve sayfayı tamamen yenile
+      setTimeout(() => {
+        window.location.href = '/'; // Root'a yönlendirerek temiz bir başlangıç sağla
+      }, 500);
 
     } catch (err: any) {
       console.error(err);
@@ -194,11 +212,42 @@ export default function SetNicknameModal() {
           </button>
         </form>
 
-        <div style={{ marginTop: '24px', fontSize: '12px', color: 'var(--text-muted)' }}>
-          Not: Takma adınız kule komutanları tarafından değiştirilebilir. <br/>Küfürlü veya uygunsuz isim kullanmak yasaktır.
+        <div style={{ 
+          marginTop: '24px', 
+          padding: '20px',
+          background: 'rgba(255,255,255,0.02)',
+          borderRadius: 20,
+          width: '100%',
+          textAlign: 'left',
+          border: '1px solid var(--border-subtle)'
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12, color: 'var(--accent-primary)' }}>
+            <ShieldAlert size={18} />
+            <h4 style={{ margin: 0, fontSize: 13, fontWeight: 800, textTransform: 'uppercase', letterSpacing: 0.5 }}>Takma Ad Kuralları</h4>
+          </div>
+          <ul style={{ padding: 0, margin: 0, listStyle: 'none', display: 'grid', gap: 8 }}>
+            <RuleItem text="Uzunluk: 2–32 karakter" />
+            <RuleItem text="Küfür, nefret söylemi ve taciz yasaktır 🚫" />
+            <RuleItem text="Yetkili/Marka taklidi yasaktır" />
+            <RuleItem text="Türkçe ve Unicode karakterler serbest (Uyarı: Bazı sistemlerde sorun çıkabilir)" />
+            <RuleItem text="Tamamen boşluklardan oluşamaz" />
+            <RuleItem text="Gelecekteki isim değişiklikleri Premium hesaba özeldir 💎" />
+          </ul>
+        </div>
+
+        <div style={{ marginTop: '20px', fontSize: '11px', color: 'var(--text-muted)', opacity: 0.7 }}>
+          Not: Takma adınız kule komutanları tarafından değiştirilebilir.
         </div>
 
       </div>
     </div>
+  );
+}
+function RuleItem({ text }: { text: string }) {
+  return (
+    <li style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+       <div style={{ width: 4, height: 4, borderRadius: '50%', background: 'var(--accent-primary)', marginTop: 6 }} />
+       {text}
+    </li>
   );
 }

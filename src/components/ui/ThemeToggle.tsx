@@ -16,7 +16,7 @@ export function ThemeToggle({ className, style }: { className?: string, style?: 
     return (
       <div
         className={cn('btn btn-icon btn-ghost skeleton', className)}
-        style={{ width: 36, height: 36 }}
+        style={{ ...style, height: 36 }}
       />
     );
   }
@@ -29,6 +29,7 @@ export function ThemeToggle({ className, style }: { className?: string, style?: 
         onClick={() => setTheme(isDark ? 'light' : 'dark')}
         className={cn('btn btn-icon btn-ghost', className)}
         aria-label="Tema değiştir"
+        style={{ width: '100%' }}
       >
         {isDark ? (
           <Sun size={16} color="#fbbf24" />

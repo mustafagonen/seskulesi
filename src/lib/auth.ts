@@ -81,23 +81,43 @@ if (googleClientId && googleClientSecret) {
 
 export const authOptions = {
   providers,
-  session: { strategy: 'jwt' as const },
+  session: {
+    strategy: 'jwt' as const,
+    maxAge: 30 * 24 * 60 * 60, // 30 days
+  },
   secret: process.env.NEXTAUTH_SECRET,
   callbacks: {
     async jwt({ token, user, trigger, session }: { token: any; user?: any; trigger?: string; session?: any }) {
-      if (user) {
-        token.uid = user.id;
-        // İlk girişte veya JWT yenilendiğinde Firestore profilini kontrol et
-        const { ensureUserProfile } = await import('./user-server');
-        const profile = await ensureUserProfile(user);
-        token.uniqueId = profile.uniqueId;
-        token.nickname = profile.nickname;
-        token.settings = profile.settings;
+      // 1. Initial Sign-in or Refresh logic
+      if (user || !token.nickname) {
+        try {
+          const { ensureUserProfile } = await import('./user-server');
+          // If we have a token but no user, use token data for dummy user object
+          const profile = await ensureUserProfile(user || {
+            id: token.uid as string,
+            email: token.email as string || '',
+            name: (token as any).name || ''
+          });
+          
+          if (profile) {
+              token.uid = profile.uid;
+              token.uniqueId = profile.uniqueId;
+              token.nickname = profile.nickname;
+              token.settings = profile.settings;
+              token.isPremium = profile.isPremium;
+          }
+        } catch (err) {
+          console.error('[Auth] JWT Callback error:', err);
+        }
       }
-      if (trigger === 'update') {
-        if (session?.nickname) token.nickname = session.nickname;
-        if (session?.settings) token.settings = session.settings;
+
+      // 2. Manual update trigger (from SetNicknameModal)
+      if (trigger === 'update' && session) {
+        if (session.nickname) token.nickname = session.nickname;
+        if (session.settings) token.settings = session.settings;
+        if (session.isPremium !== undefined) token.isPremium = session.isPremium;
       }
+
       return token;
     },
     async session({ session, token }: { session: any; token: any }) {
@@ -106,6 +126,7 @@ export const authOptions = {
         session.user.uniqueId = token.uniqueId as string;
         session.user.nickname = token.nickname as string | undefined;
         session.user.settings = token.settings;
+        session.user.isPremium = token.isPremium;
       }
       return session;
     },

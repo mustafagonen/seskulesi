@@ -20,7 +20,7 @@ import { getInitials } from '@/lib/utils';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
 import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
 import Tooltip from '@/components/ui/Tooltip';
-import { isSuper, hasPermission, getRoleColor, getRoleLabel } from '@/lib/roles';
+import { isSuper, hasPermission, getRoleColor, getRoleLabel, isPremiumUser } from '@/lib/roles';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 
@@ -43,6 +43,15 @@ export function Sidebar({ activeRoom }: SidebarProps) {
   const [showCreateRoom, setShowCreateRoom] = useState(false);
   const [showCreateGarden, setShowCreateGarden] = useState(false);
   const [userMember, setUserMember] = useState<any>(null);
+  const [status, setStatus] = useState<'online' | 'away' | 'spy'>('online');
+
+  const userIsSpeaking = participants.find(p => p.identity === session?.user?.id)?.isSpeaking;
+
+  const cycleStatus = () => {
+    const sequence: Array<'online' | 'away' | 'spy'> = ['online', 'away', 'spy'];
+    const next = sequence[(sequence.indexOf(status) + 1) % sequence.length];
+    setStatus(next);
+  };
 
   const canCreate = activeTowerId && hasPermission(userMember?.role || 'cadet', 'create_room', session?.user?.email);
 
@@ -566,16 +575,27 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                     <span style={{ position: 'relative', zIndex: 2 }}>
                       {getInitials(session.user?.nickname || session.user?.name || 'C')}
                     </span>
+                    
+                    {/* Status Dot Replacement with dynamic color */}
+                    <div style={{
+                      position: 'absolute',
+                      bottom: -1, right: -1,
+                      width: 12, height: 12,
+                      borderRadius: '50%',
+                      background: 'var(--bg-primary)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      zIndex: 10
+                    }}>
+                       <div style={{
+                         width: 8, height: 8,
+                         borderRadius: '50%',
+                         background: userIsSpeaking ? '#22D3EE' : 
+                                     status === 'spy' ? '#A855F7' :
+                                     status === 'away' ? '#F59E0B' : '#10B981',
+                         boxShadow: userIsSpeaking ? '0 0 8px #22D3EEAA' : 'none'
+                       }} />
+                    </div>
                   </div>
-                  <span className="status-dot online" style={{ 
-                    bottom: -2, 
-                    right: -2, 
-                    border: '2px solid var(--bg-primary)',
-                    zIndex: 3,
-                    width: 10,
-                    height: 10,
-                    background: tower?.bannerColor || '#10B981' // Sync dot color too? User might prefer 
-                  }} />
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
@@ -586,26 +606,46 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
                       whiteSpace: 'nowrap',
-                      letterSpacing: '-0.01em'
+                      letterSpacing: '-0.01em',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 4
                     }}
                   >
                     {session.user?.nickname || session.user?.name}
+                    {isPremiumUser(session.user.email) && (
+                      <Tooltip content="Premium Üye" position="top">
+                        <Zap size={12} color="#F59E0B" fill="#F59E0B" style={{ flexShrink: 0 }} />
+                      </Tooltip>
+                    )}
                   </div>
                   <div style={{ 
                     fontSize: 10, 
                     fontWeight: 800, 
-                    color: getRoleColor(userMember?.role || 'cadet'),
+                    color: getRoleColor(userMember?.role || 'cadet', session.user.email),
                     textTransform: 'uppercase',
                     letterSpacing: '0.05em',
                     opacity: 0.9,
                     background: 'var(--bg-elevated)',
-                    border: `1px solid ${getRoleColor(userMember?.role || 'cadet')}33`,
+                    border: `1px solid ${getRoleColor(userMember?.role || 'cadet', session.user.email)}33`,
                     borderRadius: 4,
                     padding: '2px 6px',
                     display: 'inline-block',
-                    marginTop: 2
-                  }}>
-                    {getRoleLabel(userMember?.role || 'cadet')} • Ayarlar
+                    marginTop: 2,
+                    cursor: 'pointer'
+                  }}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    cycleStatus();
+                  }}
+                  >
+                    {getRoleLabel(userMember?.role || 'cadet', session.user.email)} • {
+                      userIsSpeaking ? <span style={{ color: '#22D3EE' }}>Konuşuyor</span> :
+                      status === 'spy' ? <span style={{ color: '#A855F7' }}>Casus Modu</span> :
+                      status === 'away' ? <span style={{ color: '#F59E0B' }}>Uzakta</span> :
+                      <span style={{ color: '#10B981' }}>Çevrimiçi</span>
+                    }
                   </div>
                 </div>
               </Link>
@@ -654,16 +694,6 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                 </Tooltip>
               )}
               <ThemeToggle style={{ flex: 1 }} />
-              <Tooltip content="Çıkış yap" position="top" style={{ flex: 1 }}>
-                <button
-                  onClick={() => signOut({ callbackUrl: '/' })}
-                  className="btn btn-icon btn-ghost"
-                  id="sidebar-logout-btn"
-                  style={{ width: '100%' }}
-                >
-                  <LogOut size={15} />
-                </button>
-              </Tooltip>
             </div>
           </>
         ) : (

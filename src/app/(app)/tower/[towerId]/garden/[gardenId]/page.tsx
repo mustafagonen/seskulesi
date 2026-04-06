@@ -12,7 +12,7 @@ import { Send, Image as ImageIcon, Smile, Paperclip, MoreVertical, Trash2, Shiel
 import Link from 'next/link';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
-import { isSuper } from '@/lib/roles';
+import { isSuper, getRoleColor } from '@/lib/roles';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
 
 export default function GardenPage() {
@@ -86,8 +86,10 @@ export default function GardenPage() {
       await addDoc(collection(db, 'innerGardens', gardenId, 'messages'), {
         gardenId,
         senderId: session.user.id || session.user.email,
-        senderName: session.user.name,
+        senderEmail: session.user.email,
+        senderName: session.user.nickname || session.user.name,
         senderImage: session.user.image,
+        senderRole: isSuper(session.user.email) ? 'general' : (userRole || 'cadet'),
         content,
         createdAt: serverTimestamp(),
       });
@@ -219,6 +221,18 @@ export default function GardenPage() {
                       >
                         {msg.senderName}
                       </Link>
+                      {isSuper(msg.senderEmail) && (
+                        <span style={{ 
+                          fontSize: '10px', 
+                          fontWeight: 800, 
+                          color: '#22D3EE', 
+                          background: 'rgba(34, 211, 238, 0.1)',
+                          padding: '1px 6px',
+                          borderRadius: '4px',
+                          border: '1px solid rgba(34, 211, 238, 0.3)',
+                          textTransform: 'uppercase'
+                        }}>General</span>
+                      )}
                       <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                         {msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}
                       </span>

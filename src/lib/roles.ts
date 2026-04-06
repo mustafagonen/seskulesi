@@ -8,16 +8,23 @@ const ROLE_PRIORITY: Record<TowerRole, number> = {
   'officer': 2,
   'commander': 3,
   'founder': 4,
+  'general': 100,
 };
 
 export const SUPER_COMMANDER_EMAIL = 'mustfgnn1907@gmail.com';
 
-/**
- * Kullanıcının Süper Komutan olup olmadığını kontrol eder.
- */
 export function isSuper(email?: string | null): boolean {
   if (!email) return false;
   return email.trim().toLowerCase() === SUPER_COMMANDER_EMAIL.toLowerCase();
+}
+
+/**
+ * Kullanıcının Premium olup olmadığını kontrol eder.
+ * Süper Komutan otomatik olarak Premium'dur.
+ */
+export function isPremiumUser(email?: string | null, userIsPremium?: boolean): boolean {
+  if (isSuper(email)) return true;
+  return !!userIsPremium;
 }
 
 /**
@@ -60,9 +67,17 @@ export function hasPermission(role: TowerRole, action: 'manage' | 'kick' | 'puni
 
 /**
  * Rol görünümlerini daha şık hale getirir.
+ * email parametresi verilirse, Süper Komutan kontrolü yapar.
  */
-export function getRoleLabel(role: TowerRole): string {
+export function getRoleLabel(role: TowerRole, email?: string | null): string {
+  const superUser = isSuper(email);
+  
+  if (superUser) {
+    return 'GENERAL';
+  }
+  
   switch (role) {
+    case 'general': return 'General';
     case 'founder': return 'Founder';
     case 'commander': return 'Komutan';
     case 'officer': return 'Subay';
@@ -75,9 +90,13 @@ export function getRoleLabel(role: TowerRole): string {
 
 /**
  * Rollerin renk kodlarını döndürür.
+ * email parametresi verilirse, Süper Komutan kontrolü yapar.
  */
-export function getRoleColor(role: TowerRole): string {
+export function getRoleColor(role: TowerRole, email?: string | null): string {
+  if (isSuper(email)) return '#22D3EE'; // Cyan / Diamond
+  
   switch (role) {
+    case 'general': return '#22D3EE';
     case 'founder': return '#F59E0B'; // Gold
     case 'commander': return '#A855F7'; // Purple
     case 'officer': return '#3B82F6'; // Blue

@@ -3,7 +3,10 @@
 import { useState } from 'react';
 import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { Leaf, X, Save, MessageSquare, Sparkles } from 'lucide-react';
+import { Leaf, X, Save, MessageSquare, Sparkles, Lock, ShieldAlert } from 'lucide-react';
+import { isPremiumUser } from '@/lib/roles';
+import { useSession } from 'next-auth/react';
+import { useEffect } from 'react';
 
 interface CreateGardenModalProps {
   onClose: () => void;
@@ -14,12 +17,16 @@ interface CreateGardenModalProps {
 }
 
 export function CreateGardenModal({ onClose, userId, userName, towerId, editGarden }: CreateGardenModalProps) {
+  const { data: session } = useSession();
   const [name, setName] = useState(editGarden?.name || '');
   const [description, setDescription] = useState(editGarden?.description || '');
   const [creating, setCreating] = useState(false);
 
+  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
+
   const handleCreate = async () => {
     if (!name.trim()) return;
+    if (!isPremium && !editGarden) return; // Prevent new creation if not premium
     setCreating(true);
 
     try {
@@ -205,6 +212,47 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
             {creating ? 'İşleniyor...' : editGarden ? 'KAYDET' : 'BAHÇEYİ KUR'}
           </button>
         </div>
+
+        {!isPremium && !editGarden && (
+          <div style={{
+            position: 'absolute',
+            inset: 0,
+            background: 'rgba(0,0,0,0.8)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 40,
+            textAlign: 'center',
+            zIndex: 10
+          }}>
+            <div style={{
+              width: 64,
+              height: 64,
+              borderRadius: '50%',
+              background: 'rgba(245,158,11,0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              marginBottom: 20,
+              border: '1px solid rgba(245,158,11,0.2)'
+            }}>
+              <Lock size={32} color="var(--accent-primary)" />
+            </div>
+            <h3 style={{ fontSize: 20, fontWeight: 900, marginBottom: 12 }}>Premium Özellik</h3>
+            <p style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: 32 }}>
+              İç Bahçeler (Yazılı Kanallar) sadece Premium kulelere özeldir. <br/>Topluluğunu bir üst seviyeye taşımak için Premium'a geç.
+            </p>
+            <button 
+              onClick={onClose}
+              className="btn btn-primary"
+              style={{ padding: '0 32px', height: 48, borderRadius: 12 }}
+            >
+              Anladım
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -27,6 +27,7 @@ export interface UserProfile {
   status: UserStatus;
   currentRoom?: string;
   settings: UserSettings;
+  isPremium?: boolean;
   updatedAt?: Timestamp;
 }
 
@@ -85,7 +86,7 @@ export interface PrivateMessage {
   read: boolean;
 }
 
-export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline';
+export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline' | 'away' | 'spy';
 
 export interface UserSettings {
   noiseSuppression: boolean;
@@ -115,7 +116,7 @@ export interface InnerGarden {
   createdAt: Timestamp;
 }
 
-export type TowerRole = 'founder' | 'commander' | 'officer' | 'cadet' | 'sefil' | 'harbis';
+export type TowerRole = 'general' | 'founder' | 'commander' | 'officer' | 'cadet' | 'sefil' | 'harbis';
 
 export interface TowerMember {
   id: string; // towerId_userId formatında
@@ -135,6 +136,8 @@ export interface GardenMessage {
   senderId: string;
   senderName: string;
   senderPhoto?: string;
+  senderEmail?: string;
+  senderRole?: TowerRole;
   content: string;
   createdAt: Timestamp;
   type: 'text' | 'system';

@@ -8,7 +8,7 @@ import { MessageSquare, Send, Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { formatTimestamp } from '@/lib/utils';
 
-import { isSuper } from '@/lib/roles';
+import { isSuper, getRoleLabel, getRoleColor } from '@/lib/roles';
 
 interface FoyerChatProps {
   towerId: string;
@@ -46,7 +46,9 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
       await addDoc(collection(db, 'towers', towerId, 'foyerMessages'), {
         text: input.trim(),
         senderId: session.user.id || session.user.email,
+        senderEmail: session.user.email,
         senderName: session.user.nickname || session.user.name,
+        senderRole: isSuper(session.user.email) ? 'general' : (userRole || 'cadet'),
         createdAt: serverTimestamp(),
       });
       setInput('');
@@ -104,6 +106,18 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
                   >
                     {msg.senderName}
                   </Link>
+                  {isSuper(msg.senderEmail) && (
+                    <span style={{ 
+                      fontSize: '10px', 
+                      fontWeight: 800, 
+                      color: getRoleColor('general', msg.senderEmail), 
+                      background: `${getRoleColor('general', msg.senderEmail)}15`,
+                      padding: '1px 6px',
+                      borderRadius: '4px',
+                      border: `1px solid ${getRoleColor('general', msg.senderEmail)}30`,
+                      textTransform: 'uppercase'
+                    }}>{getRoleLabel(msg.senderRole || 'cadet', msg.senderEmail)}</span>
+                  )}
                   <span>{msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}</span>
                 </div>
                 <div style={{ 

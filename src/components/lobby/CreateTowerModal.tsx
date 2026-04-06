@@ -1,10 +1,12 @@
 'use client';
 
-import { useState } from 'react';
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
+import { useState, useEffect } from 'react';
+import { collection, addDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
-import { Castle, X, Save } from 'lucide-react';
+import { Castle, X, Save, ShieldAlert } from 'lucide-react';
+import { isPremiumUser } from '@/lib/roles';
+import { useSession } from 'next-auth/react';
 
 interface CreateTowerModalProps {
   onClose: () => void;
@@ -13,6 +15,7 @@ interface CreateTowerModalProps {
 }
 
 export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModalProps) {
+  const { data: session } = useSession();
   const [name, setName] = useState('');
   const [shortName, setShortName] = useState('');
   const [description, setDescription] = useState('');
@@ -20,7 +23,29 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
   const [bannerColor, setBannerColor] = useState('#F59E0B');
   const [isPublic, setIsPublic] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [towerCount, setTowerCount] = useState(0);
+  const [checkingLimit, setCheckingLimit] = useState(true);
+  
   const router = require('next/navigation').useRouter();
+
+  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
+
+  // Check current tower count
+  useEffect(() => {
+    async function checkLimit() {
+      if (!userId) return;
+      try {
+        const q = query(collection(db, 'towers'), where('ownerId', '==', userId));
+        const snap = await getDocs(q);
+        setTowerCount(snap.size);
+      } catch (err) {
+        console.error('Limit check error:', err);
+      } finally {
+        setCheckingLimit(false);
+      }
+    }
+    checkLimit();
+  }, [userId]);
 
   const colors = [
     { name: 'Amber', value: '#F59E0B' },
@@ -35,6 +60,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
 
   const handleCreate = async () => {
     if (!name.trim()) return;
+    if (!isPremium && towerCount >= 1) return;
     setCreating(true);
 
     try {
@@ -70,6 +96,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
         joinedAt: fTimestamp(),
         role: 'founder',
         originalRole: 'founder',
+        email: session?.user?.email || '',
         displayName: userName || 'Kullanıcı',
         photoURL: '', // Session has image, but we can update this later
       });
@@ -318,15 +345,36 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
             onClick={handleCreate}
             className="btn btn-primary"
             style={{ flex: 2, height: 48, borderRadius: 12, fontWeight: 700 }}
-            disabled={!name.trim() || creating}
+            disabled={!name.trim() || creating || (towerCount >= 1 && !isPremium) || checkingLimit}
           >
-            {creating ? 'Temeller Atılıyor...' : (
+            {checkingLimit ? 'Kontrol Ediliyor...' : creating ? 'Temeller Atılıyor...' : (towerCount >= 1 && !isPremium) ? 'Limit Doldu' : (
               <span style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
                 <Save size={18} /> Kuleyi Kur
               </span>
             )}
           </button>
         </div>
+
+        {towerCount >= 1 && !isPremium && (
+          <div style={{
+            marginTop: 20,
+            padding: '12px 16px',
+            background: 'rgba(239, 68, 68, 0.05)',
+            border: '1px solid rgba(239, 68, 68, 0.1)',
+            borderRadius: 12,
+            display: 'flex',
+            gap: 12,
+            alignItems: 'flex-start'
+          }}>
+            <ShieldAlert size={18} color="#EF4444" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <p style={{ fontSize: 13, fontWeight: 700, color: '#EF4444', margin: '0 0 4px' }}>Kule Limiti Aşıldı</p>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
+                Standart hesaplar en fazla 1 kule sahibi olabilir. Yeni bir kule kurmak için mevcut kulenizi silmeniz veya Premium'a geçmeniz gerekir.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

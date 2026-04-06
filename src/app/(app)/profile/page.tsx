@@ -1,15 +1,17 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useSession } from 'next-auth/react';
+import { useSession, signOut } from 'next-auth/react';
 import { 
   User, Volume2, Monitor, Save, ShieldCheck, 
-  LogOut, Hash, Mail, Calendar, Loader2,
+  LogOut, Hash, Mail, Loader2,
   CheckCircle2, AlertCircle, Terminal
 } from 'lucide-react';
-import { isNicknameUnique, updateUserNickname, updateUserSettings } from '@/lib/user';
+import { isNicknameUnique, updateUserNickname, updateUserSettings, validateNickname } from '@/lib/user';
+import { isPremiumUser } from '@/lib/roles';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
+import { ShieldAlert, Sparkles } from 'lucide-react';
 
 type Tab = 'hesap' | 'ses' | 'gorunum';
 
@@ -17,6 +19,7 @@ export default function ProfilePage() {
   const { data: session, update } = useSession();
   const [activeTab, setActiveTab] = useState<Tab>('hesap');
   const [loading, setLoading] = useState(false);
+  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
 
   // Form States
   const [nickname, setNickname] = useState('');
@@ -40,13 +43,14 @@ export default function ProfilePage() {
 
   // Nickname Uniqueness Check
   useEffect(() => {
-    const nick = nickname.trim().toLowerCase();
+    const nick = nickname.trim();
     if (!nick || nick === (session?.user as any)?.nickname) {
       setAvailability('idle');
       return;
     }
 
-    if (nick.length < 3) {
+    const validation = validateNickname(nick);
+    if (!validation.isValid) {
       setAvailability('idle');
       return;
     }
@@ -61,8 +65,18 @@ export default function ProfilePage() {
   }, [nickname, session]);
 
   const handleSaveNickname = async () => {
+    if (!isPremium) {
+      toast.error('Takma ad değişikliği Premium bir özelliktir.');
+      return;
+    }
+    const validation = validateNickname(nickname);
+    if (!validation.isValid) {
+      toast.error(validation.error || 'Lütfen geçerli ve kullanılmayan bir takma ad seçin.');
+      return;
+    }
+
     if (availability !== 'available' && nickname !== (session?.user as any)?.nickname) {
-      toast.error('Lütfen geçerli ve kullanılmayan bir takma ad seçin.');
+      toast.error('Bu takma ad müsait değil.');
       return;
     }
 
@@ -137,7 +151,7 @@ export default function ProfilePage() {
           
           <div style={{ marginTop: 24, padding: '0 12px' }}>
             <button 
-              onClick={() => window.location.href = '/api/auth/signout'}
+              onClick={() => signOut({ callbackUrl: '/' })}
               style={{ 
                 width: '100%', padding: '12px', borderRadius: 12, 
                 display: 'flex', alignItems: 'center', gap: 12,
@@ -184,9 +198,17 @@ export default function ProfilePage() {
                             type="text"
                             value={nickname}
                             onChange={(e) => setNickname(e.target.value)}
+                            disabled={!isPremium}
                             className="input"
                             style={{ 
-                              paddingLeft: 48, height: 52, borderRadius: 14, fontSize: 16, border: availability === 'taken' ? '1px solid #EF4444' : (availability === 'available' ? '1px solid #10B981' : undefined)
+                              paddingLeft: 48, 
+                              height: 52, 
+                              borderRadius: 14, 
+                              fontSize: 16, 
+                              border: availability === 'taken' ? '1px solid #EF4444' : (availability === 'available' ? '1px solid #10B981' : undefined),
+                              backgroundColor: isPremium ? 'var(--bg-elevated)' : 'rgba(255,255,255,0.02)',
+                              color: isPremium ? 'var(--text-primary)' : 'var(--text-muted)',
+                              cursor: isPremium ? 'text' : 'not-allowed'
                             }}
                           />
                           <div style={{ position: 'absolute', right: 16, top: 0, bottom: 0, display: 'flex', alignItems: 'center' }}>
@@ -197,14 +219,59 @@ export default function ProfilePage() {
                         </div>
                         <button 
                           onClick={handleSaveNickname}
-                          disabled={loading || (availability !== 'available' && nickname !== (session.user as any).nickname)}
+                          disabled={loading || !isPremium || (availability !== 'available' && nickname !== (session.user as any).nickname)}
                           className="btn btn-primary"
-                          style={{ minWidth: 120, height: 52, borderRadius: 14, fontWeight: 800 }}
+                          style={{ 
+                            minWidth: 120, 
+                            height: 52, 
+                            borderRadius: 14, 
+                            fontWeight: 800,
+                            background: isPremium ? 'var(--accent-primary)' : 'var(--bg-elevated)',
+                            color: isPremium ? '#fff' : 'var(--text-muted)',
+                            cursor: isPremium ? 'pointer' : 'not-allowed',
+                            opacity: (!isPremium || loading) ? 0.5 : 1
+                          }}
                         >
                           {loading ? <Loader2 className="spin" size={20} /> : 'Güncelle'}
                         </button>
                       </div>
+                      
+                      {!isPremium && (
+                        <div style={{
+                          margin: '8px 0 16px',
+                          padding: '12px 16px',
+                          background: 'rgba(245,158,11,0.05)',
+                          border: '1px solid rgba(245,158,11,0.2)',
+                          borderRadius: 12,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          color: 'var(--accent-primary)'
+                        }}>
+                          <Sparkles size={16} />
+                          <span style={{ fontSize: 13, fontWeight: 700 }}>Takma ad değişikliği Premium bir özelliktir. 💎</span>
+                        </div>
+                      )}
                       {availability === 'taken' && <p style={{ color: '#EF4444', fontSize: 12, marginTop: 8, fontWeight: 500 }}>Bu takma ad maalesef kullanımda.</p>}
+                      
+                      <div style={{ 
+                        marginTop: 16, 
+                        padding: '12px 16px', 
+                        background: 'rgba(245,158,11,0.05)', 
+                        border: '1px solid rgba(245,158,11,0.1)', 
+                        borderRadius: 12 
+                      }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, color: 'var(--accent-primary)' }}>
+                          <ShieldAlert size={14} />
+                          <span style={{ fontSize: 11, fontWeight: 800, textTransform: 'uppercase' }}>Takma Ad Kuralları</span>
+                        </div>
+                        <ul style={{ padding: 0, margin: 0, listStyle: 'none', fontSize: 12, color: 'var(--text-muted)', display: 'grid', gap: 4 }}>
+                          <li>• 2-32 karakter arası uzunluk</li>
+                          <li>• Küfür ve taklit (admin/staff) yasaktır</li>
+                          <li>• Unicode serbest (Uyarı: Bazı sistemlerde sorun çıkabilir)</li>
+                        </ul>
+                      </div>
+                      
                       <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 12 }}>Takma adınız Ses Kulesi topluluğu içerisinde görünen isminizdir.</p>
                     </div>
                   </div>

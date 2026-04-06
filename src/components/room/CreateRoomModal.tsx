@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, addDoc, doc, updateDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
-import { Radio, Globe, Lock, Info } from 'lucide-react';
+import { Radio, Globe, Lock, Info, ShieldAlert } from 'lucide-react';
+import { isPremiumUser } from '@/lib/roles';
+import { useSession } from 'next-auth/react';
 import type { Room } from '@/types';
 
 interface CreateRoomModalProps {
@@ -17,6 +19,7 @@ interface CreateRoomModalProps {
 }
 
 export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPublic, editRoom }: CreateRoomModalProps) {
+  const { data: session } = useSession();
   const [name, setName] = useState(editRoom?.name || '');
   const [description, setDescription] = useState(editRoom?.description || '');
   const [maxParticipants, setMaxParticipants] = useState(editRoom?.maxParticipants || 25);
@@ -24,10 +27,33 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
   // Kule özel ise oda da zorunlu olarak özel
   const [isRoomPublic, setIsRoomPublic] = useState(editRoom ? editRoom.isPublic : isTowerPublic);
   const [creating, setCreating] = useState(false);
+  const [roomCount, setRoomCount] = useState(0);
+  const [checkingLimit, setCheckingLimit] = useState(true);
+
   const router = require('next/navigation').useRouter();
+
+  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
+
+  // Check current room count in this tower
+  useEffect(() => {
+    async function checkLimit() {
+      if (!towerId) return;
+      try {
+        const q = query(collection(db, 'rooms'), where('towerId', '==', towerId));
+        const snap = await getDocs(q);
+        setRoomCount(snap.size);
+      } catch (err) {
+        console.error('Room limit check error:', err);
+      } finally {
+        setCheckingLimit(false);
+      }
+    }
+    checkLimit();
+  }, [towerId]);
 
   const handleCreate = async () => {
     if (!name.trim()) return;
+    if (!isPremium && !editRoom && roomCount >= 3) return; // Prevent new room if limit reached
     setCreating(true);
 
     try {
@@ -264,11 +290,32 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
             onClick={handleCreate}
             className="btn btn-primary"
             style={{ flex: 2, borderRadius: 12, fontWeight: 700 }}
-            disabled={!name.trim() || creating}
+            disabled={!name.trim() || creating || (roomCount >= 3 && !isPremium && !editRoom) || checkingLimit}
           >
-            {creating ? 'Kaydediliyor...' : editRoom ? 'KAYDET' : 'Odayı Kur'}
+            {checkingLimit ? 'Kontrol...' : creating ? 'Kaydediliyor...' : (roomCount >= 3 && !isPremium && !editRoom) ? 'Limit Doldu' : editRoom ? 'KAYDET' : 'Odayı Kur'}
           </button>
         </div>
+
+        {roomCount >= 3 && !isPremium && !editRoom && (
+          <div style={{
+            marginTop: 20,
+            padding: '12px 16px',
+            background: 'rgba(239, 68, 68, 0.05)',
+            border: '1px solid rgba(239, 68, 68, 0.1)',
+            borderRadius: 12,
+            display: 'flex',
+            gap: 12,
+            alignItems: 'flex-start'
+          }}>
+            <ShieldAlert size={18} color="#EF4444" style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <p style={{ fontSize: 13, fontWeight: 700, color: '#EF4444', margin: '0 0 4px' }}>Oda Limiti Aşıldı</p>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
+                Standart kuleler en fazla 3 ses odasına sahip olabilir. Yeni bir oda açmak için mevcut odaları silmeniz veya kulenizi Premium'a yükseltmeniz gerekir.
+              </p>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
