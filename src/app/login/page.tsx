@@ -7,6 +7,7 @@ import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 
 export const metadata: Metadata = {
   title: 'Giriş Yap — Ses Kulesi',
@@ -90,7 +91,9 @@ export default async function LoginPage({ searchParams }: { searchParams: { call
         </p>
 
         {/* Login Form (Client View) */}
-        <LoginView />
+        <Suspense fallback={<div className="h-40 w-full animate-pulse bg-surface rounded-xl border border-subtle" />}>
+          <LoginView />
+        </Suspense>
 
         <div style={{ margin: '32px 0 24px', display: 'flex', alignItems: 'center', gap: 12 }}>
           <div style={{ flex: 1, height: 1, background: 'var(--border-subtle)' }} />

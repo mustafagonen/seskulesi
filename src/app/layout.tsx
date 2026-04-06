@@ -37,6 +37,8 @@ export const metadata: Metadata = {
   // Next.js App Router automatically uses /app/icon.svg and /app/apple-icon.tsx so icons object is removed.
 };
 
+export const dynamic = 'force-dynamic';
+
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,

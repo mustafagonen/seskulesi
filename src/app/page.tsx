@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { Mic, Shield, Zap, Users, MessageSquare, ArrowRight, Star, type LucideIcon } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
@@ -179,7 +180,9 @@ export default async function LandingPage() {
               Lobiye Git <ArrowRight size={18} />
             </Link>
           ) : (
-            <GoogleSignInButton size="lg" label="Google ile Giriş Yap" />
+            <Suspense fallback={<div className="h-12 w-full animate-pulse bg-surface rounded-lg" />}>
+              <GoogleSignInButton size="lg" label="Google ile Giriş Yap" />
+            </Suspense>
           )}
         </div>
 
@@ -387,7 +390,9 @@ export default async function LandingPage() {
             Hızlı Oda Oluştur — Ücretsiz
           </Link>
           {!session && (
-            <GoogleSignInButton size="lg" label="Google ile Kayıt Ol" />
+            <Suspense fallback={<div className="h-12 w-32 animate-pulse bg-surface rounded-lg" />}>
+              <GoogleSignInButton size="lg" label="Google ile Kayıt Ol" />
+            </Suspense>
           )}
         </div>
       </section>
