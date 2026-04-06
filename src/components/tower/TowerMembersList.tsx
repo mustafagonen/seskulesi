@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import Link from 'next/link';
 import { getRoleColor, getRoleLabel, isSuper } from '@/lib/roles';
@@ -91,47 +91,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
           {list.map((member: any) => (
-            <Link key={member.id} href={`/profile/${member.userId || member.id}`} style={{ textDecoration: 'none' }}>
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                padding: '12px',
-                borderRadius: '16px',
-                background: 'var(--bg-elevated)',
-                border: `1px solid ${getRoleColor(roleKey, member.email)}33`,
-                transition: 'all 0.2s ease',
-                cursor: 'pointer'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.borderColor = getRoleColor(roleKey, member.email);
-                e.currentTarget.style.boxShadow = `0 8px 20px ${getRoleColor(roleKey, member.email)}15`;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = `${getRoleColor(roleKey, member.email)}33`;
-                e.currentTarget.style.boxShadow = 'none';
-              }}
-              >
-                <div style={{
-                  width: 40, height: 40, borderRadius: '12px',
-                  background: 'var(--bg-surface)', border: `2px solid ${getRoleColor(roleKey, member.email)}`,
-                  display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  color: getRoleColor(roleKey, member.email), fontWeight: 800, fontSize: 13
-                }}>
-                  {getInitials(member.nickname || member.displayName || member.name || member.email || '?')}
-                </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {member.nickname || member.displayName || member.name || member.email}
-                  </div>
-                  <div style={{ fontSize: '11px', color: getRoleColor(member.role || 'cadet', member.email), fontWeight: 600, opacity: 0.9 }}>
-                    {getRoleLabel(member.role || 'cadet', member.email)}
-                  </div>
-                </div>
-              </div>
-            </Link>
+            <MemberItem key={member.id} member={member} roleKey={roleKey} />
           ))}
         </div>
       </div>
@@ -153,4 +113,118 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
       )}
     </div>
   );
+}
+
+function MemberItem({ member, roleKey }: { member: any, roleKey: TowerRole }) {
+    const [status, setStatus] = useState<string>('offline');
+    const userId = member.userId || member.id;
+
+    useEffect(() => {
+        if (!userId) return;
+        const unsub = onSnapshot(doc(db, 'users', userId), (snap) => {
+            if (snap.exists()) {
+                const userData = snap.data();
+                const currentStatus = userData.status || 'offline';
+                const lastSeen = userData.lastSeen?.toDate?.() || new Date(0);
+                const now = new Date();
+                
+                // Eğer status spy değilse ve son görülme 2 dakikadan fazlaysa offline say
+                const isRecentlyActive = (now.getTime() - lastSeen.getTime()) < 3 * 60 * 1000;
+                
+                if (currentStatus === 'spy') {
+                    setStatus('spy');
+                } else if (!isRecentlyActive) {
+                    setStatus('offline');
+                } else {
+                    setStatus(currentStatus);
+                }
+            }
+        });
+        return () => unsub();
+    }, [userId]);
+
+    const getStatusColor = () => {
+        switch(status) {
+            case 'online': return '#10B981';
+            case 'away': return '#F59E0B';
+            case 'spy': return '#8B5CF6';
+            default: return '#6B7280';
+        }
+    };
+
+    const getStatusLabel = () => {
+        switch(status) {
+            case 'online': return 'Çevrimiçi';
+            case 'away': return 'Uzakta';
+            case 'spy': return 'Casus (Lurker)';
+            default: return 'Çevrimdışı';
+        }
+    };
+
+    return (
+        <Link href={`/profile/${userId}`} style={{ textDecoration: 'none' }}>
+            <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 12,
+                padding: '12px',
+                borderRadius: '16px',
+                background: 'var(--bg-elevated)',
+                border: `1px solid ${getRoleColor(roleKey, member.email)}33`,
+                transition: 'all 0.2s ease',
+                cursor: 'pointer',
+                position: 'relative'
+            }}
+            onMouseEnter={(e) => {
+                e.currentTarget.style.transform = 'translateY(-2px)';
+                e.currentTarget.style.borderColor = getRoleColor(roleKey, member.email);
+                e.currentTarget.style.boxShadow = `0 8px 20px ${getRoleColor(roleKey, member.email)}15`;
+            }}
+            onMouseLeave={(e) => {
+                e.currentTarget.style.transform = 'translateY(0)';
+                e.currentTarget.style.borderColor = `${getRoleColor(roleKey, member.email)}33`;
+                e.currentTarget.style.boxShadow = 'none';
+            }}
+            >
+                <div style={{ position: 'relative' }}>
+                    <div style={{
+                        width: 40, height: 40, borderRadius: '12px',
+                        background: 'var(--bg-surface)', border: `2px solid ${getRoleColor(roleKey, member.email)}`,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        color: getRoleColor(roleKey, member.email), fontWeight: 800, fontSize: 13
+                    }}>
+                        {getInitials(member.nickname || member.displayName || member.name || member.email || '?')}
+                    </div>
+                    {/* Status Dot */}
+                    <div 
+                        title={getStatusLabel()}
+                        style={{
+                            position: 'absolute',
+                            bottom: -2,
+                            right: -2,
+                            width: 12,
+                            height: 12,
+                            borderRadius: '50%',
+                            background: getStatusColor(),
+                            border: '2px solid var(--bg-elevated)',
+                            boxShadow: `0 0 8px ${getStatusColor()}66`
+                        }} 
+                    />
+                </div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {member.nickname || member.displayName || member.name || member.email}
+                    </div>
+                    <div style={{ fontSize: '11px', color: getRoleColor(member.role || 'cadet', member.email), fontWeight: 600, opacity: 0.9 }}>
+                        {getRoleLabel(member.role || 'cadet', member.email)}
+                    </div>
+                </div>
+                {status === 'spy' && (
+                    <div style={{ opacity: 0.6 }} title="Casus Modu">
+                        <User size={12} color="#8B5CF6" />
+                    </div>
+                )}
+            </div>
+        </Link>
+    );
 }

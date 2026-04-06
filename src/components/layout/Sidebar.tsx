@@ -8,7 +8,7 @@ import Image from 'next/image';
 import {
   Hash, MessageSquare, Plus, LogOut, Settings, PhoneOff,
   Mic, MicOff, Headphones, HeadphoneOff, Circle, Zap, Castle,
-  Radio, Play, Activity, Compass
+  Radio, Play, Activity, Compass, Building
 } from 'lucide-react';
 import { useTower } from '@/providers/TowerProvider';
 import { db } from '@/lib/firebase';
@@ -336,30 +336,32 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                       padding: '10px 12px',
                       borderRadius: 14,
                       fontSize: 14,
-                      fontWeight: isActiveRoute ? 700 : 500,
-                      color: isActiveRoute ? 'var(--text-primary)' : 'var(--text-secondary)',
-                      background: isActiveRoute ? 'var(--sidebar-active)' : 'transparent',
-                      border: isActiveRoute ? '1px solid rgba(245,158,11,0.5)' : '1px solid var(--border-subtle)',
-                      transition: 'all 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                      fontWeight: isActiveRoute ? 800 : 600,
+                      color: isActiveRoute ? 'black' : 'var(--text-primary)',
+                      background: isActiveRoute ? 'linear-gradient(135deg, var(--accent-primary) 0%, var(--accent-primary-hover) 100%)' : 'var(--bg-elevated)',
+                      border: isActiveRoute ? '1px solid var(--accent-primary)' : '1px solid var(--border-subtle)',
+                      transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
                       textDecoration: 'none',
                       position: 'relative',
                       overflow: 'hidden',
-                      boxShadow: isActiveRoute ? '0 4px 15px rgba(245,158,11,0.25), 0 0 12px rgba(245,158,11,0.15)' : 'none',
+                      boxShadow: isActiveRoute ? '0 8px 24px rgba(245,158,11,0.3)' : '0 2px 8px rgba(0,0,0,0.05)',
+                      transform: isActiveRoute ? 'scale(1.02)' : 'none'
                     }}
                     className="sidebar-room-card"
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
                       <div style={{
                         display: 'flex',
                         alignItems: 'center',
                         justifyContent: 'center',
-                        width: 24,
-                        height: 24,
+                        width: 26,
+                        height: 26,
                         borderRadius: 8,
-                        background: (isActiveRoute || isVoiceConnected) ? 'var(--accent-primary-muted)' : 'var(--sidebar-hover)',
-                        color: (isActiveRoute || isVoiceConnected) ? 'var(--accent-primary)' : 'var(--text-muted)',
+                        background: (isActiveRoute || isVoiceConnected) ? 'rgba(0,0,0,0.1)' : 'var(--bg-surface)',
+                        color: isActiveRoute ? 'black' : ((isVoiceConnected) ? 'var(--accent-primary)' : 'var(--text-secondary)'),
+                        boxShadow: isActiveRoute ? 'none' : 'inset 0 2px 4px rgba(0,0,0,0.2)'
                       }}>
-                        {(isActiveRoute || isVoiceConnected) ? <Headphones size={15} /> : <Headphones size={15} style={{ opacity: 0.6 }} />}
+                        <Building size={16} />
                       </div>
                       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {room.name}
@@ -728,6 +730,15 @@ export function Sidebar({ activeRoom }: SidebarProps) {
           description="Şu anki sesli odanızı terk edip başka bir odaya katılmak istediğinize emin misiniz?"
         />
       )}
+
+      <style dangerouslySetInnerHTML={{__html: `
+        .sidebar-room-card:not([style*="linear-gradient"]):hover {
+          background: var(--bg-hover) !important;
+          border-color: var(--border-default) !important;
+          transform: translateY(-1px) scale(1.01) !important;
+          box-shadow: 0 4px 12px rgba(0,0,0,0.05) !important;
+        }
+      `}} />
     </aside>
   );
 }

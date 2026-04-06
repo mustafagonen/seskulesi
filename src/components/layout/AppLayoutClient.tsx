@@ -8,11 +8,15 @@ import { MobileHeader } from '@/components/layout/MobileHeader';
 import SetNicknameModal from '@/components/auth/SetNicknameModal';
 import { useSession } from 'next-auth/react';
 import { useTheme } from 'next-themes';
+import { usePresence } from '@/hooks/usePresence';
 
 export function AppLayoutClient({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { data: session, status } = useSession();
   const { theme, setTheme } = useTheme();
+
+  // Presence Tracking
+  usePresence();
 
   const hasSyncedTheme = React.useRef<string | null>(null);
 

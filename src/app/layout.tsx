@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { ThemeProvider } from '@/providers/ThemeProvider';
 import { AuthProvider } from '@/providers/AuthProvider';
+import { LoadingProvider } from '@/providers/LoadingProvider';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { Toaster } from 'sonner';
@@ -51,7 +52,9 @@ export default function RootLayout({
       <body suppressHydrationWarning>
         <ThemeProvider>
           <AuthProvider>
-            {children}
+            <LoadingProvider>
+              {children}
+            </LoadingProvider>
             <Toaster position="top-right" theme="system" richColors closeButton />
           </AuthProvider>
         </ThemeProvider>

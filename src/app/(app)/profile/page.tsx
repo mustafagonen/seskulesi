@@ -39,6 +39,7 @@ export default function ProfilePage() {
     pushToTalk: false,
     theme: 'dark'
   });
+  const [userStatus, setUserStatus] = useState<string>((session?.user as any)?.status || 'online');
 
   useEffect(() => {
     if (session?.user?.nickname) {
@@ -46,6 +47,9 @@ export default function ProfilePage() {
     }
     if (session?.user?.settings) {
       setSettings((session.user as any).settings);
+    }
+    if ((session?.user as any)?.status) {
+      setUserStatus((session.user as any).status);
     }
   }, [session]);
 
@@ -102,13 +106,31 @@ export default function ProfilePage() {
   };
 
   const handleSaveSettings = async (newSettings: any) => {
+    if (!session?.user?.id) return;
     setLoading(true);
     try {
-      await updateUserSettings(session!.user.id, newSettings);
+      await updateUserSettings(session.user.id, newSettings);
       await update({ settings: newSettings });
       toast.success('Ayarlar kaydedildi.');
     } catch (err) {
       toast.error('Ayarlar kaydedilemedi.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUpdateStatus = async (status: string) => {
+    if (!session?.user?.id) return;
+    setLoading(true);
+    try {
+      const { doc, updateDoc } = await import('firebase/firestore');
+      const { db } = await import('@/lib/firebase');
+      await updateDoc(doc(db, 'users', session.user.id), { status });
+      await update({ status });
+      setUserStatus(status);
+      toast.success(`Durumunuz '${status.toUpperCase()}' olarak güncellendi.`);
+    } catch (err) {
+      toast.error('Durum güncellenemedi.');
     } finally {
       setLoading(false);
     }
@@ -189,6 +211,46 @@ export default function ProfilePage() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 24 }}>
                       <InfoCard icon={<Mail size={16} />} label="E-posta" value={session.user.email || 'N/A'} />
                       <InfoCard icon={<Hash size={16} />} label="Benzersiz ID" value={session.user.uniqueId || 'N/A'} isCopyable />
+                    </div>
+
+                    <div style={{ height: 1, background: 'var(--border-subtle)', margin: '12px 0' }} />
+
+                    <div>
+                      <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 16, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                        Durum Tercihi
+                      </label>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 12 }}>
+                        {[
+                          { id: 'online', label: 'Çevrimiçi', color: '#10B981', icon: '🟢' },
+                          { id: 'away', label: 'Uzakta', color: '#F59E0B', icon: '🟡' },
+                          { id: 'spy', label: 'Casus', color: '#8B5CF6', icon: '🟣' },
+                        ].map((s) => (
+                          <button
+                            key={s.id}
+                            onClick={() => handleUpdateStatus(s.id)}
+                            disabled={loading}
+                            style={{
+                              padding: '16px',
+                              borderRadius: '16px',
+                              background: userStatus === s.id ? 'var(--bg-active)' : 'var(--bg-elevated)',
+                              border: `2px solid ${userStatus === s.id ? s.color : 'transparent'}`,
+                              cursor: 'pointer',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              alignItems: 'center',
+                              gap: 8,
+                              transition: 'all 0.2s ease',
+                              opacity: loading ? 0.6 : 1
+                            }}
+                          >
+                            <span style={{ fontSize: 20 }}>{s.icon}</span>
+                            <span style={{ fontSize: 13, fontWeight: 800, color: userStatus === s.id ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{s.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                      <p style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 16, lineHeight: 1.5 }}>
+                        * <strong>Casus</strong> modu topluluk içinde sizi özel bir renkle gösterir. <strong>Uzakta</strong> modu ise otomatik olarak devreye girebilir.
+                      </p>
                     </div>
 
                     <div style={{ height: 1, background: 'var(--border-subtle)', margin: '12px 0' }} />

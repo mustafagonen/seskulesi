@@ -48,7 +48,10 @@ export function ConfirmLeaveModal({
           textAlign: 'center',
           position: 'relative',
           overflow: 'hidden',
-          animation: 'slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
+          animation: 'slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
+          willChange: 'transform, opacity',
+          backfaceVisibility: 'hidden',
+          transform: 'translateZ(0)'
         }}
         onClick={e => e.stopPropagation()}
       >

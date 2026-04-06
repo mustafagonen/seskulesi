@@ -116,10 +116,31 @@ export default function MessagesPage() {
           </h2>
           <button
             onClick={() => setShowNewDM(true)}
-            style={{ width: '36px', height: '36px', borderRadius: '10px', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.05)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+            style={{ 
+              width: '40px', 
+              height: '40px', 
+              borderRadius: '12px', 
+              background: 'rgba(245, 158, 11, 0.1)', 
+              border: '1px solid rgba(245, 158, 11, 0.2)', 
+              color: 'var(--accent-primary)', 
+              display: 'flex', 
+              alignItems: 'center', 
+              justifyContent: 'center', 
+              cursor: 'pointer',
+              transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'rgba(245, 158, 11, 0.15)';
+              e.currentTarget.style.transform = 'scale(1.05)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'rgba(245, 158, 11, 0.1)';
+              e.currentTarget.style.transform = 'scale(1)';
+            }}
             title="Yeni mesaj"
           >
-            <Plus size={18} />
+            <Plus size={20} strokeWidth={2.5} />
           </button>
         </div>
 
@@ -217,9 +238,34 @@ export default function MessagesPage() {
             </div>
             <button
                onClick={() => setShowNewDM(true)}
-               style={{ height: '56px', padding: '0 32px', borderRadius: '16px', background: 'var(--accent-primary)', color: 'black', fontWeight: 900, fontSize: '15px', border: 'none', cursor: 'pointer', boxShadow: '0 8px 20px rgba(245,158,11,0.2)' }}
+               style={{ 
+                 height: '56px', 
+                 padding: '0 40px', 
+                 borderRadius: '18px', 
+                 background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)', 
+                 color: '#000', 
+                 fontWeight: 900, 
+                 fontSize: '15px', 
+                 border: 'none', 
+                 cursor: 'pointer', 
+                 boxShadow: '0 12px 24px rgba(245,158,11,0.3), inset 0 2px 4px rgba(255,255,255,0.3)',
+                 display: 'flex',
+                 alignItems: 'center',
+                 gap: '12px',
+                 transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+                 letterSpacing: '0.05em',
+                 fontFamily: 'Outfit, sans-serif'
+               }}
+               onMouseEnter={(e) => {
+                 e.currentTarget.style.transform = 'translateY(-4px) scale(1.02)';
+                 e.currentTarget.style.boxShadow = '0 15px 30px rgba(245,158,11,0.4), inset 0 2px 4px rgba(255,255,255,0.3)';
+               }}
+               onMouseLeave={(e) => {
+                 e.currentTarget.style.transform = 'translateY(0) scale(1)';
+                 e.currentTarget.style.boxShadow = '0 12px 24px rgba(245,158,11,0.3), inset 0 2px 4px rgba(255,255,255,0.3)';
+               }}
             >
-              <Plus size={18} /> YENİ MESAJ
+              <Plus size={20} strokeWidth={3} /> YENİ MESAJ
             </button>
           </div>
         )}
@@ -452,7 +498,19 @@ function NewDMModal({
           <button
             onClick={handleStart}
             disabled={!recipientEmail.trim() || loading}
-            style={{ flex: 2, height: '56px', borderRadius: '16px', background: 'var(--accent-primary)', border: 'none', color: 'black', fontWeight: 900, cursor: 'pointer', opacity: !recipientEmail.trim() || loading ? 0.3 : 1 }}
+            style={{ 
+              flex: 2, 
+              height: '56px', 
+              borderRadius: '18px', 
+              background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)', 
+              border: 'none', 
+              color: '#000', 
+              fontWeight: 900, 
+              cursor: 'pointer', 
+              opacity: !recipientEmail.trim() || loading ? 0.3 : 1,
+              transition: 'all 0.2s',
+              boxShadow: !recipientEmail.trim() || loading ? 'none' : '0 12px 24px rgba(245,158,11,0.25)'
+            }}
           >
             {loading ? 'YÜKLENİYOR...' : 'MESAJ BAŞLAT'}
           </button>

@@ -7,6 +7,7 @@ import { generateRoomId } from '@/lib/utils';
 import { Globe, Lock, Info, ShieldAlert, Headphones } from 'lucide-react';
 import { isPremiumUser } from '@/lib/roles';
 import { useSession } from 'next-auth/react';
+import { useLoading } from '@/providers/LoadingProvider';
 import type { Room } from '@/types';
 
 interface CreateRoomModalProps {
@@ -20,6 +21,7 @@ interface CreateRoomModalProps {
 
 export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPublic, editRoom }: CreateRoomModalProps) {
   const { data: session } = useSession();
+  const { showLoading, hideLoading } = useLoading();
   const [name, setName] = useState(editRoom?.name || '');
   const [description, setDescription] = useState(editRoom?.description || '');
   const [maxParticipants, setMaxParticipants] = useState(editRoom?.maxParticipants || 25);
@@ -55,6 +57,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
     if (!name.trim()) return;
     if (!isPremium && !editRoom && roomCount >= 3) return; // Prevent new room if limit reached
     setCreating(true);
+    if (!editRoom) showLoading('Oda Hazırlanıyor...');
 
     try {
       const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
@@ -97,6 +100,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
     } catch (e) {
       console.error('Oda kaydetme hatası:', e);
       setCreating(false);
+      hideLoading();
     }
   };
 
