@@ -142,3 +142,16 @@ export interface GardenMessage {
   createdAt: Timestamp;
   type: 'text' | 'system';
 }
+
+export interface RoomPresence {
+  id: string; // towerId_roomId_userId
+  towerId: string;
+  roomId: string;
+  userId: string;
+  name: string;
+  photoURL?: string;
+  isMuted: boolean;
+  isSpeaking: boolean;
+  lastSeen: Timestamp;
+}
+

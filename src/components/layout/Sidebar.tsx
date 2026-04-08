@@ -13,7 +13,7 @@ import {
 import { useTower } from '@/providers/TowerProvider';
 import { db } from '@/lib/firebase';
 import { collection, query, where, onSnapshot, orderBy, doc } from 'firebase/firestore';
-import type { Room, Tower, InnerGarden } from '@/types';
+import type { Room, Tower, InnerGarden, RoomPresence } from '@/types';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { getInitials } from '@/lib/utils';
@@ -44,6 +44,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
   const [showCreateGarden, setShowCreateGarden] = useState(false);
   const [userMember, setUserMember] = useState<any>(null);
   const [status, setStatus] = useState<'online' | 'away' | 'spy'>('online');
+  const [roomPresences, setRoomPresences] = useState<RoomPresence[]>([]);
 
   const userIsSpeaking = participants.find(p => p.identity === session?.user?.id)?.isSpeaking;
 
@@ -113,6 +114,25 @@ export function Sidebar({ activeRoom }: SidebarProps) {
       return () => unsub();
     }
   }, [activeTowerId, session]);
+
+  // Listen to all room presences in the tower
+  useEffect(() => {
+    if (!activeTowerId || !userMember) {
+      setRoomPresences([]);
+      return;
+    }
+
+    const q = query(
+      collection(db, 'roomPresences'),
+      where('towerId', '==', activeTowerId)
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setRoomPresences(snap.docs.map(d => d.data() as RoomPresence));
+    });
+
+    return () => unsub();
+  }, [activeTowerId, userMember]);
 
   const navItems = [
     { href: '/lobby', icon: Hash, label: 'Keşfet' },
@@ -389,7 +409,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                   </Link>
 
                   {/* Connected Participants List List under the room */}
-                  {isVoiceConnected && participants.length > 0 && (
+                  {userMember && roomPresences.some(p => p.roomId === room.id) && (
                     <div style={{ 
                       marginTop: 4, 
                       paddingLeft: 16, 
@@ -397,8 +417,8 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                       flexDirection: 'column', 
                       gap: 4 
                     }}>
-                      {participants.map(p => (
-                        <div key={p.identity} style={{ 
+                      {roomPresences.filter(p => p.roomId === room.id).map(p => (
+                        <div key={p.id} style={{ 
                           display: 'flex', 
                           alignItems: 'center', 
                           gap: 8,
@@ -416,10 +436,12 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                             justifyContent: 'center',
                             fontSize: 10,
                             fontWeight: 800,
-                            position: 'relative'
+                            position: 'relative',
+                            boxShadow: p.isSpeaking ? '0 0 8px var(--accent-primary)' : 'none',
+                            border: p.isSpeaking ? '2px solid #22D3EE' : 'none'
                           }}>
-                            {getInitials(p.name || p.identity)}
-                            {!p.isMicrophoneEnabled && (
+                            {getInitials(p.name)}
+                            {p.isMuted && (
                               <div style={{
                                 position: 'absolute',
                                 bottom: -2, right: -2,
@@ -434,13 +456,13 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                           </div>
                           <span style={{ 
                             fontSize: 12, 
-                            color: p.isSpeaking ? 'var(--accent-primary)' : 'var(--text-secondary)',
+                            color: p.isSpeaking ? '#22D3EE' : 'var(--text-secondary)',
                             fontWeight: p.isSpeaking ? 700 : 500,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap'
                           }}>
-                            {p.name || p.identity}
+                            {p.name}
                           </span>
                         </div>
                       ))}

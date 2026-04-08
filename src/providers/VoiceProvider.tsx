@@ -7,6 +7,9 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import { playMuteSound, playUnmuteSound, playDeafenSound, playUndeafenSound } from '@/lib/audio';
 import { useRef } from 'react';
+import { db } from '@/lib/firebase';
+import { doc, setDoc, deleteDoc, serverTimestamp } from 'firebase/firestore';
+import { useTower } from '@/providers/TowerProvider';
 
 interface VoiceContextProps {
   activeRoomId: string | null;
@@ -156,6 +159,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
             setParticipants={setParticipants} 
             isMuted={isMuted || isDeafened}
             inputVolume={userSettings?.inputVolume ? userSettings.inputVolume / 100 : 1}
+            activeRoomId={activeRoomId}
           />
         </LiveKitRoom>
       )}
@@ -163,19 +167,70 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function VoiceSync({ setParticipants, isMuted, inputVolume }: { setParticipants: (p: Participant[]) => void, isMuted: boolean, inputVolume: number }) {
+function VoiceSync({ 
+  setParticipants, 
+  isMuted, 
+  inputVolume,
+  activeRoomId 
+}: { 
+  setParticipants: (p: Participant[]) => void, 
+  isMuted: boolean, 
+  inputVolume: number,
+  activeRoomId: string | null
+}) {
   const participants = useParticipants();
   const { localParticipant } = useLocalParticipant();
+  const { data: session } = useSession();
+  const { activeTowerId } = useTower();
 
   useEffect(() => {
     setParticipants(participants);
   }, [participants, setParticipants]);
 
+  // Presence Sync to Firestore
+  useEffect(() => {
+    if (!activeRoomId || !activeTowerId || !session?.user || !localParticipant) return;
+
+    const userId = session.user.id || session.user.email || '';
+    const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
+    const presenceRef = doc(db, 'roomPresences', presenceId);
+
+    const updatePresence = async () => {
+      try {
+        await setDoc(presenceRef, {
+          id: presenceId,
+          towerId: activeTowerId,
+          roomId: activeRoomId,
+          userId,
+          name: session.user.nickname || session.user.name || 'Kullanıcı',
+          photoURL: session.user.image || '',
+          isMuted,
+          isSpeaking: localParticipant.isSpeaking,
+          lastSeen: serverTimestamp()
+        }, { merge: true });
+      } catch (err) {
+        console.error('Presence sync error:', err);
+      }
+    };
+
+    updatePresence();
+
+    // Check for speaking changes
+    const interval = setInterval(() => {
+      if (localParticipant.isSpeaking !== undefined) {
+          updatePresence();
+      }
+    }, 2000); // Throttled updates for speaking status
+
+    return () => {
+      clearInterval(interval);
+      deleteDoc(presenceRef).catch(console.error);
+    };
+  }, [activeRoomId, activeTowerId, session, isMuted, localParticipant]);
+
   useEffect(() => {
     if (localParticipant) {
       localParticipant.setMicrophoneEnabled(!isMuted);
-      // LiveKit doesn't have a direct setVolume on localParticipant for capture, 
-      // but we could use a custom processor if needed. For now just mute/unmute.
     }
   }, [isMuted, localParticipant]);
 
