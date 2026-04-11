@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { collection, addDoc, doc, updateDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
+import { collection, addDoc, doc, setDoc, updateDoc, serverTimestamp, getDocs, query, where, increment } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
 import { Globe, Lock, Info, ShieldAlert, Headphones } from 'lucide-react';
@@ -79,7 +79,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
         // Yeni oda açma modu
         const roomId = generateRoomId();
 
-        await addDoc(collection(db, 'rooms'), {
+        await setDoc(doc(db, 'rooms', roomId), {
           id: roomId,
           towerId,
           name: name.trim(),
@@ -93,6 +93,16 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
           activeParticipants: 0,
           tags: tagList,
         });
+
+        // Update tower room count (Find doc by 'id' field)
+        const qTower = query(collection(db, 'towers'), where('id', '==', towerId));
+        const towerSnap = await getDocs(qTower);
+        
+        if (!towerSnap.empty) {
+          await updateDoc(towerSnap.docs[0].ref, {
+            roomCount: increment(1)
+          });
+        }
 
         router.push(`/room/${roomId}`);
         onClose();

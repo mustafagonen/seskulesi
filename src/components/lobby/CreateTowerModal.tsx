@@ -67,11 +67,14 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
       const towerId = 'tower-' + generateRoomId();
       const tagList = tags.split(',').map((t) => t.trim()).filter(Boolean);
       
+      const { doc: fDoc, setDoc, serverTimestamp: fTimestamp } = await import('firebase/firestore');
+
       // Generate unique tower ID: NAME#1234
       const randomDigits = Math.floor(1000 + Math.random() * 9000).toString();
       const uniqueId = `${(shortName || name.substring(0, 3)).toUpperCase().trim()}#${randomDigits}`;
 
-      await addDoc(collection(db, 'towers'), {
+      // Kuleyi oluştur (Document ID = towerId)
+      await setDoc(fDoc(db, 'towers', towerId), {
         id: towerId,
         uniqueId,
         name: name.trim(),
@@ -79,14 +82,13 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
         description: description.trim(),
         ownerId: userId,
         ownerName: userName,
-        createdAt: serverTimestamp(),
+        createdAt: fTimestamp(),
         roomCount: 0,
         isPublic,
         tags: tagList,
         bannerColor,
       });
 
-      const { doc: fDoc, setDoc, serverTimestamp: fTimestamp } = await import('firebase/firestore');
       const memberId = `${towerId}_${userId}`;
       
       await setDoc(fDoc(db, 'towerMembers', memberId), {
@@ -98,7 +100,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
         originalRole: 'founder',
         email: session?.user?.email || '',
         displayName: userName || 'Kullanıcı',
-        photoURL: '', // Session has image, but we can update this later
+        photoURL: '', 
       });
 
       // Redirect to the new tower page

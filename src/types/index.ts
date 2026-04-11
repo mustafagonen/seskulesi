@@ -10,6 +10,7 @@ export interface Tower {
   ownerName: string;
   createdAt: Timestamp;
   roomCount: number;
+  memberCount?: number;
   isPublic: boolean;
   tags: string[];
   bannerColor?: string; // Random or selected color for UI card

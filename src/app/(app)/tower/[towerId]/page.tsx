@@ -135,8 +135,19 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   const handleDeleteRoom = async () => {
     if (!roomToDelete) return;
-    const { deleteDoc } = await import('firebase/firestore');
+    const { deleteDoc, updateDoc, increment, getDocs, query, where, collection } = await import('firebase/firestore');
     await deleteDoc(doc(db, 'rooms', roomToDelete));
+    
+    // Update tower room count (Find doc by 'id' field)
+    const qTower = query(collection(db, 'towers'), where('id', '==', towerId));
+    const towerSnap = await getDocs(qTower);
+    
+    if (!towerSnap.empty) {
+      await updateDoc(towerSnap.docs[0].ref, {
+        roomCount: increment(-1)
+      });
+    }
+
     toast.success('Oda başarıyla silindi.');
     setRoomToDelete(null);
   };

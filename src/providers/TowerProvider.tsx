@@ -111,7 +111,7 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const { doc: fDoc, setDoc, serverTimestamp: fTimestamp } = await import('firebase/firestore');
+      const { doc: fDoc, setDoc, updateDoc, increment, serverTimestamp: fTimestamp, query: fQuery, where: fWhere, getDocs: fGetDocs, collection: fCollection } = await import('firebase/firestore');
       const memberId = `${towerId}_${userId}`;
       
       await setDoc(fDoc(db, 'towerMembers', memberId), {
@@ -127,6 +127,15 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
         photoURL: session.user.image || '',
       });
       
+      // Update tower member count (Find doc by 'id' field)
+      const qT = fQuery(fCollection(db, 'towers'), fWhere('id', '==', towerId));
+      const tSnap = await fGetDocs(qT);
+      if (!tSnap.empty) {
+        await updateDoc(tSnap.docs[0].ref, {
+          memberCount: increment(1)
+        });
+      }
+
       setActiveTowerId(towerId);
     } catch (e) {
       console.error('Kuleye katılma hatası:', e);
@@ -138,7 +147,7 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
     const userId = session.user.id || session.user.email || '';
 
     try {
-      const { getDocs, query: fQuery, where: fWhere, writeBatch } = await import('firebase/firestore');
+      const { getDocs, query: fQuery, where: fWhere, writeBatch, doc: fDoc, updateDoc, increment } = await import('firebase/firestore');
       const q = fQuery(
         collection(db, 'towerMembers'),
         fWhere('towerId', '==', towerId),
@@ -148,6 +157,15 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
       const batch = writeBatch(db);
       snap.docs.forEach(d => batch.delete(d.ref));
       await batch.commit();
+
+      // Update tower member count
+      const qT = fQuery(collection(db, 'towers'), fWhere('id', '==', towerId));
+      const tSnap = await getDocs(qT);
+      if (!tSnap.empty) {
+        await updateDoc(tSnap.docs[0].ref, {
+          memberCount: increment(-1)
+        });
+      }
 
       // Eğer ayrılan kule aktifse sıfırla
       if (activeTowerId === towerId) {

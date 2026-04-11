@@ -8,7 +8,7 @@ import { db } from '@/lib/firebase';
 import type { Tower } from '@/types';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
-import { Plus, Users, Hash, Lock, Zap, Search, Castle, ChevronRight } from 'lucide-react';
+import { Plus, Users, Hash, Lock, Zap, Search, Castle, ChevronRight, Mic } from 'lucide-react';
 import { generateRoomId } from '@/lib/utils';
 import { EmptyRoomsState } from '@/components/lobby/EmptyRoomsState';
 import { CreateTowerModal } from '@/components/lobby/CreateTowerModal';
@@ -189,6 +189,55 @@ export default function LobbyPage() {
 function TowerCard({ tower, index }: { tower: Tower; index: number }) {
   const { joinTower } = useTower();
   const router = useRouter();
+  const [voiceCount, setVoiceCount] = useState(0);
+
+  // Real-time voice participant count
+  useEffect(() => {
+    const q = query(collection(db, 'roomPresences'), where('towerId', '==', tower.id));
+    return onSnapshot(q, (snap) => {
+      setVoiceCount(snap.size);
+    });
+  }, [tower.id]);
+
+  useEffect(() => {
+    // Kendi kendini iyileştirme: Oda ve Üye sayılarını düzelt.
+    const healCount = async () => {
+      try {
+        const { collection, query, where, getDocs, doc, updateDoc } = await import('firebase/firestore');
+        
+        // Oda sayısını kontrol et
+        const qRooms = query(collection(db, 'rooms'), where('towerId', '==', tower.id));
+        const snapRooms = await getDocs(qRooms);
+        const actualRoomCount = snapRooms.size;
+
+        // Üye sayısını kontrol et
+        const qMembers = query(collection(db, 'towerMembers'), where('towerId', '==', tower.id));
+        const snapMembers = await getDocs(qMembers);
+        const actualMemberCount = snapMembers.size;
+        
+        const needsRoomHeal = tower.roomCount !== actualRoomCount;
+        const needsMemberHeal = (tower.memberCount || 0) !== actualMemberCount;
+
+        if (needsRoomHeal || needsMemberHeal) {
+          // Kuleyi 'id' alanına göre bul (Doküman ID'si farklı olabilir)
+          const qTower = query(collection(db, 'towers'), where('id', '==', tower.id));
+          const towerSnap = await getDocs(qTower);
+          
+          if (!towerSnap.empty) {
+            console.log(`Heal stats for ${tower.name}: Rooms ${tower.roomCount}->${actualRoomCount}, Members ${tower.memberCount}->${actualMemberCount}`);
+            await updateDoc(towerSnap.docs[0].ref, { 
+              roomCount: actualRoomCount,
+              memberCount: actualMemberCount
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('İstatistik iyileştirme hatası:', err);
+      }
+    };
+    
+    healCount();
+  }, [tower.id, tower.roomCount, tower.memberCount, tower.name]);
 
   const handleJoin = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -273,17 +322,24 @@ function TowerCard({ tower, index }: { tower: Tower; index: number }) {
           justifyContent: 'space-between',
           paddingTop: 16,
           borderTop: '1px solid var(--border-subtle)',
-          fontSize: 12,
+          fontSize: 11,
           color: 'var(--text-secondary)'
         }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Hash size={14} color="var(--accent-primary)" /> {tower.roomCount || 0} Oda
+              <Hash size={13} color="var(--accent-primary)" /> {tower.roomCount || 0} Oda
             </span>
-            <span style={{ color: 'var(--text-muted)' }}>•</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <Castle size={12} color="var(--accent-primary)" />
-              <span style={{ fontWeight: 600 }}>{tower.uniqueId}</span>
+              <Users size={13} color="var(--accent-primary)" /> {tower.memberCount || 0} Üye
+            </span>
+            {voiceCount > 0 && (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 4, color: 'var(--accent-primary)', fontWeight: 800 }}>
+                <Mic size={13} className="animate-pulse" /> {voiceCount} Seste
+              </span>
+            )}
+            <span style={{ color: 'var(--text-muted)' }}>•</span>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 3, fontWeight: 700, color: 'var(--text-muted)', fontSize: 10 }}>
+              {tower.uniqueId}
             </span>
           </div>
           <ChevronRight size={16} />
