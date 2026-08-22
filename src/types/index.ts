@@ -89,6 +89,22 @@ export interface PrivateMessage {
 
 export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline' | 'away' | 'spy';
 
+export interface SteamGamePresence {
+  isPlaying: boolean;
+  gameName?: string;
+  gameId?: string;
+  gameHeaderUrl?: string;
+  gameLogoUrl?: string;
+  gameIconUrl?: string;
+  serverIp?: string;
+  personaName?: string;
+  profileUrl?: string;
+  richPresenceText?: string;
+  score?: string;
+  stateMessage?: string;
+  lastUpdated?: number;
+}
+
 export interface UserSettings {
   noiseSuppression: boolean;
   theme: 'dark' | 'light' | 'system';
@@ -98,6 +114,12 @@ export interface UserSettings {
   outputVolume: number;
   pushToTalk: boolean;
   pushToTalkKey?: string;
+  preferredInputId?: string;
+  preferredOutputId?: string;
+  participantVolumes?: Record<string, number>;
+  steamId?: string;
+  showSteamPresence?: boolean;
+  steamPresence?: SteamGamePresence;
 }
 
 
@@ -154,5 +176,36 @@ export interface RoomPresence {
   isMuted: boolean;
   isSpeaking: boolean;
   lastSeen: Timestamp;
+}
+
+export interface AmnestyRequest {
+  id: string; // amnesty_${towerId}_${userId}
+  towerId: string;
+  towerName?: string;
+  roomId?: string;
+  roomName?: string;
+  userId: string;
+  userName: string;
+  userEmail?: string;
+  userRole: TowerRole; // 'harbis' | 'sefil' | 'kicked'
+  reason?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  createdAt: Timestamp;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: Timestamp;
+}
+
+export interface RoomKickRecord {
+  id: string; // ${roomId}_${userId}
+  roomId: string;
+  roomName: string;
+  towerId: string;
+  towerName: string;
+  userId: string;
+  userName: string;
+  kickedBy: string;
+  kickedByName: string;
+  kickedAt: Timestamp;
 }
 

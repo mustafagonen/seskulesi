@@ -12,8 +12,13 @@ import { Plus, Users, Hash, Lock, Zap, Search, Castle, ChevronRight, Mic } from 
 import { generateRoomId } from '@/lib/utils';
 import { EmptyRoomsState } from '@/components/lobby/EmptyRoomsState';
 import { CreateTowerModal } from '@/components/lobby/CreateTowerModal';
+import { TowerContextMenu } from '@/components/tower/TowerContextMenu';
+import { TowerManageModal } from '@/components/tower/TowerManageModal';
+import { AnimatePresence } from 'framer-motion';
 import { useTower } from '@/providers/TowerProvider';
 import { useRouter } from 'next/navigation';
+import { toast } from 'sonner';
+import { isSuper } from '@/lib/roles';
 
 export default function LobbyPage() {
   const { data: session } = useSession();
@@ -21,6 +26,17 @@ export default function LobbyPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; tower: Tower } | null>(null);
+  const [manageTower, setManageTower] = useState<Tower | null>(null);
+  const [manageTowerDefaultTab, setManageTowerDefaultTab] = useState<'members' | 'manage_members' | 'danger'>('members');
+  const { setActiveTowerId, leaveTower } = useTower();
+  const router = useRouter();
+
+  const isSuperAdmin = isSuper(session?.user?.email);
+
+  useEffect(() => {
+    setActiveTowerId(null);
+  }, [setActiveTowerId]);
 
   // Gerçek zamanlı kule listesi
   useEffect(() => {
@@ -31,7 +47,7 @@ export default function LobbyPage() {
 
     const unsub = onSnapshot(q, {
       next: (snap) => {
-        const data = snap.docs.map((d) => ({ ...d.data() })) as Tower[];
+        const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Tower[];
         // Sort in memory by createdAt desc
         const sorted = data.sort((a, b) => 
           (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
@@ -62,48 +78,46 @@ export default function LobbyPage() {
   );
 
   return (
-    <div style={{ height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column', background: 'var(--bg-primary)' }}>
       {/* Header */}
       <div
+        className="glass"
         style={{
-          padding: '20px 24px',
+          padding: '24px 32px',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
           gap: 16,
           flexWrap: 'wrap',
-          background: 'var(--bg-surface)',
+          background: 'rgba(12, 10, 9, 0.8)',
+          backdropFilter: 'blur(12px)',
+          position: 'sticky',
+          top: 0,
+          zIndex: 10
         }}
       >
-        <div>
-          <h1
-            style={{
-              fontFamily: 'Outfit, sans-serif',
-              fontSize: '1.35rem',
-              fontWeight: 800,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              color: 'var(--text-primary)',
-              marginBottom: 2,
-            }}
-          >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          <div style={{ width: 44, height: 44, borderRadius: 14, background: 'var(--accent-primary-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <Castle size={22} color="var(--accent-primary)" />
-            Aktif Kuleler
-          </h1>
-          <p style={{ fontSize: 13, color: 'var(--text-muted)' }}>
-            {towers.length} topluluk kulesi — keşfetmeye başla
-          </p>
+          </div>
+          <div>
+            <h1 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.25rem', fontWeight: 800, color: 'var(--text-primary)', margin: 0 }}>
+              Kuleler & Topluluklar
+            </h1>
+            <p style={{ fontSize: 13, color: 'var(--text-muted)', margin: '2px 0 0' }}>
+              {towers.length} topluluk kulesi — keşfetmeye başla
+            </p>
+          </div>
         </div>
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <div style={{ position: 'relative' }}>
+          <div style={{ position: 'relative', width: 220 }}>
             <Search
               size={14}
               style={{
                 position: 'absolute',
-                left: 10,
+                left: 12,
                 top: '50%',
                 transform: 'translateY(-50%)',
                 color: 'var(--text-muted)',
@@ -114,25 +128,29 @@ export default function LobbyPage() {
               placeholder="Kule ara..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="input"
-              style={{ paddingLeft: 32, width: 220, fontSize: 13 }}
-              id="lobby-search-input"
+              className="input input-sm"
+              style={{ paddingLeft: 34, width: '100%', borderRadius: 10 }}
             />
           </div>
 
           {session ? (
             <button
-              onClick={() => setShowCreateModal(true)}
+              onClick={() => {
+                const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+                if (isGuest) {
+                  toast.error('Kule inşa etmek için lütfen Google hesabınızla giriş yapın.');
+                  return;
+                }
+                setShowCreateModal(true);
+              }}
               className="btn btn-primary btn-sm"
-              id="lobby-create-tower-btn"
             >
               <Castle size={15} />
               Kule İnşa Et
             </button>
           ) : (
-            <Link href="/quick" className="btn btn-primary btn-sm" id="lobby-quick-room-btn">
-              <Zap size={14} />
-              Hızlı Oda Dene
+            <Link href="/login" className="btn btn-primary btn-sm">
+              Giriş Yap
             </Link>
           )}
         </div>
@@ -167,7 +185,16 @@ export default function LobbyPage() {
             }}
           >
             {filteredTowers.map((tower, i) => (
-              <TowerCard key={tower.id} tower={tower} index={i} />
+              <TowerCard 
+                key={tower.id} 
+                tower={tower} 
+                index={i} 
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setContextMenu({ x: e.clientX, y: e.clientY, tower });
+                }}
+              />
             ))}
           </div>
         )}
@@ -181,12 +208,51 @@ export default function LobbyPage() {
           userName={session.user?.name || 'Kullanıcı'}
         />
       )}
+
+      {/* Sağ Tık Kule Context Menüsü */}
+      <AnimatePresence>
+        {contextMenu && (
+          <TowerContextMenu
+            tower={contextMenu.tower}
+            x={contextMenu.x}
+            y={contextMenu.y}
+            currentUserMember={null}
+            currentUserEmail={session?.user?.email}
+            isOwner={contextMenu.tower.ownerId === session?.user?.id}
+            isSuperAdmin={isSuperAdmin}
+            onManage={() => { setManageTowerDefaultTab('members'); setManageTower(contextMenu.tower); }}
+            onLeave={() => leaveTower(contextMenu.tower.id)}
+            onDelete={() => { setManageTowerDefaultTab('danger'); setManageTower(contextMenu.tower); }}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Kule Yönetim Modalı */}
+      {manageTower && (
+        <TowerManageModal
+          tower={manageTower}
+          userId={session?.user?.id || ''}
+          isOwner={manageTower.ownerId === session?.user?.id || isSuperAdmin}
+          defaultTab={manageTowerDefaultTab}
+          onClose={() => { setManageTower(null); setManageTowerDefaultTab('members'); }}
+          onLeave={() => {
+            leaveTower(manageTower.id);
+            setManageTower(null);
+          }}
+          onDelete={() => {
+            leaveTower(manageTower.id);
+            setManageTower(null);
+            router.push('/lobby');
+          }}
+        />
+      )}
     </div>
   );
 }
 
 // ===== TOWER CARD =====
-function TowerCard({ tower, index }: { tower: Tower; index: number }) {
+function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: number; onContextMenu?: (e: React.MouseEvent) => void }) {
   const { joinTower } = useTower();
   const router = useRouter();
   const [voiceCount, setVoiceCount] = useState(0);
@@ -248,6 +314,7 @@ function TowerCard({ tower, index }: { tower: Tower; index: number }) {
   return (
     <div
       onClick={handleJoin}
+      onContextMenu={onContextMenu}
       className="card animate-fade-in-up"
       style={{
         textDecoration: 'none',

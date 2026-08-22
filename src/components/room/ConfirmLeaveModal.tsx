@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { PhoneOff, AlertTriangle } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { PhoneOff } from 'lucide-react';
 
 interface ConfirmLeaveModalProps {
   onConfirm: () => void;
@@ -21,72 +22,60 @@ export function ConfirmLeaveModal({
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
-        backdropFilter: 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
+        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
         zIndex: 9999,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: 20,
-        animation: 'fadeIn 0.2s ease-out',
       }}
       onClick={onCancel}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.92, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.92, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         style={{
           background: 'var(--bg-surface)',
-          border: '1px solid var(--border-default)',
-          borderRadius: 32,
-          padding: '48px 32px 32px',
+          border: 'none',
+          borderRadius: 28,
+          padding: '36px 28px 28px',
           width: '100%',
-          maxWidth: 420,
-          boxShadow: '0 32px 64px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255,255,255,0.05) inset',
+          maxWidth: 400,
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.7), 0 0 40px 6px rgba(239, 68, 68, 0.16), 0 0 80px 16px rgba(239, 68, 68, 0.07)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           textAlign: 'center',
           position: 'relative',
           overflow: 'hidden',
-          animation: 'slideUp 0.4s cubic-bezier(0.16, 1, 0.3, 1)',
-          willChange: 'transform, opacity',
-          backfaceVisibility: 'hidden',
-          transform: 'translateZ(0)'
         }}
         onClick={e => e.stopPropagation()}
       >
-        {/* Decorative background glow */}
+        {/* İkon */}
         <div style={{
-          position: 'absolute',
-          top: -100,
-          width: 300,
-          height: 300,
-          background: 'var(--color-danger)',
-          filter: 'blur(100px)',
-          opacity: 0.1,
-          pointerEvents: 'none'
-        }} />
-
-        <div style={{
-          width: 72,
-          height: 72,
-          borderRadius: 24,
-          background: 'rgba(239, 68, 68, 0.12)',
-          border: '1px solid rgba(239, 68, 68, 0.2)',
+          width: 64,
+          height: 64,
+          borderRadius: 20,
+          background: 'rgba(239, 68, 68, 0.15)',
+          border: '1px solid rgba(239, 68, 68, 0.3)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          marginBottom: 28,
-          boxShadow: '0 0 30px rgba(239, 68, 68, 0.15)',
+          marginBottom: 20,
+          boxShadow: '0 0 24px rgba(239, 68, 68, 0.25)',
           position: 'relative',
-          zIndex: 1
+          zIndex: 1,
         }}>
-          <PhoneOff size={32} color="#EF4444" />
+          <PhoneOff size={28} color="#EF4444" />
         </div>
 
         <h3 style={{ 
-          margin: 0, 
-          fontSize: '1.5rem', 
+          margin: '0 0 10px 0', 
+          fontSize: '1.35rem', 
           fontWeight: 900, 
           color: 'var(--text-primary)',
           fontFamily: 'Outfit, sans-serif',
@@ -96,10 +85,9 @@ export function ConfirmLeaveModal({
         </h3>
         
         <p style={{ 
-          marginTop: 16, 
-          marginBottom: 40, 
-          fontSize: '1rem', 
-          lineHeight: 1.6,
+          margin: '0 0 28px 0', 
+          fontSize: '0.92rem', 
+          lineHeight: 1.5,
           color: 'var(--text-secondary)',
           fontWeight: 500
         }}>
@@ -108,52 +96,42 @@ export function ConfirmLeaveModal({
 
         <div style={{ 
           display: 'flex', 
-          gap: 12, 
+          gap: 10, 
           width: '100%',
-          marginTop: 'auto'
         }}>
           <button
             onClick={onCancel}
             className="btn btn-ghost"
             style={{ 
               flex: 1, 
-              height: 56,
-              borderRadius: 16,
+              height: 46,
+              borderRadius: 14,
               fontWeight: 700, 
-              fontSize: 14,
-              border: '1px solid var(--border-subtle)'
+              fontSize: 13,
             }}
           >
             Vazgeç
           </button>
           <button
             onClick={onConfirm}
-            className="btn btn-danger"
             style={{ 
-              flex: 1, 
-              height: 56,
-              borderRadius: 16,
+              flex: 1.2, 
+              height: 46,
+              borderRadius: 14,
               fontWeight: 800, 
-              fontSize: 14,
-              boxShadow: '0 8px 20px rgba(239, 68, 68, 0.2)'
+              fontSize: 13.5,
+              background: 'linear-gradient(135deg, #ef4444 0%, #dc2626 100%)',
+              color: '#ffffff',
+              border: 'none',
+              cursor: 'pointer',
+              boxShadow: '0 4px 16px rgba(239, 68, 68, 0.4)',
+              transition: 'transform 0.15s ease',
             }}
           >
             Ayrıl
           </button>
         </div>
-      </div>
-
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        @keyframes slideUp {
-          from { opacity: 0; transform: translateY(40px) scale(0.95); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
-        }
-      `}} />
+      </motion.div>
     </div>
   );
 }
-

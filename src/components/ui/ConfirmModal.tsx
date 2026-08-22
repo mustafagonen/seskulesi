@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { LucideIcon, AlertCircle } from 'lucide-react';
 
 interface ConfirmModalProps {
@@ -43,33 +44,36 @@ export function ConfirmModal({
       style={{
         position: 'fixed',
         inset: 0,
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
-        backdropFilter: 'blur(10px)',
+        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
         zIndex: 9999,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: 20,
-        animation: 'fadeIn 0.2s ease-out',
       }}
       onClick={onCancel}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.92, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.92, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         style={{
           background: 'var(--bg-surface)',
           border: '1px solid var(--border-default)',
           borderRadius: 28,
-          padding: '40px 32px 32px',
+          padding: '36px 28px 28px',
           width: '100%',
-          maxWidth: 420,
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
+          maxWidth: 400,
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           textAlign: 'center',
           position: 'relative',
           overflow: 'hidden',
-          animation: 'slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
         }}
         onClick={e => e.stopPropagation()}
       >
@@ -77,34 +81,32 @@ export function ConfirmModal({
         <div style={{
           position: 'absolute',
           top: -40,
-          width: 200,
-          height: 200,
-          background: color,
-          filter: 'blur(80px)',
-          opacity: 0.1,
-          pointerEvents: 'none'
+          width: 220,
+          height: 140,
+          background: `radial-gradient(circle, ${color}33 0%, transparent 70%)`,
+          pointerEvents: 'none',
         }} />
 
         <div style={{
           width: 64,
           height: 64,
           borderRadius: 20,
-          background: `${color}15`,
+          background: `${color}18`,
           border: `1px solid ${color}33`,
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          marginBottom: 24,
-          boxShadow: `0 0 20px ${color}20`,
+          marginBottom: 20,
+          boxShadow: `0 0 24px ${color}22`,
           position: 'relative',
-          zIndex: 1
+          zIndex: 1,
         }}>
-          <Icon size={32} color={color} />
+          <Icon size={28} color={color} />
         </div>
 
         <h3 style={{ 
-          margin: 0, 
-          fontSize: '1.5rem', 
+          margin: '0 0 10px 0', 
+          fontSize: '1.35rem', 
           fontWeight: 900, 
           color: 'var(--text-primary)',
           fontFamily: 'Outfit, sans-serif',
@@ -114,10 +116,9 @@ export function ConfirmModal({
         </h3>
         
         <p style={{ 
-          marginTop: 16, 
-          marginBottom: 36, 
-          fontSize: '1rem', 
-          lineHeight: 1.6,
+          margin: '0 0 28px 0', 
+          fontSize: '0.92rem', 
+          lineHeight: 1.5,
           color: 'var(--text-secondary)',
           fontWeight: 500
         }}>
@@ -126,20 +127,18 @@ export function ConfirmModal({
 
         <div style={{ 
           display: 'flex', 
-          gap: 12, 
+          gap: 10, 
           width: '100%',
-          marginTop: 'auto'
         }}>
           <button
             onClick={onCancel}
             className="btn btn-ghost"
             style={{ 
               flex: 1, 
-              height: 52,
-              borderRadius: 16,
+              height: 46,
+              borderRadius: 14,
               fontWeight: 700, 
-              fontSize: 14,
-              border: '1px solid var(--border-subtle)'
+              fontSize: 13,
             }}
           >
             {cancelText}
@@ -147,33 +146,23 @@ export function ConfirmModal({
           <button
             onClick={onConfirm}
             style={{ 
-              flex: 1, 
-              height: 52,
-              borderRadius: 16,
+              flex: 1.2, 
+              height: 46,
+              borderRadius: 14,
               fontWeight: 800, 
-              fontSize: 14,
+              fontSize: 13.5,
               backgroundColor: variant === 'ghost' ? 'transparent' : color,
               color: variant === 'ghost' ? color : (variant === 'primary' ? 'black' : 'white'),
               border: variant === 'ghost' ? `1px solid ${color}` : 'none',
               cursor: 'pointer',
-              transition: 'all 0.2s'
+              boxShadow: `0 4px 16px ${color}40`,
+              transition: 'transform 0.15s ease',
             }}
           >
             {confirmText}
           </button>
         </div>
-      </div>
-
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes fadeIn {
-          from { opacity: 0; }
-          to { opacity: 1; }
-        }
-        @keyframes slideUp {
-          from { opacity: 0; transform: translateY(30px) scale(0.95); }
-          to { opacity: 1; transform: translateY(0) scale(1); }
-        }
-      `}} />
+      </motion.div>
     </div>
   );
 }

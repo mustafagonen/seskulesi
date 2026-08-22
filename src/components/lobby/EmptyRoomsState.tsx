@@ -61,7 +61,7 @@ export function EmptyRoomsState({ searchQuery, onShowCreateModal, hasSession }: 
           ? 'Farklı bir kule aramaya ne dersin? Belki de aradığın şey sadece bir kule uzağındadır.'
           : hasSession 
             ? 'Şu an aktif bir kule görünmüyor. Hemen ilk kuleyi sen inşa et!' 
-            : 'Henüz aktif bir topluluk kulesi yok. Hemen denemek için bir hızlı oda oluşturabilirsin!'}
+            : 'Henüz aktif bir topluluk kulesi yok. İlk kuleyi inşa etmek için hemen giriş yap!'}
       </p>
 
       {!searchQuery && (
@@ -76,20 +76,11 @@ export function EmptyRoomsState({ searchQuery, onShowCreateModal, hasSession }: 
                 <Castle size={18} /> Yeni Kule İnşa Et
               </button>
             ) : (
-              <Link href="/quick" className="btn btn-primary" style={{ padding: '12px 24px', borderRadius: 12 }}>
-                <Zap size={18} /> Hızlı Oda Dene
+              <Link href="/login" className="btn btn-primary" style={{ padding: '12px 24px', borderRadius: 12 }}>
+                <Castle size={18} /> Giriş Yap ve Kule Aç
               </Link>
             )}
           </div>
-          
-          {!hasSession && (
-            <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-              Kendi kalıcı kulelerini yönetmek için{' '}
-              <Link href="/" style={{ color: 'var(--accent-primary)', fontWeight: 600, textDecoration: 'none' }}>
-                Giriş Yap
-              </Link>
-            </p>
-          )}
         </div>
       )}
     </div>

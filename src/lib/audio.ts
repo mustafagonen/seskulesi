@@ -71,6 +71,12 @@ class AudioSystem {
     this.beep(500, 'sine', 0.1, 0.08);
     setTimeout(() => this.beep(600, 'sine', 0.12, 0.08), 80);
   }
+
+  // Af talebi / Önemli Moderasyon Bildirimi (Çan tonu)
+  playNotification() {
+    this.beep(587.33, 'sine', 0.1, 0.12); // D5
+    setTimeout(() => this.beep(880, 'sine', 0.25, 0.12), 120); // A5
+  }
 }
 
 export const audioSystem = new AudioSystem();
@@ -80,3 +86,4 @@ export const playMuteSound = () => audioSystem.playMute();
 export const playUnmuteSound = () => audioSystem.playUnmute();
 export const playDeafenSound = () => audioSystem.playDeafen();
 export const playUndeafenSound = () => audioSystem.playUndeafen();
+export const playNotificationSound = () => audioSystem.playNotification();

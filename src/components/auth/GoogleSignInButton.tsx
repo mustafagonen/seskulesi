@@ -1,7 +1,7 @@
 'use client';
 
 import { signIn } from 'next-auth/react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 
 interface GoogleSignInButtonProps {
@@ -18,12 +18,37 @@ export function GoogleSignInButton({
   const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
 
+  // Kullanıcı Google sayfasından geri döndüğünde veya sayfa yeniden odaklandığında loading durumunu sıfırla
+  useEffect(() => {
+    const resetLoading = () => setLoading(false);
+
+    window.addEventListener('pageshow', resetLoading);
+    window.addEventListener('focus', resetLoading);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        resetLoading();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.removeEventListener('pageshow', resetLoading);
+      window.removeEventListener('focus', resetLoading);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
   // Use callbackUrl from props or searchParams (from login page) or default to lobby
   const finalCallbackUrl = propsCallbackUrl || searchParams.get('callbackUrl') || '/lobby';
 
   const handleSignIn = async () => {
-    setLoading(true);
-    await signIn('google', { callbackUrl: finalCallbackUrl });
+    try {
+      setLoading(true);
+      await signIn('google', { callbackUrl: finalCallbackUrl });
+    } catch (e) {
+      console.error('Google sign in error:', e);
+      setLoading(false);
+    }
   };
 
   const sizes = {

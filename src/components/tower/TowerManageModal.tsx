@@ -6,11 +6,11 @@ import {
   getDocs, writeBatch, doc
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { Tower, TowerRole, TowerMember } from '@/types';
+import type { Tower, TowerRole, TowerMember, AmnestyRequest } from '@/types';
 import { 
   X, Trash2, LogOut, Users, Crown, Shield, User, 
   AlertTriangle, ChevronRight, Settings, Radio, 
-  MicOff, Ban, Clock, CheckCircle, ChevronLeft, MoreHorizontal, Info
+  MicOff, Ban, Clock, CheckCircle, ChevronLeft, MoreHorizontal, Info, ShieldAlert, Check
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
@@ -25,18 +25,21 @@ interface TowerManageModalProps {
   onClose: () => void;
   onLeave: () => void;   // Caller handles leaving
   onDelete: () => void;  // Caller handles deletion
+  defaultTab?: 'members' | 'manage_members' | 'danger';
 }
 
 export function TowerManageModal({
-  tower, userId, isOwner, onClose, onLeave, onDelete
+  tower, userId, isOwner, onClose, onLeave, onDelete, defaultTab
 }: TowerManageModalProps) {
   const [members, setMembers] = useState<TowerMember[]>([]);
   const [loadingMembers, setLoadingMembers] = useState(true);
   const [confirmAction, setConfirmAction] = useState<'leave' | 'delete' | null>(null);
   const [processing, setProcessing] = useState(false);
-  const [activeTab, setActiveTab] = useState<'members' | 'manage_members' | 'danger'>('members');
+  const [activeTab, setActiveTab] = useState<'members' | 'manage_members' | 'danger'>(defaultTab ?? 'members');
   const [selectedMember, setSelectedMember] = useState<TowerMember | null>(null);
+  const [confirmPunish, setConfirmPunish] = useState<{ role: TowerRole; durationHours: number | null; label: string } | null>(null);
   const [currentUserMember, setCurrentUserMember] = useState<TowerMember | null>(null);
+  const [amnestyRequests, setAmnestyRequests] = useState<AmnestyRequest[]>([]);
   const { data: session } = useSession();
   const userEmail = session?.user?.email;
 
@@ -62,6 +65,66 @@ export function TowerManageModal({
 
     return () => unsub();
   }, [tower.id]);
+
+  // Af taleplerini dinle
+  useEffect(() => {
+    if (!tower.id) return;
+    const q = query(
+      collection(db, 'amnestyRequests'),
+      where('towerId', '==', tower.id),
+      where('status', '==', 'pending')
+    );
+
+    const unsub = onSnapshot(q, (snap) => {
+      setAmnestyRequests(snap.docs.map(d => ({ ...d.data(), id: d.id } as AmnestyRequest)));
+    });
+
+    return () => unsub();
+  }, [tower.id]);
+
+  // Modal içinden af talebini onayla
+  const handleApproveAmnesty = async (req: AmnestyRequest) => {
+    try {
+      const memberId = `${req.towerId}_${req.userId}`;
+      const memberRef = doc(db, 'towerMembers', memberId);
+      await updateDoc(memberRef, { role: 'cadet', punishmentEnd: null });
+      
+      try {
+        const kicksQuery = query(
+          collection(db, 'roomKicks'),
+          where('towerId', '==', req.towerId),
+          where('userId', '==', req.userId)
+        );
+        const kicksSnap = await getDocs(kicksQuery);
+        kicksSnap.docs.forEach(d => deleteDoc(d.ref).catch(() => {}));
+      } catch (kickErr) {
+        console.warn('Room kick cleanup error in modal:', kickErr);
+      }
+
+      await updateDoc(doc(db, 'amnestyRequests', req.id), {
+        status: 'approved',
+        reviewedBy: userId,
+        reviewedByName: session?.user?.nickname || session?.user?.name || 'Yetkili',
+        reviewedAt: serverTimestamp(),
+      });
+    } catch (e) {
+      console.error('Af onaylama hatası:', e);
+    }
+  };
+
+  // Modal içinden af talebini reddet
+  const handleRejectAmnesty = async (req: AmnestyRequest) => {
+    try {
+      await updateDoc(doc(db, 'amnestyRequests', req.id), {
+        status: 'rejected',
+        reviewedBy: userId,
+        reviewedByName: session?.user?.nickname || session?.user?.name || 'Yetkili',
+        reviewedAt: serverTimestamp(),
+      });
+    } catch (e) {
+      console.error('Af reddetme hatası:', e);
+    }
+  };
 
   const handleLeave = async () => {
     setProcessing(true);
@@ -239,6 +302,35 @@ export function TowerManageModal({
           {/* ÜYELER TAB */}
           {activeTab === 'members' && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {/* Bekleyen Af Talepleri Banner */}
+              {amnestyRequests.length > 0 && (
+                <div style={{
+                  background: 'rgba(245, 158, 11, 0.08)',
+                  border: '1px solid rgba(245, 158, 11, 0.25)',
+                  borderRadius: 14,
+                  padding: '12px 14px',
+                  marginBottom: 10,
+                }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--accent-primary)', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', marginBottom: 8 }}>
+                    <ShieldAlert size={15} /> Bekleyen Af Talepleri ({amnestyRequests.length})
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {amnestyRequests.map(req => (
+                      <div key={req.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-surface)', padding: '8px 10px', borderRadius: 10, border: '1px solid var(--border-subtle)' }}>
+                        <div>
+                          <div style={{ fontSize: 12, fontWeight: 700 }}>{req.userName}</div>
+                          {req.reason && <div style={{ fontSize: 10, color: 'var(--text-muted)', fontStyle: 'italic' }}>&quot;{req.reason}&quot;</div>}
+                        </div>
+                        <div style={{ display: 'flex', gap: 6 }}>
+                          <button onClick={() => handleRejectAmnesty(req)} className="btn btn-ghost" style={{ height: 26, fontSize: 10, padding: '0 8px' }}>Reddet</button>
+                          <button onClick={() => handleApproveAmnesty(req)} className="btn btn-success" style={{ height: 26, fontSize: 10, padding: '0 8px', fontWeight: 800 }}>Affet</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {loadingMembers ? (
                 [1,2,3].map(i => (
                   <div key={i} className="skeleton" style={{ height: 52, borderRadius: 12 }} />
@@ -382,25 +474,58 @@ export function TowerManageModal({
                   {/* Punishments */}
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <span style={{ fontSize: 11, fontWeight: 800, color: '#EF4444', textTransform: 'uppercase' }}>DİSİPLİN CEZALARI</span>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                      <button
-                        onClick={() => handleUpdateRole(selectedMember, 'sefil', 1)}
-                        className="btn-danger-soft"
-                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px', borderRadius: 12, background: selectedMember.role === 'sefil' ? '#EF4444' : 'rgba(239,68,68,0.1)', color: selectedMember.role === 'sefil' ? '#fff' : '#EF4444', border: '1px solid rgba(239,68,68,0.2)', cursor: 'pointer' }}
-                      >
-                        <MicOff size={18} />
-                        <span style={{ fontSize: 12, fontWeight: 700 }}>SEFİL YAP</span>
-                        <span style={{ fontSize: 10, fontWeight: 400 }}>(Sadece Dinle)</span>
-                      </button>
-                      <button
-                        onClick={() => handleUpdateRole(selectedMember, 'harbis', 24)}
-                        style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px', borderRadius: 12, background: selectedMember.role === 'harbis' ? '#EF4444' : 'rgba(239,68,68,0.1)', color: selectedMember.role === 'harbis' ? '#fff' : '#EF4444', border: '1px solid rgba(239,68,68,0.2)', cursor: 'pointer' }}
-                      >
-                        <Ban size={18} />
-                        <span style={{ fontSize: 12, fontWeight: 700 }}>HARBİŞ YAP</span>
-                        <span style={{ fontSize: 10, fontWeight: 400 }}>(Tam Tecrit)</span>
-                      </button>
-                    </div>
+                    
+                    {confirmPunish ? (
+                      <div style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.25)', borderRadius: 12, padding: 12 }}>
+                        <div style={{ fontSize: 13, fontWeight: 700, color: '#EF4444', marginBottom: 4 }}>
+                          {confirmPunish.label} cezası uygulansın mı?
+                        </div>
+                        <p style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 10 }}>
+                          Bu işlem üyenin yetkilerini derhal kısıtlayacaktır.
+                        </p>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <button
+                            onClick={() => setConfirmPunish(null)}
+                            className="btn btn-ghost"
+                            style={{ flex: 1, height: 34, fontSize: 12 }}
+                          >
+                            Vazgeç
+                          </button>
+                          <button
+                            onClick={() => {
+                              handleUpdateRole(selectedMember, confirmPunish.role, confirmPunish.durationHours);
+                              setConfirmPunish(null);
+                            }}
+                            className="btn btn-danger"
+                            style={{ flex: 1, height: 34, fontSize: 12 }}
+                            disabled={processing}
+                          >
+                            Onayla
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <button
+                          onClick={() => setConfirmPunish({ role: 'sefil', durationHours: 1, label: 'Sefil Yap (Sustur)' })}
+                          className="btn-danger-soft"
+                          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px', borderRadius: 12, background: selectedMember.role === 'sefil' ? '#EF4444' : 'rgba(239,68,68,0.1)', color: selectedMember.role === 'sefil' ? '#fff' : '#EF4444', border: '1px solid rgba(239,68,68,0.2)', cursor: 'pointer' }}
+                        >
+                          <MicOff size={18} />
+                          <span style={{ fontSize: 12, fontWeight: 700 }}>SEFİL YAP</span>
+                          <span style={{ fontSize: 10, fontWeight: 400 }}>(Sadece Dinle)</span>
+                        </button>
+                        <button
+                          onClick={() => setConfirmPunish({ role: 'harbis', durationHours: 24, label: 'Harbiş Yap (Tam Tecrit)' })}
+                          style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px', borderRadius: 12, background: selectedMember.role === 'harbis' ? '#EF4444' : 'rgba(239,68,68,0.1)', color: selectedMember.role === 'harbis' ? '#fff' : '#EF4444', border: '1px solid rgba(239,68,68,0.2)', cursor: 'pointer' }}
+                        >
+                          <Ban size={18} />
+                          <span style={{ fontSize: 12, fontWeight: 700 }}>HARBİŞ YAP</span>
+                          <span style={{ fontSize: 10, fontWeight: 400 }}>(Tam Tecrit)</span>
+                        </button>
+                      </div>
+                    )}
+
                     {/* Ceza Süresi Bilgisi */}
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, background: 'rgba(255,255,255,0.03)', padding: '8px 12px', borderRadius: 8, marginTop: 4 }}>
                       <Clock size={12} color="var(--text-muted)" />

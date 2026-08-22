@@ -513,6 +513,83 @@ button {
   box-shadow: 0 0 0 3px var(--accent-primary-muted);
 }
 
+/* ============================================= */
+/*           RANGE SLIDER STYLES & FOCUS         */
+/* ============================================= */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  outline: none !important;
+  background: transparent;
+  cursor: pointer;
+}
+
+input[type="range"]:focus,
+input[type="range"]:focus-visible,
+input[type="range"]:active {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+input[type="range"]::-moz-focus-outer {
+  border: 0 !important;
+}
+
+/* Webkit Track & Thumb */
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  outline: none !important;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  cursor: pointer;
+  margin-top: -5px;
+  box-shadow: 0 0 8px var(--accent-primary-glow);
+  outline: none !important;
+  border: 2px solid var(--bg-surface);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+input[type="range"]::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+  background: var(--accent-primary-hover);
+}
+
+/* Firefox Track & Thumb */
+input[type="range"]::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  outline: none !important;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--accent-primary);
+  cursor: pointer;
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 0 8px var(--accent-primary-glow);
+  outline: none !important;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+input[type="range"]::-moz-range-thumb:hover {
+  transform: scale(1.18);
+  background: var(--accent-primary-hover);
+}
+
 /* Badge */
 .badge {
   display: inline-flex;

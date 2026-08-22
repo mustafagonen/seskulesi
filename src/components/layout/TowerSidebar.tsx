@@ -6,10 +6,28 @@ import { useTower } from '@/providers/TowerProvider';
 import { Plus, Compass } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import Tooltip from '@/components/ui/Tooltip';
+import { TowerContextMenu } from '@/components/tower/TowerContextMenu';
+import { TowerManageModal } from '@/components/tower/TowerManageModal';
+import { CreateRoomModal } from '@/components/room/CreateRoomModal';
+import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
+import { AnimatePresence } from 'framer-motion';
+import { isSuper } from '@/lib/roles';
+import type { Tower } from '@/types';
+import { useRouter } from 'next/navigation';
 
 export function TowerSidebar() {
-  const { activeTowerId, setActiveTowerId, joinedTowers } = useTower();
+  const { activeTowerId, setActiveTowerId, joinedTowers, leaveTower } = useTower();
   const { data: session } = useSession();
+  const router = useRouter();
+
+  // Context menu & modal states
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; tower: Tower } | null>(null);
+  const [manageTower, setManageTower] = useState<Tower | null>(null);
+  const [manageTowerDefaultTab, setManageTowerDefaultTab] = useState<'members' | 'manage_members' | 'danger'>('members');
+  const [createRoomTower, setCreateRoomTower] = useState<Tower | null>(null);
+  const [createGardenTower, setCreateGardenTower] = useState<Tower | null>(null);
+
+  const isSuperAdmin = isSuper(session?.user?.email);
 
   return (
     <div
@@ -49,6 +67,11 @@ export function TowerSidebar() {
           key={tower.id}
           active={activeTowerId === tower.id}
           onClick={() => setActiveTowerId(tower.id)}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({ x: e.clientX, y: e.clientY, tower });
+          }}
           label={tower.name}
           color={tower.bannerColor || 'var(--accent-primary)'}
           href={`/tower/${tower.id}`}
@@ -71,6 +94,74 @@ export function TowerSidebar() {
           />
         </>
       )}
+
+      {/* Sağ Tık Kule Context Menüsü */}
+      <AnimatePresence>
+        {contextMenu && (
+          <TowerContextMenu
+            tower={contextMenu.tower}
+            x={contextMenu.x}
+            y={contextMenu.y}
+            currentUserMember={null}
+            currentUserEmail={session?.user?.email}
+            isOwner={contextMenu.tower.ownerId === session?.user?.id}
+            isSuperAdmin={isSuperAdmin}
+            onManage={() => { setManageTowerDefaultTab('members'); setManageTower(contextMenu.tower); }}
+            onLeave={() => leaveTower(contextMenu.tower.id)}
+            onDelete={() => { setManageTowerDefaultTab('danger'); setManageTower(contextMenu.tower); }}
+            onCreateRoom={() => {
+              setActiveTowerId(contextMenu.tower.id);
+              setCreateRoomTower(contextMenu.tower);
+            }}
+            onCreateGarden={() => {
+              setActiveTowerId(contextMenu.tower.id);
+              setCreateGardenTower(contextMenu.tower);
+            }}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Kule Yönetim Modalı */}
+      {manageTower && (
+        <TowerManageModal
+          tower={manageTower}
+          userId={session?.user?.id || ''}
+          isOwner={manageTower.ownerId === session?.user?.id || isSuperAdmin}
+          defaultTab={manageTowerDefaultTab}
+          onClose={() => { setManageTower(null); setManageTowerDefaultTab('members'); }}
+          onLeave={() => {
+            leaveTower(manageTower.id);
+            setManageTower(null);
+          }}
+          onDelete={() => {
+            leaveTower(manageTower.id);
+            setManageTower(null);
+            router.push('/lobby');
+          }}
+        />
+      )}
+
+      {/* Hızlı Oda Aç Modalı */}
+      {createRoomTower && session && (
+        <CreateRoomModal
+          onClose={() => setCreateRoomTower(null)}
+          userId={session.user?.id || session.user?.email || ''}
+          userName={session.user?.name || 'Kullanıcı'}
+          towerId={createRoomTower.id}
+          isTowerPublic={createRoomTower.isPublic}
+        />
+      )}
+
+      {/* Hızlı İç Bahçe Modalı */}
+      {createGardenTower && session && (
+        <CreateGardenModal
+          onClose={() => setCreateGardenTower(null)}
+          userId={session.user?.id || session.user?.email || ''}
+          userName={session.user?.name || 'Kullanıcı'}
+          towerId={createGardenTower.id}
+        />
+      )}
     </div>
   );
 }
@@ -78,6 +169,7 @@ export function TowerSidebar() {
 interface TowerNavItemProps {
   active: boolean;
   onClick: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
   icon?: React.ReactNode;
   initials?: string;
   label: string;
@@ -86,10 +178,9 @@ interface TowerNavItemProps {
   isAction?: boolean;
 }
 
-function TowerNavItem({ active, onClick, icon, initials, label, color, href, isAction }: TowerNavItemProps) {
+function TowerNavItem({ active, onClick, onContextMenu, icon, initials, label, color, href, isAction }: TowerNavItemProps) {
   const [isHovered, setIsHovered] = useState(false);
 
-  // Safely interpolate color with alpha for inline styles
   const glowShadow = active 
     ? `0 0 12px ${color}44, inset 0 0 8px ${color}22` 
     : (isHovered ? '0 0 8px rgba(0,0,0,0.05)' : 'none');
@@ -103,6 +194,7 @@ function TowerNavItem({ active, onClick, icon, initials, label, color, href, isA
       <Link
         href={href}
         onClick={onClick}
+        onContextMenu={onContextMenu}
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
         style={{

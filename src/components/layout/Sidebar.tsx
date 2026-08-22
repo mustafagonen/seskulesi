@@ -12,8 +12,11 @@ import {
 } from 'lucide-react';
 import { useTower } from '@/providers/TowerProvider';
 import { db } from '@/lib/firebase';
-import { collection, query, where, onSnapshot, orderBy, doc } from 'firebase/firestore';
-import type { Room, Tower, InnerGarden, RoomPresence } from '@/types';
+import {
+  collection, query, where, onSnapshot, orderBy, doc,
+  getDoc, updateDoc, deleteDoc, getDocs, increment, setDoc, serverTimestamp
+} from 'firebase/firestore';
+import type { Room, Tower, InnerGarden, RoomPresence, TowerMember, TowerRole } from '@/types';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { getInitials } from '@/lib/utils';
@@ -23,6 +26,13 @@ import Tooltip from '@/components/ui/Tooltip';
 import { isSuper, hasPermission, getRoleColor, getRoleLabel, isPremiumUser } from '@/lib/roles';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
+import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
+import { TowerContextMenu } from '@/components/tower/TowerContextMenu';
+import { RoomContextMenu } from '@/components/room/RoomContextMenu';
+import { TowerManageModal } from '@/components/tower/TowerManageModal';
+import { AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
+import { useLoading } from '@/providers/LoadingProvider';
 
 interface SidebarProps {
   activeRoom?: string;
@@ -30,11 +40,15 @@ interface SidebarProps {
 
 export function Sidebar({ activeRoom }: SidebarProps) {
   const { data: session } = useSession();
-  const { activeTowerId, setActiveTowerId, joinedTowers } = useTower();
+  const { activeTowerId, setActiveTowerId, joinedTowers, leaveTower } = useTower();
+  const { showLoading, hideLoading } = useLoading();
   const pathname = usePathname();
   const router = useRouter();
   
-  const { activeRoomId, participants, isMuted, setIsMuted, isDeafened, setIsDeafened, leaveRoom } = useVoiceGlobal();
+  const {
+    activeRoomId, participants, isMuted, setIsMuted, isDeafened, setIsDeafened, leaveRoom,
+    participantVolumes, setParticipantVolume, steamPresences
+  } = useVoiceGlobal();
   const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState(false);
   const [tower, setTower] = useState<Tower | null>(null);
@@ -46,6 +60,192 @@ export function Sidebar({ activeRoom }: SidebarProps) {
   const [status, setStatus] = useState<'online' | 'away' | 'spy'>('online');
   const [roomPresences, setRoomPresences] = useState<RoomPresence[]>([]);
 
+  // Sağ tık menü durumları
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: any } | null>(null);
+  const [towerContextMenu, setTowerContextMenu] = useState<{ x: number; y: number; tower: Tower } | null>(null);
+  const [roomContextMenu, setRoomContextMenu] = useState<{ x: number; y: number; room: any; type: 'voice' | 'garden' } | null>(null);
+  const [manageTower, setManageTower] = useState<Tower | null>(null);
+  const [manageTowerDefaultTab, setManageTowerDefaultTab] = useState<'members' | 'manage_members' | 'danger'>('members');
+  const [editRoom, setEditRoom] = useState<Room | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+  const [towerMembers, setTowerMembers] = useState<TowerMember[]>([]);
+
+  useEffect(() => {
+    if (!activeTowerId) {
+      setTowerMembers([]);
+      return;
+    }
+    const q = query(collection(db, 'towerMembers'), where('towerId', '==', activeTowerId));
+    const unsub = onSnapshot(q, (snap) => {
+      setTowerMembers(snap.docs.map(d => ({ id: d.id, ...d.data() } as TowerMember)));
+    });
+    return () => unsub();
+  }, [activeTowerId]);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (contextMenuRef.current && !contextMenuRef.current.contains(event.target as Node)) {
+        setContextMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const handleToggleRoomPublic = async (targetRoom: Room) => {
+    try {
+      const roomRef = doc(db, 'rooms', targetRoom.id);
+      await updateDoc(roomRef, { isPublic: !targetRoom.isPublic });
+      toast.success(targetRoom.isPublic ? 'Oda özel yapıldı.' : 'Oda herkese açıldı.');
+    } catch (e) {
+      console.error('Oda gizliliği değiştirilemedi:', e);
+      toast.error('Gizlilik ayarlanamadı.');
+    }
+  };
+
+  const handleDeleteRoom = async (roomId: string) => {
+    try {
+      await deleteDoc(doc(db, 'rooms', roomId));
+      if (activeTowerId) {
+        const qTower = query(collection(db, 'towers'), where('id', '==', activeTowerId));
+        const towerSnap = await getDocs(qTower);
+        if (!towerSnap.empty) {
+          await updateDoc(towerSnap.docs[0].ref, { roomCount: increment(-1) });
+        }
+      }
+      toast.success('Oda başarıyla silindi.');
+    } catch (e) {
+      console.error('Oda silinemedi:', e);
+      toast.error('Oda silinemedi.');
+    }
+  };
+
+  const handleDeleteGarden = async (gardenId: string) => {
+    try {
+      await deleteDoc(doc(db, 'innerGardens', gardenId));
+      toast.success('İç bahçe silindi.');
+    } catch (e) {
+      console.error('İç bahçe silinemedi:', e);
+      toast.error('İç bahçe silinemedi.');
+    }
+  };
+
+  const kickParticipant = async (identity: string, roomIdToKick?: string) => {
+    if (!activeTowerId) return;
+    const targetRoomId = roomIdToKick || activeRoomId;
+    if (!targetRoomId) return;
+    try {
+      const res = await fetch('/api/livekit/kick', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomName: targetRoomId, participantIdentity: identity, towerId: activeTowerId }),
+      });
+      if (res.ok) {
+        // Firestore'a kick kaydı yaz (tekrar girişi engellemek ve af mekanizması için)
+        try {
+          const kickDocRef = doc(db, 'roomKicks', `${targetRoomId}_${identity}`);
+          await setDoc(kickDocRef, {
+            id: `${targetRoomId}_${identity}`,
+            roomId: targetRoomId,
+            roomName: rooms.find(r => r.id === targetRoomId)?.name || 'Sesli Oda',
+            towerId: activeTowerId,
+            towerName: tower?.name || 'Kule',
+            userId: identity,
+            kickedBy: session?.user?.id || session?.user?.email || '',
+            kickedByName: session?.user?.nickname || session?.user?.name || 'Yetkili',
+            kickedAt: serverTimestamp(),
+          }, { merge: true });
+        } catch (dbErr) {
+          console.warn('Room kick record error:', dbErr);
+        }
+
+        toast.success('Kullanıcı odadan atıldı.');
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Kullanıcı atılamadı.');
+      }
+    } catch {
+      toast.error('Bir hata oluştu.');
+    }
+    setContextMenu(null);
+  };
+
+  const handlePunish = async (targetUserId: string, newRole: TowerRole, durationHours: number | null = null, roomIdToKick?: string) => {
+    if (!activeTowerId) return;
+    try {
+      const memberId = `${activeTowerId}_${targetUserId}`;
+      const memberRef = doc(db, 'towerMembers', memberId);
+      const memberSnap = await getDoc(memberRef);
+
+      if (!memberSnap.exists()) {
+        toast.error('Kullanıcı kule üyesi olarak bulunamadı.');
+        return;
+      }
+
+      const mData = memberSnap.data() as TowerMember;
+      const updates: any = { role: newRole };
+
+      if (newRole === 'sefil' || newRole === 'harbis') {
+        updates.originalRole = mData.role === 'sefil' || mData.role === 'harbis' ? mData.originalRole : mData.role;
+        if (durationHours) {
+          const end = new Date();
+          end.setHours(end.getHours() + durationHours);
+          updates.punishmentEnd = end;
+        } else {
+          updates.punishmentEnd = null;
+        }
+      } else {
+        updates.originalRole = newRole;
+        updates.punishmentEnd = null;
+      }
+
+      await updateDoc(memberRef, updates);
+
+      if (newRole === 'harbis') {
+        await kickParticipant(targetUserId, roomIdToKick);
+      } else if (newRole !== 'sefil') {
+        // Ceza kaldırıldığında kick kaydını ve af talebini de temizle
+        if (roomIdToKick) {
+          deleteDoc(doc(db, 'roomKicks', `${roomIdToKick}_${targetUserId}`)).catch(() => {});
+        }
+        deleteDoc(doc(db, 'amnestyRequests', `amnesty_${activeTowerId}_${targetUserId}`)).catch(() => {});
+      }
+
+      if (newRole === 'sefil') {
+        toast.success('Kullanıcıya Sefil (Susturma) cezası verildi.');
+      } else if (newRole === 'harbis') {
+        toast.success('Kullanıcıya Harbiş (Oda Yasağı) cezası verildi ve odadan atıldı.');
+      } else {
+        toast.success('Ceza kaldırıldı.');
+      }
+    } catch (e) {
+      console.error('Ceza işlemi hatası:', e);
+      toast.error('Ceza işlemi uygulanamadı.');
+    }
+    setContextMenu(null);
+  };
+
+  const handleRemoveFromTower = async (targetUserId: string, roomIdToKick?: string) => {
+    if (!activeTowerId) return;
+    try {
+      const memberId = `${activeTowerId}_${targetUserId}`;
+      await deleteDoc(doc(db, 'towerMembers', memberId));
+
+      const qT = query(collection(db, 'towers'), where('id', '==', activeTowerId));
+      const tSnap = await getDocs(qT);
+      if (!tSnap.empty) {
+        await updateDoc(tSnap.docs[0].ref, { memberCount: increment(-1) });
+      }
+
+      await kickParticipant(targetUserId, roomIdToKick);
+      toast.success('Kullanıcı kuleden çıkarıldı.');
+    } catch (e) {
+      console.error('Kuleden çıkarma hatası:', e);
+      toast.error('Kullanıcı kuleden çıkarılamadı.');
+    }
+    setContextMenu(null);
+  };
+
   const userIsSpeaking = participants.find(p => p.identity === session?.user?.id)?.isSpeaking;
 
   const cycleStatus = () => {
@@ -53,8 +253,6 @@ export function Sidebar({ activeRoom }: SidebarProps) {
     const next = sequence[(sequence.indexOf(status) + 1) % sequence.length];
     setStatus(next);
   };
-
-  const canCreate = activeTowerId && hasPermission(userMember?.role || 'cadet', 'create_room', session?.user?.email);
 
   // Aktif kule bilgilerini ve odalarını getir
   useEffect(() => {
@@ -117,7 +315,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
 
   // Listen to all room presences in the tower
   useEffect(() => {
-    if (!activeTowerId || !userMember) {
+    if (!activeTowerId) {
       setRoomPresences([]);
       return;
     }
@@ -132,7 +330,10 @@ export function Sidebar({ activeRoom }: SidebarProps) {
     });
 
     return () => unsub();
-  }, [activeTowerId, userMember]);
+  }, [activeTowerId]);
+
+  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+  const canCreate = !isGuest && !!userMember && hasPermission(userMember?.role || 'cadet', 'create_room', session?.user?.email);
 
   const navItems = [
     { href: '/lobby', icon: Hash, label: 'Keşfet' },
@@ -227,6 +428,13 @@ export function Sidebar({ activeRoom }: SidebarProps) {
             {/* Kule Fuayesi (Genel Sayfa) */}
             <Link
               href={`/tower/${activeTowerId}`}
+              onContextMenu={(e) => {
+                if (tower) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setTowerContextMenu({ x: e.clientX, y: e.clientY, tower });
+                }
+              }}
               style={{
                 display: 'flex',
                 alignItems: 'center',
@@ -279,6 +487,11 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                 <Link
                   key={garden.id}
                   href={`/tower/${activeTowerId}/garden/${garden.id}`}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setRoomContextMenu({ x: e.clientX, y: e.clientY, room: garden, type: 'garden' });
+                  }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -349,6 +562,11 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                         setPendingRoomId(room.id);
                       }
                     }}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRoomContextMenu({ x: e.clientX, y: e.clientY, room, type: 'voice' });
+                    }}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -408,66 +626,125 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                     </div>
                   </Link>
 
-                  {/* Connected Participants List List under the room */}
-                  {userMember && roomPresences.some(p => p.roomId === room.id) && (
-                    <div style={{ 
-                      marginTop: 4, 
-                      paddingLeft: 16, 
-                      display: 'flex', 
-                      flexDirection: 'column', 
-                      gap: 4 
-                    }}>
-                      {roomPresences.filter(p => p.roomId === room.id).map(p => (
-                        <div key={p.id} style={{ 
-                          display: 'flex', 
-                          alignItems: 'center', 
-                          gap: 8,
-                          padding: '4px 8px',
-                          borderRadius: 8,
-                          background: 'rgba(255,255,255,0.02)'
-                        }}>
-                          <div style={{
-                            width: 24, height: 24,
-                            borderRadius: '50%',
-                            background: 'var(--accent-primary)',
-                            color: '#000',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontSize: 10,
-                            fontWeight: 800,
-                            position: 'relative',
-                            boxShadow: p.isSpeaking ? '0 0 8px var(--accent-primary)' : 'none',
-                            border: p.isSpeaking ? '2px solid #22D3EE' : 'none'
-                          }}>
-                            {getInitials(p.name)}
-                            {p.isMuted && (
-                              <div style={{
-                                position: 'absolute',
-                                bottom: -2, right: -2,
-                                background: 'var(--color-danger)',
-                                borderRadius: '50%',
-                                padding: 1,
-                                border: '1px solid var(--bg-surface)'
-                              }}>
-                                <MicOff size={8} color="#fff" />
-                              </div>
-                            )}
+                  {/* Connected Participants List under the room */}
+                  {(() => {
+                    const isThisActiveRoom = activeRoomId === room.id;
+                    
+                    // Aktif oda ise doğrudan LiveKit participants'dan çek, değilse son 45 sn içinde canlı olan Firestore presences'tan çek
+                    const roomParticipantList = isThisActiveRoom
+                      ? participants.map(p => ({
+                          identity: p.identity,
+                          name: p.name || p.identity,
+                          isSpeaking: p.isSpeaking,
+                          isMuted: !p.isMicrophoneEnabled,
+                          isLocal: p.isLocal,
+                          roomId: room.id,
+                        }))
+                      : roomPresences
+                          .filter(p => p.roomId === room.id && (!p.lastSeen || (Date.now() - (p.lastSeen?.toMillis?.() || 0) < 45000)))
+                          .map(p => ({
+                            identity: p.userId,
+                            name: p.name || 'Kullanıcı',
+                            isSpeaking: p.isSpeaking,
+                            isMuted: p.isMuted,
+                            isLocal: p.userId === session?.user?.id || p.userId === session?.user?.email,
+                            roomId: room.id,
+                          }));
+
+                    if (roomParticipantList.length === 0) return null;
+
+                    return (
+                      <div style={{ 
+                        marginTop: 4, 
+                        paddingLeft: 16, 
+                        display: 'flex', 
+                        flexDirection: 'column', 
+                        gap: 4 
+                      }}>
+                        {roomParticipantList.map(p => (
+                          <div
+                            key={p.identity}
+                            onClick={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setContextMenu({
+                                x: e.clientX,
+                                y: e.clientY,
+                                participant: p,
+                              });
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setContextMenu({
+                                x: e.clientX,
+                                y: e.clientY,
+                                participant: p,
+                              });
+                            }}
+                            style={{ 
+                              display: 'flex', 
+                              alignItems: 'center', 
+                              gap: 8,
+                              padding: '4px 8px',
+                              borderRadius: 8,
+                              background: 'rgba(255,255,255,0.02)',
+                              cursor: 'pointer',
+                              userSelect: 'none',
+                              transition: 'background 0.15s',
+                            }}
+                            className="hover:bg-white/5"
+                          >
+                            <div style={{
+                              width: 24, height: 24,
+                              borderRadius: '50%',
+                              background: p.isLocal ? 'var(--accent-warm)' : 'var(--accent-primary)',
+                              color: '#000',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              fontSize: 10,
+                              fontWeight: 800,
+                              position: 'relative',
+                              boxShadow: p.isSpeaking ? '0 0 8px var(--accent-primary)' : 'none',
+                              border: p.isSpeaking ? '2px solid #22D3EE' : 'none',
+                              flexShrink: 0,
+                            }}>
+                              {getInitials(p.name)}
+                              {p.isMuted && (
+                                <div style={{
+                                  position: 'absolute',
+                                  bottom: -2, right: -2,
+                                  background: 'var(--color-danger)',
+                                  borderRadius: '50%',
+                                  padding: 1,
+                                  border: '1px solid var(--bg-surface)'
+                                }}>
+                                  <MicOff size={8} color="#fff" />
+                                </div>
+                              )}
+                            </div>
+                            <span style={{ 
+                              fontSize: 12, 
+                              color: p.isSpeaking ? '#22D3EE' : 'var(--text-secondary)',
+                              fontWeight: p.isSpeaking ? 700 : 500,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                              flex: 1,
+                            }}>
+                              {p.name} {p.isLocal && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>(Sen)</span>}
+                              {steamPresences[p.identity]?.isPlaying && steamPresences[p.identity].gameName && (
+                                <span style={{ fontSize: 10, color: '#10B981', fontWeight: 700, marginLeft: 4 }}>
+                                  (🎮 {steamPresences[p.identity].gameName})
+                                </span>
+                              )}
+                            </span>
                           </div>
-                          <span style={{ 
-                            fontSize: 12, 
-                            color: p.isSpeaking ? '#22D3EE' : 'var(--text-secondary)',
-                            fontWeight: p.isSpeaking ? 700 : 500,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap'
-                          }}>
-                            {p.name}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                        ))}
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -477,28 +754,6 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                 <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Henüz kanal yok.</p>
               </div>
             )}
-          </>
-        )}
-
-        {!session && !activeTowerId && (
-          <>
-            <div style={{ margin: '12px 0', borderTop: '1px solid var(--border-subtle)' }} />
-            <Link
-              href="/quick"
-              id="sidebar-quick-room-btn"
-              className="btn btn-primary btn-sm"
-              style={{
-                width: '100%',
-                justifyContent: 'flex-start',
-                gap: 10,
-                background: 'var(--accent-primary-muted)',
-                color: 'var(--accent-primary)',
-                border: '1px solid rgba(245,158,11,0.1)'
-              }}
-            >
-              <Zap size={17} />
-              Hızlı Oda Dene
-            </Link>
           </>
         )}
       </nav>
@@ -730,28 +985,166 @@ export function Sidebar({ activeRoom }: SidebarProps) {
         )}
       </div>
 
-      {showLeaveConfirm && (
-        <ConfirmLeaveModal
-          onConfirm={() => {
-            leaveRoom();
-            setShowLeaveConfirm(false);
+      <AnimatePresence>
+        {showLeaveConfirm && (
+          <ConfirmLeaveModal
+            onConfirm={() => {
+              showLoading('Odadan Ayrılıyor...');
+              leaveRoom();
+              setShowLeaveConfirm(false);
+              const targetUrl = activeTowerId ? `/tower/${activeTowerId}` : '/lobby';
+              router.push(targetUrl);
+              setTimeout(() => {
+                hideLoading();
+              }, 800);
+            }}
+            onCancel={() => setShowLeaveConfirm(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {pendingRoomId && (
+          <ConfirmLeaveModal
+            onConfirm={() => {
+              showLoading('Odaya Geçiliyor...');
+              leaveRoom();
+              const nextRoom = pendingRoomId;
+              setPendingRoomId(null);
+              router.push(`/room/${nextRoom}`);
+              setTimeout(() => {
+                hideLoading();
+              }, 800);
+            }}
+            onCancel={() => setPendingRoomId(null)}
+            title="Oda Değiştirilecek"
+            description="Şu anki sesli odanızı terk edip başka bir odaya katılmak istediğinize emin misiniz?"
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Sidebar Sağ Tık Context Menüsü */}
+      <AnimatePresence>
+        {contextMenu && (
+          <ParticipantContextMenu
+            menuRef={contextMenuRef}
+            x={contextMenu.x}
+            y={contextMenu.y}
+            participant={contextMenu.participant}
+            targetMember={towerMembers.find(m => m.userId === contextMenu.participant.identity) || null}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
+            steamPresence={steamPresences[contextMenu.participant.identity] || null}
+            onVolumeChange={(vol) => setParticipantVolume(contextMenu.participant.identity, vol)}
+            onKick={() => kickParticipant(contextMenu.participant.identity, contextMenu.participant.roomId)}
+            onPunish={(role, hours) => handlePunish(contextMenu.participant.identity, role, hours, contextMenu.participant.roomId)}
+            onRemoveFromTower={() => handleRemoveFromTower(contextMenu.participant.identity, contextMenu.participant.roomId)}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Kule Sağ Tık Context Menüsü */}
+      <AnimatePresence>
+        {towerContextMenu && (
+          <TowerContextMenu
+            tower={towerContextMenu.tower}
+            x={towerContextMenu.x}
+            y={towerContextMenu.y}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            isOwner={towerContextMenu.tower.ownerId === session?.user?.id}
+            isSuperAdmin={isSuper(session?.user?.email)}
+            onManage={() => { setManageTowerDefaultTab('members'); setManageTower(towerContextMenu.tower); }}
+            onLeave={() => leaveTower(towerContextMenu.tower.id)}
+            onDelete={() => { setManageTowerDefaultTab('danger'); setManageTower(towerContextMenu.tower); }}
+            onCreateRoom={() => setShowCreateRoom(true)}
+            onCreateGarden={() => setShowCreateGarden(true)}
+            onClose={() => setTowerContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Oda / Kanal Sağ Tık Context Menüsü */}
+      <AnimatePresence>
+        {roomContextMenu && (
+          <RoomContextMenu
+            room={roomContextMenu.room}
+            type={roomContextMenu.type}
+            x={roomContextMenu.x}
+            y={roomContextMenu.y}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            currentUserId={session?.user?.id}
+            isTowerOwner={tower?.ownerId === session?.user?.id}
+            isSuperAdmin={isSuper(session?.user?.email)}
+            onJoin={() => {
+              if (roomContextMenu.type === 'voice') {
+                if (activeRoomId && activeRoomId !== roomContextMenu.room.id) {
+                  setPendingRoomId(roomContextMenu.room.id);
+                } else {
+                  router.push(`/room/${roomContextMenu.room.id}`);
+                }
+              } else {
+                router.push(`/tower/${activeTowerId}/garden/${roomContextMenu.room.id}`);
+              }
+            }}
+            onEdit={() => {
+              if (roomContextMenu.type === 'voice') {
+                setEditRoom(roomContextMenu.room);
+              }
+            }}
+            onDelete={() => {
+              if (roomContextMenu.type === 'voice') {
+                handleDeleteRoom(roomContextMenu.room.id);
+              } else {
+                handleDeleteGarden(roomContextMenu.room.id);
+              }
+            }}
+            onTogglePublic={() => {
+              if (roomContextMenu.type === 'voice') {
+                handleToggleRoomPublic(roomContextMenu.room);
+              }
+            }}
+            onClose={() => setRoomContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Kule Yönetim Modalı */}
+      {manageTower && (
+        <TowerManageModal
+          tower={manageTower}
+          userId={session?.user?.id || ''}
+          isOwner={manageTower.ownerId === session?.user?.id || isSuper(session?.user?.email)}
+          defaultTab={manageTowerDefaultTab}
+          onClose={() => { setManageTower(null); setManageTowerDefaultTab('members'); }}
+          onLeave={() => {
+            leaveTower(manageTower.id);
+            setManageTower(null);
           }}
-          onCancel={() => setShowLeaveConfirm(false)}
+          onDelete={() => {
+            leaveTower(manageTower.id);
+            setManageTower(null);
+            router.push('/lobby');
+          }}
         />
       )}
 
-      {pendingRoomId && (
-        <ConfirmLeaveModal
-          onConfirm={() => {
-            leaveRoom();
-            setPendingRoomId(null);
-            router.push(`/room/${pendingRoomId}`);
-          }}
-          onCancel={() => setPendingRoomId(null)}
-          title="Oda Değiştirilecek"
-          description="Şu anki sesli odanızı terk edip başka bir odaya katılmak istediğinize emin misiniz?"
-        />
-      )}
+      {/* Oda Düzenleme Modalı */}
+      <AnimatePresence>
+        {editRoom && session && activeTowerId && (
+          <CreateRoomModal
+            onClose={() => setEditRoom(null)}
+            userId={session.user?.id || session.user?.email || ''}
+            userName={session.user?.name || 'Kullanıcı'}
+            towerId={activeTowerId}
+            isTowerPublic={tower?.isPublic ?? true}
+            editRoom={editRoom}
+          />
+        )}
+      </AnimatePresence>
 
       <style dangerouslySetInnerHTML={{__html: `
         .sidebar-room-card:not([style*="linear-gradient"]):hover {

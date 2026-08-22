@@ -1,12 +1,14 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { collection, addDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
 import { Castle, X, Save, ShieldAlert } from 'lucide-react';
 import { isPremiumUser } from '@/lib/roles';
 import { useSession } from 'next-auth/react';
+import { toast } from 'sonner';
 
 interface CreateTowerModalProps {
   onClose: () => void;
@@ -60,6 +62,12 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
 
   const handleCreate = async () => {
     if (!name.trim()) return;
+    const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+    if (isGuest) {
+      toast.error('Kule oluşturmak için lütfen Google hesabınızla giriş yapın.');
+      onClose();
+      return;
+    }
     if (!isPremium && towerCount >= 1) return;
     setCreating(true);
 
@@ -128,30 +136,32 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="animate-fade-in"
     >
-      <div
-        className="glass animate-fade-in-up"
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.94, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         style={{
           width: '100%',
           maxWidth: 480,
-          borderRadius: 24,
-          padding: '40px 32px',
+          borderRadius: 28,
+          padding: '36px 32px',
           border: '1px solid var(--border-default)',
           position: 'relative',
           overflow: 'hidden',
-          background: 'linear-gradient(135deg, var(--bg-surface) 0%, rgba(20,20,20,0.95) 100%)',
+          background: 'var(--bg-surface)',
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6), 0 0 32px rgba(245, 158, 11, 0.1)',
         }}
         role="dialog"
       >
-        {/* Dekoratif arka plan ışığı */}
+        {/* Dekoratif arka plan GPU ışığı */}
         <div style={{
           position: 'absolute',
-          top: -100,
-          right: -100,
+          top: -40,
+          right: -40,
           width: 200,
           height: 200,
-          background: 'var(--accent-primary)',
-          filter: 'blur(100px)',
-          opacity: 0.1,
+          background: 'radial-gradient(circle, var(--accent-primary-muted) 0%, transparent 70%)',
           pointerEvents: 'none'
         }} />
 
@@ -377,7 +387,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
             </div>
           </div>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 }

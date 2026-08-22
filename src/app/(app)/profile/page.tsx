@@ -7,7 +7,7 @@ import {
   User, Headphones, Monitor, Save, ShieldCheck, 
   LogOut, Hash, Mail, Loader2,
   CheckCircle2, AlertCircle, Terminal,
-  Copy, Check
+  Copy, Check, Gamepad2, ExternalLink, RefreshCw, Radio
 } from 'lucide-react';
 import { isNicknameUnique, updateUserNickname, updateUserSettings, validateNickname } from '@/lib/user';
 import { isPremiumUser } from '@/lib/roles';
@@ -17,8 +17,10 @@ import { ShieldAlert, Sparkles, Mic, Volume2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { CustomSelect } from '@/components/ui/CustomSelect';
+import { getSteamPresence } from '@/lib/steam';
+import type { SteamGamePresence } from '@/types';
 
-type Tab = 'hesap' | 'ses' | 'gorunum';
+type Tab = 'hesap' | 'ses' | 'gorunum' | 'steam';
 
 export default function ProfilePage() {
   const { data: session, update } = useSession();
@@ -37,9 +39,17 @@ export default function ProfilePage() {
     inputVolume: 100,
     outputVolume: 100,
     pushToTalk: false,
-    theme: 'dark'
+    theme: 'dark',
+    steamId: '',
+    showSteamPresence: true,
   });
   const [userStatus, setUserStatus] = useState<string>((session?.user as any)?.status || 'online');
+
+  // Steam form states
+  const [steamInput, setSteamInput] = useState('');
+  const [showSteamPresence, setShowSteamPresence] = useState(true);
+  const [steamPreview, setSteamPreview] = useState<SteamGamePresence | null>(null);
+  const [testingSteam, setTestingSteam] = useState(false);
 
   useEffect(() => {
     if (session?.user?.nickname) {
@@ -47,6 +57,8 @@ export default function ProfilePage() {
     }
     if (session?.user?.settings) {
       setSettings((session?.user as any).settings);
+      setSteamInput((session?.user as any).settings.steamId || '');
+      setShowSteamPresence((session?.user as any).settings.showSteamPresence !== false);
     }
     if ((session?.user as any)?.status) {
       setUserStatus((session?.user as any).status);
@@ -103,6 +115,38 @@ export default function ProfilePage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleTestSteam = async () => {
+    if (!steamInput.trim()) {
+      toast.error('Lütfen bir Steam ID veya profil linki girin.');
+      return;
+    }
+    setTestingSteam(true);
+    try {
+      const res = await getSteamPresence(steamInput.trim());
+      setSteamPreview(res);
+      if (res?.personaName) {
+        toast.success(`Steam profili doğrulandı: ${res.personaName}`);
+      } else {
+        toast.info('Steam profili sorgulandı. Profilinizin herkese açık olduğundan emin olun.');
+      }
+    } catch {
+      toast.error('Steam profili sorgulanamadı.');
+    } finally {
+      setTestingSteam(false);
+    }
+  };
+
+  const handleSaveSteam = async () => {
+    if (!session?.user?.id) return;
+    const newSettings = {
+      ...settings,
+      steamId: steamInput.trim(),
+      showSteamPresence: showSteamPresence,
+    };
+    setSettings(newSettings);
+    await handleSaveSettings(newSettings);
   };
 
   const handleSaveSettings = async (newSettings: any) => {
@@ -177,6 +221,17 @@ export default function ProfilePage() {
             onClick={() => setActiveTab('gorunum')} 
             icon={<Monitor size={18} />} 
             label="Görünüm" 
+          />
+          <TabButton 
+            active={activeTab === 'steam'} 
+            onClick={() => {
+              setActiveTab('steam');
+              if (steamInput.trim() && !steamPreview) {
+                getSteamPresence(steamInput.trim()).then(setSteamPreview);
+              }
+            }} 
+            icon={<Gamepad2 size={18} />} 
+            label="Steam & Oyunlar" 
           />
           
           <div style={{ marginTop: 24, padding: '0 12px' }}>
@@ -494,6 +549,222 @@ export default function ProfilePage() {
                   </div>
                 </motion.div>
               )}
+
+              {activeTab === 'steam' && (
+                <motion.div 
+                  key="steam"
+                  initial={{ opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -10 }}
+                >
+                  <SectionTitle icon={<Gamepad2 size={20} />} title="Steam & Oyun Durumu (İsteğe Bağlı)" />
+                  <p style={{ color: 'var(--text-muted)', marginBottom: 24 }}>
+                    Steam hesabınızı bağlayarak oynadığınız oyunu ve maç detaylarını ses odalarında isminizin yanında parantez içinde gösterin.
+                  </p>
+
+                  <div style={{ 
+                    padding: 16, 
+                    borderRadius: 16, 
+                    background: 'rgba(59, 130, 246, 0.08)', 
+                    border: '1px solid rgba(59, 130, 246, 0.2)',
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: 12,
+                    marginBottom: 24
+                  }}>
+                    <Sparkles size={18} color="#60A5FA" style={{ flexShrink: 0, marginTop: 2 }} />
+                    <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                      <strong style={{ color: 'var(--text-primary)' }}>Tamamen İsteğe Bağlı:</strong> Bu alan zorunlu değildir. Steam profilinizin "Herkese Açık" (Public) olması durumunda oynadığınız oyun, sunucu ve skor gibi detaylar odadaki arkadaşlarınızla anlık paylaşılır.
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'grid', gap: 24 }}>
+                    {/* Steam ID Input */}
+                    <div>
+                      <label style={{ display: 'block', fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                        Steam ID64, Özel URL veya Profil Bağlantısı
+                      </label>
+                      <div style={{ display: 'flex', gap: 10 }}>
+                        <input
+                          type="text"
+                          placeholder="Örn: 76561198012345678 veya https://steamcommunity.com/id/kullaniciadi"
+                          value={steamInput}
+                          onChange={(e) => setSteamInput(e.target.value)}
+                          style={{
+                            flex: 1,
+                            padding: '12px 16px',
+                            borderRadius: 12,
+                            background: 'var(--bg-elevated)',
+                            border: '1px solid var(--border-subtle)',
+                            color: 'var(--text-primary)',
+                            fontSize: 14,
+                            outline: 'none',
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={handleTestSteam}
+                          disabled={testingSteam || !steamInput.trim()}
+                          className="btn btn-ghost"
+                          style={{
+                            padding: '12px 20px',
+                            borderRadius: 12,
+                            fontWeight: 700,
+                            fontSize: 13,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            background: 'var(--bg-elevated)',
+                            border: '1px solid var(--border-subtle)',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          {testingSteam ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />}
+                          Test Et
+                        </button>
+                      </div>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6, display: 'block' }}>
+                        Steam profil sayfanızın linkini yapıştırabilirsiniz.
+                      </span>
+                    </div>
+
+                    {/* Toggle Show Presence */}
+                    <ToggleCard
+                      label="Oyun Durumumu Ses Odalarında Göster"
+                      description="Aktif olduğunuzda odadaki kullanıcılar isminizin yanında oynadığınız oyunu görebilir."
+                      checked={showSteamPresence}
+                      onChange={(v) => setShowSteamPresence(v)}
+                    />
+
+                    {/* Live Preview Card */}
+                    {steamPreview && (
+                      <div style={{
+                        padding: 20,
+                        borderRadius: 16,
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-default)',
+                        position: 'relative',
+                        overflow: 'hidden',
+                      }}>
+                        <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--accent-primary)', textTransform: 'uppercase', letterSpacing: 1, marginBottom: 12 }}>
+                          Canlı Önizleme
+                        </div>
+
+                        {steamPreview.isPlaying && steamPreview.gameHeaderUrl && (
+                          <div style={{
+                            width: '100%',
+                            height: 110,
+                            borderRadius: 12,
+                            overflow: 'hidden',
+                            marginBottom: 14,
+                            position: 'relative',
+                          }}>
+                            <img
+                              src={steamPreview.gameHeaderUrl}
+                              alt={steamPreview.gameName || 'Steam Oyunu'}
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                            <div style={{
+                              position: 'absolute',
+                              bottom: 8,
+                              left: 8,
+                              padding: '3px 8px',
+                              borderRadius: 6,
+                              background: 'rgba(0,0,0,0.75)',
+                              backdropFilter: 'blur(8px)',
+                              color: '#10B981',
+                              fontSize: 11,
+                              fontWeight: 800,
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 6,
+                            }}>
+                              <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10B981' }} />
+                              OYUNDA
+                            </div>
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                          <div style={{
+                            width: 44,
+                            height: 44,
+                            borderRadius: '50%',
+                            background: 'var(--accent-primary-muted)',
+                            border: '2px solid var(--accent-primary)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: 16,
+                            fontWeight: 800,
+                            color: 'var(--accent-primary)',
+                            flexShrink: 0,
+                          }}>
+                            {steamPreview.personaName ? steamPreview.personaName[0]?.toUpperCase() : '🎮'}
+                          </div>
+
+                          <div style={{ flex: 1, overflow: 'hidden' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                              <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-primary)' }}>
+                                {session.user?.name || 'Kullanıcı'}
+                              </span>
+                              {steamPreview.isPlaying && steamPreview.gameName && (
+                                <span style={{
+                                  fontSize: 12,
+                                  fontWeight: 700,
+                                  color: '#10B981',
+                                  padding: '2px 8px',
+                                  borderRadius: 6,
+                                  background: 'rgba(16,185,129,0.1)',
+                                }}>
+                                  (🎮 {steamPreview.gameName})
+                                </span>
+                              )}
+                            </div>
+                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                              Steam: {steamPreview.personaName || 'Bağlı'} {steamPreview.stateMessage ? `• ${steamPreview.stateMessage}` : ''}
+                            </div>
+                          </div>
+
+                          {steamPreview.profileUrl && (
+                            <a
+                              href={steamPreview.profileUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn btn-ghost btn-sm"
+                              style={{ gap: 6, fontSize: 12 }}
+                            >
+                              Profil <ExternalLink size={13} />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Save Button */}
+                    <div style={{ marginTop: 12, display: 'flex', justifyContent: 'flex-end' }}>
+                      <button
+                        type="button"
+                        onClick={handleSaveSteam}
+                        disabled={loading}
+                        className="btn btn-primary"
+                        style={{
+                          padding: '12px 28px',
+                          borderRadius: 12,
+                          fontWeight: 700,
+                          fontSize: 14,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        {loading ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+                        Steam Ayarlarını Kaydet
+                      </button>
+                    </div>
+                  </div>
+                </motion.div>
+              )}
             </AnimatePresence>
           </div>
         </div>
@@ -611,11 +882,11 @@ function VolumeControl({ label, value, onChange, onCommit }: { label: string, va
         <span style={{ fontSize: 13, fontWeight: 900, color: 'var(--accent-primary)' }}>%{value}</span>
       </div>
       <input 
-        type="range" min="0" max="200" step="5"
+        type="range" min="0" max="100" step="5"
         value={value} 
         onChange={(e) => onChange(parseInt(e.target.value))}
         onMouseUp={(e: any) => onCommit(parseInt(e.target.value))}
-        style={{ width: '100%', accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+        style={{ width: '100%', accentColor: 'var(--accent-primary)', cursor: 'pointer', outline: 'none' }}
       />
     </div>
   );

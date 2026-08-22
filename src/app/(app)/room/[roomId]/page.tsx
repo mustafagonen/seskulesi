@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import {
@@ -11,16 +11,30 @@ import {
 } from '@livekit/components-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  collection, onSnapshot, query, where, doc, addDoc, serverTimestamp, orderBy, limit
+  collection, onSnapshot, query, where, doc, addDoc, serverTimestamp, orderBy, limit,
+  getDoc, updateDoc, deleteDoc, getDocs, increment, setDoc
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { RoomMessage } from '@/types';
+import type { RoomMessage, TowerMember } from '@/types';
 import { toast } from 'sonner';
 import {
   Mic, MicOff, PhoneOff,
   MessageSquare, Shield, Settings, Castle,
   Headphones,
   HeadphoneOff,
+  AlertCircle,
+  Volume2,
+  VolumeX,
+  UserMinus,
+  Sliders,
+  Ban,
+  UserX,
+  Crown,
+  CheckCircle,
+  Clock,
+  Sparkles,
+  Info,
+  LogOut,
 } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
@@ -28,74 +42,80 @@ import { updateUserSettings } from '@/lib/user';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
 import Link from 'next/link';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
+import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
 import Tooltip from '@/components/ui/Tooltip';
 import { CustomSelect } from '@/components/ui/CustomSelect';
 import { playJoinSound, playLeaveSound } from '@/lib/audio';
-import { isSuper } from '@/lib/roles';
+import { isSuper, hasPermission, canManage, getRoleLabel, getRoleColor } from '@/lib/roles';
+import type { TowerRole } from '@/types';
+
+import { RoomBannedState } from '@/components/room/RoomBannedState';
+import { MicPermissionBanner } from '@/components/room/MicPermissionBanner';
 
 export default function RoomPage() {
   const params = useParams();
   const searchParams = useSearchParams();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const router = useRouter();
 
   const roomId = params.roomId as string;
-  const isGuest = searchParams.get('guest') === 'true';
-  const guestName = searchParams.get('name') || 'Misafir';
+  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest || searchParams.get('guest') === 'true';
+  const guestName = searchParams.get('name') || session?.user?.name || 'Misafir';
 
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [roomData, setRoomData] = useState<any>(null);
   const [towerData, setTowerData] = useState<any>(null);
+  const [isBanned, setIsBanned] = useState(false);
+  const [isKicked, setIsKicked] = useState(false);
   const { setActiveTowerId } = useTower();
   const { showLoading, hideLoading } = useLoading();
 
   const [userMember, setUserMember] = useState<any>(null);
 
-  const participantName = isGuest ? guestName : (session?.user?.nickname || session?.user?.name || 'Kullanıcı');
-  const participantId = isGuest
-    ? (typeof window !== 'undefined' ? JSON.parse(sessionStorage.getItem('guestUser') || '{}').id || `guest_${Date.now()}` : `guest_${Date.now()}`)
-    : (session?.user?.id || session?.user?.email || `user_${Date.now()}`);
+  const participantName = session?.user?.nickname || session?.user?.name || guestName || 'Kullanıcı';
+  const participantId = session?.user?.id || session?.user?.email || `user_${Date.now()}`;
 
   const userEmail = session?.user?.email;
   const { activeRoomId, joinRoom } = useVoiceGlobal();
-  const hasAttemptedJoin = useRef(false);
-  const wasConnected = useRef(false);
 
+  // Odaya bağlan
   useEffect(() => {
-    if (token && !activeRoomId && !hasAttemptedJoin.current) {
+    if (token && activeRoomId !== roomId) {
       joinRoom(roomId, token);
-      hasAttemptedJoin.current = true;
     }
-  }, [token, activeRoomId, roomId, joinRoom]);
+  }, [token, roomId, activeRoomId, joinRoom]);
 
-  // Handle disconnects or manual leaves by routing back to tower
+  // Listen to room kick record for this user
   useEffect(() => {
-    if (activeRoomId === roomId) {
-      wasConnected.current = true;
-    } else if (wasConnected.current && !activeRoomId && !loading) {
-      if (towerData?.id) {
-        router.push(`/tower/${towerData.id}`);
+    if (!roomId || !participantId) return;
+    const kickDocRef = doc(db, 'roomKicks', `${roomId}_${participantId}`);
+    const unsub = onSnapshot(kickDocRef, (snap) => {
+      if (snap.exists()) {
+        setIsKicked(true);
       } else {
-        router.push('/lobby');
+        setIsKicked(false);
       }
-    }
-  }, [activeRoomId, roomId, towerData, loading, router]);
+    });
+    return () => unsub();
+  }, [roomId, participantId]);
 
   useEffect(() => {
-    if (!isGuest && !userEmail) {
+    if (status === 'unauthenticated' && !isGuest) {
       const currentUrl = encodeURIComponent(`/room/${roomId}`);
-      router.push(`/login?callbackUrl=${currentUrl}`);
+      router.replace(`/login?callbackUrl=${currentUrl}`);
       return;
     }
+
+    if (status !== 'authenticated' && !isGuest) return;
 
     const fetchRoomAndToken = async () => {
       showLoading('Odaya bağlanılıyor...');
       try {
-        const minLoad = new Promise(resolve => setTimeout(resolve, 1000));
+        const minLoad = new Promise(resolve => setTimeout(resolve, 600));
         const q = query(collection(db, 'rooms'), where('id', '==', roomId));
 
         onSnapshot(q, (querySnap) => {
@@ -117,7 +137,9 @@ export default function RoomPage() {
                     const mData = mSnap.data();
                     setUserMember(mData);
                     if (mData.role === 'harbis' && !isSuper(userEmail)) {
-                      setError('Bu haksızlık! Harbiş rolünde olduğun için odaya girişin yasaklandı.');
+                      setIsBanned(true);
+                    } else {
+                      setIsBanned(false);
                     }
                   } else {
                     setUserMember({ role: 'cadet' });
@@ -134,13 +156,29 @@ export default function RoomPage() {
           body: JSON.stringify({ roomName: roomId, participantName, participantId }),
         });
 
-        if (!res.ok) throw new Error('Token alınamadı');
+        if (!res.ok) {
+          const resData = await res.json().catch(() => ({}));
+          if (resData.isKicked) {
+            setIsKicked(true);
+            setLoading(false);
+            hideLoading();
+            return;
+          }
+          if (resData.isBanned) {
+            setIsBanned(true);
+            setLoading(false);
+            hideLoading();
+            return;
+          }
+          throw new Error(resData.error || 'Token alınamadı');
+        }
+
         const data = await res.json();
 
         await minLoad;
         setToken(data.token);
-      } catch (e) {
-        setError('Odaya bağlanılamadı. Lütfen tekrar deneyin.');
+      } catch (e: any) {
+        setError(e?.message || 'Odaya bağlanılamadı. Lütfen tekrar deneyin.');
       } finally {
         setLoading(false);
         hideLoading();
@@ -152,29 +190,38 @@ export default function RoomPage() {
 
   if (loading) return null; // We use the high-level LoadingProvider
 
-  if (error || !token) {
+  // Harbiş veya Odadan Kick edilmişse özel Ban & Af Talebi ekranını göster
+  if (isBanned || isKicked) {
     return (
-      <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24, textAlign: 'center' }}>
-        {error.includes('Harbiş') ? (
-          <div style={{ padding: 32, background: 'rgba(239,68,68,0.1)', borderRadius: 24, border: '1px solid rgba(239,68,68,0.2)', maxWidth: 400 }}>
-            <Shield size={48} color="#EF4444" style={{ marginBottom: 16 }} />
-            <h3 style={{ color: '#EF4444', marginBottom: 8, fontWeight: 800 }}>ERİŞİM ENGELLENDİ</h3>
-            <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6 }}>{error}</p>
-            <Link href="/lobby" className="btn btn-danger" style={{ marginTop: 24, width: '100%' }}>Geri Dön</Link>
-          </div>
-        ) : (
-          <>
-            <p style={{ color: 'var(--color-danger)', fontSize: 16 }}>{error || 'Bağlantı hatası'}</p>
-            <button onClick={() => window.location.reload()} className="btn btn-primary">Tekrar Dene</button>
-            <Link href="/lobby" className="btn btn-ghost">Lobiye Dön</Link>
-          </>
-        )}
-      </div>
+      <RoomBannedState
+        roomId={roomId}
+        roomName={roomData?.name || 'Sesli Oda'}
+        towerId={towerData?.id || roomData?.towerId || ''}
+        towerName={towerData?.name || 'Kule'}
+        userId={participantId}
+        userName={participantName}
+        userEmail={userEmail || ''}
+        userRole={userMember?.role || 'harbis'}
+        isKickedFromRoom={isKicked && !isBanned}
+        onRetry={() => {
+          setIsBanned(false);
+          setIsKicked(false);
+          setError('');
+          setLoading(true);
+          window.location.reload();
+        }}
+      />
     );
   }
 
-  if (activeRoomId !== roomId && hasAttemptedJoin.current) {
-    return <div style={{ height: '100%', background: 'var(--bg-surface)' }} />;
+  if (error || !token) {
+    return (
+      <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24, textAlign: 'center' }}>
+        <p style={{ color: 'var(--color-danger)', fontSize: 16 }}>{error || 'Bağlantı hatası'}</p>
+        <button onClick={() => window.location.reload()} className="btn btn-primary">Tekrar Dene</button>
+        <Link href="/lobby" className="btn btn-ghost">Lobiye Dön</Link>
+      </div>
+    );
   }
 
   return (
@@ -203,18 +250,44 @@ function RoomInner({
 }: any) {
   const {
     participants, isMuted, setIsMuted, isDeafened, setIsDeafened,
-    audioInputs, audioOutputs, refreshDevices, leaveRoom
+    audioInputs, audioOutputs, refreshDevices, leaveRoom,
+    micPermission, requestMicPermission,
+    participantVolumes, setParticipantVolume,
+    outputVolume, setOutputVolume,
+    inputVolume, setInputVolume,
+    selectedInputId, setSelectedInputId,
+    selectedOutputId, setSelectedOutputId,
+    noiseSuppression, setNoiseSuppression,
+    steamPresences,
   } = useVoiceGlobal();
   const { showLoading, hideLoading } = useLoading();
-  const { data: session, update } = useSession();
+  const { data: session } = useSession();
   const router = useRouter();
   const [showDeviceSettings, setShowDeviceSettings] = useState(false);
   const [showConfirmLeave, setShowConfirmLeave] = useState(false);
   const [showChat, setShowChat] = useState(true);
   const deviceSettingsRef = useRef<HTMLDivElement>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
   const prevParticipantsRef = useRef<string[]>([]);
-  const userSettings = (session?.user as any)?.settings;
-  const [noiseSuppression, setNoiseSuppression] = useState(userSettings?.noiseSuppression ?? true);
+
+  // Kule üyeleri listesi (roller ve ceza durumları için)
+  const [towerMembers, setTowerMembers] = useState<TowerMember[]>([]);
+
+  useEffect(() => {
+    if (!towerData?.id) return;
+    const q = query(collection(db, 'towerMembers'), where('towerId', '==', towerData.id));
+    const unsub = onSnapshot(q, (snap) => {
+      const members = snap.docs.map(d => ({ id: d.id, ...d.data() } as TowerMember));
+      setTowerMembers(members);
+    });
+    return () => unsub();
+  }, [towerData?.id]);
+
+  // Sağ tık context menu state
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: any } | null>(null);
+
+  // Mikrofon izni uyarı banner göster mi?
+  const showMicBanner = micPermission === 'denied';
 
   // Sound notifications
   useEffect(() => {
@@ -234,6 +307,9 @@ function RoomInner({
       if (deviceSettingsRef.current && !deviceSettingsRef.current.contains(event.target as Node)) {
         setShowDeviceSettings(false);
       }
+      if (contextMenuRef.current && !contextMenuRef.current.contains(event.target as Node)) {
+        setContextMenu(null);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
@@ -251,9 +327,133 @@ function RoomInner({
 
   const confirmLeave = () => {
     setShowConfirmLeave(false);
+    showLoading('Odadan Ayrılıyor...');
     leaveRoom();
     setToken(null);
+    const target = towerData?.id ? `/tower/${towerData.id}` : '/lobby';
+    router.push(target);
+    setTimeout(() => {
+      hideLoading();
+    }, 800);
   };
+
+  // Admin kick işlemi (Odadan at)
+  // Admin kick işlemi (Odadan at)
+  const kickParticipant = useCallback(async (identity: string) => {
+    if (!towerData?.id) return;
+    try {
+      const res = await fetch('/api/livekit/kick', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomName: roomId, participantIdentity: identity, towerId: towerData.id }),
+      });
+      if (res.ok) {
+        // Firestore'a kick kaydı yaz (tekrar girişi engellemek ve af mekanizması için)
+        try {
+          const kickDocRef = doc(db, 'roomKicks', `${roomId}_${identity}`);
+          await setDoc(kickDocRef, {
+            id: `${roomId}_${identity}`,
+            roomId,
+            roomName: roomData?.name || 'Sesli Oda',
+            towerId: towerData.id,
+            towerName: towerData.name || 'Kule',
+            userId: identity,
+            kickedBy: session?.user?.id || session?.user?.email || '',
+            kickedByName: session?.user?.nickname || session?.user?.name || 'Yetkili',
+            kickedAt: serverTimestamp(),
+          }, { merge: true });
+        } catch (dbErr) {
+          console.warn('Room kick record error:', dbErr);
+        }
+
+        toast.success('Kullanıcı odadan atıldı.');
+      } else {
+        const err = await res.json();
+        toast.error(err.error || 'Kullanıcı atılamadı.');
+      }
+    } catch {
+      toast.error('Bir hata oluştu.');
+    }
+    setContextMenu(null);
+  }, [roomId, towerData?.id, towerData?.name, roomData?.name, session?.user]);
+
+  // Rol / Ceza Güncelleme (Sefil / Harbiş / Ceza Kaldır)
+  const handlePunish = useCallback(async (targetUserId: string, newRole: TowerRole, durationHours: number | null = null) => {
+    if (!towerData?.id) return;
+    try {
+      const memberId = `${towerData.id}_${targetUserId}`;
+      const memberRef = doc(db, 'towerMembers', memberId);
+      const memberSnap = await getDoc(memberRef);
+
+      if (!memberSnap.exists()) {
+        toast.error('Kullanıcı kule üyesi olarak bulunamadı.');
+        return;
+      }
+
+      const mData = memberSnap.data() as TowerMember;
+      const updates: any = { role: newRole };
+
+      if (newRole === 'sefil' || newRole === 'harbis') {
+        updates.originalRole = mData.role === 'sefil' || mData.role === 'harbis' ? mData.originalRole : mData.role;
+        if (durationHours) {
+          const end = new Date();
+          end.setHours(end.getHours() + durationHours);
+          updates.punishmentEnd = end;
+        } else {
+          updates.punishmentEnd = null;
+        }
+      } else {
+        updates.originalRole = newRole;
+        updates.punishmentEnd = null;
+      }
+
+      await updateDoc(memberRef, updates);
+
+      // Harbiş rolü verilmişse anında odadan da at
+      if (newRole === 'harbis') {
+        await kickParticipant(targetUserId);
+      } else if (newRole !== 'sefil') {
+        // Ceza kaldırıldığında kick kaydını ve af talebini de temizle
+        deleteDoc(doc(db, 'roomKicks', `${roomId}_${targetUserId}`)).catch(() => {});
+        deleteDoc(doc(db, 'amnestyRequests', `amnesty_${towerData.id}_${targetUserId}`)).catch(() => {});
+      }
+
+      if (newRole === 'sefil') {
+        toast.success('Kullanıcıya Sefil (Susturma) cezası verildi.');
+      } else if (newRole === 'harbis') {
+        toast.success('Kullanıcıya Harbiş (Oda Yasağı) cezası verildi ve odadan atıldı.');
+      } else {
+        toast.success('Ceza kaldırıldı, rol eski haline getirildi.');
+      }
+    } catch (e) {
+      console.error('Ceza işlemi hatası:', e);
+      toast.error('Ceza işlemi uygulanamadı.');
+    }
+    setContextMenu(null);
+  }, [towerData?.id, roomId, kickParticipant]);
+
+  // Kuleden Tamamen Atma (Ban / Kick from Tower)
+  const handleRemoveFromTower = useCallback(async (targetUserId: string) => {
+    if (!towerData?.id) return;
+    try {
+      const memberId = `${towerData.id}_${targetUserId}`;
+      await deleteDoc(doc(db, 'towerMembers', memberId));
+
+      const qT = query(collection(db, 'towers'), where('id', '==', towerData.id));
+      const tSnap = await getDocs(qT);
+      if (!tSnap.empty) {
+        await updateDoc(tSnap.docs[0].ref, { memberCount: increment(-1) });
+      }
+
+      // Odadan da at
+      await kickParticipant(targetUserId);
+      toast.success('Kullanıcı kuleden çıkarıldı.');
+    } catch (e) {
+      console.error('Kuleden çıkarma hatası:', e);
+      toast.error('Kullanıcı kuleden çıkarılamadı.');
+    }
+    setContextMenu(null);
+  }, [towerData?.id, kickParticipant]);
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -282,9 +482,27 @@ function RoomInner({
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
         <div style={{ flex: 1, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column', position: 'relative' }}>
           <KuleliWaveSilhouette />
+
+          {/* Vurgulu & Ortalanmış Mikrofon İzni Hero Kartı */}
+          <MicPermissionBanner
+            micPermission={micPermission}
+            onRequestPermission={requestMicPermission}
+            onRefreshDevices={refreshDevices}
+          />
+
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12, alignContent: 'start' }}>
             {participants.map((participant) => (
-              <ParticipantTile key={participant.identity} participant={participant} />
+              <ParticipantTile
+                key={participant.identity}
+                participant={participant}
+                currentVolume={participantVolumes[participant.identity] ?? 100}
+                steamPresence={steamPresences[participant.identity]}
+                onContextMenu={(e, p) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setContextMenu({ x: e.clientX, y: e.clientY, participant: p });
+                }}
+              />
             ))}
           </div>
         </div>
@@ -312,10 +530,84 @@ function RoomInner({
           <button onClick={() => { setShowDeviceSettings(!showDeviceSettings); if (!showDeviceSettings) refreshDevices(); }} className="btn btn-icon btn-ghost" style={{ width: 44, height: 44 }}><Settings size={18} /></button>
           <AnimatePresence>
             {showDeviceSettings && (
-              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} style={{ position: 'absolute', bottom: 'calc(100% + 12px)', right: 0, width: 320, background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 24, padding: 24, boxShadow: '0 20px 40px rgba(0,0,0,0.6)', zIndex: 200 }}>
-                <div style={{ display: 'grid', gap: 16 }}>
-                  <CustomSelect label="Giriş" value={userSettings?.preferredInputId || (audioInputs.length > 0 ? audioInputs[0].deviceId : '')} onChange={(v: any) => update({ settings: { ...userSettings, preferredInputId: v } })} options={audioInputs.map(d => ({ value: d.deviceId, label: d.label || 'Bilinmeyen Cihaz' }))} />
-                  <CustomSelect label="Çıkış" value={userSettings?.preferredOutputId || (audioOutputs.length > 0 ? audioOutputs[0].deviceId : '')} onChange={(v: any) => update({ settings: { ...userSettings, preferredOutputId: v } })} options={audioOutputs.map(d => ({ value: d.deviceId, label: d.label || 'Bilinmeyen Cihaz' }))} />
+              <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 10 }} style={{ position: 'absolute', bottom: 'calc(100% + 12px)', right: 0, width: 340, background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 24, padding: 24, boxShadow: '0 20px 40px rgba(0,0,0,0.6)', zIndex: 200 }}>
+                <div style={{ display: 'grid', gap: 18 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                    <Sliders size={14} color="var(--accent-primary)" />
+                    <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>Ses Ayarları</span>
+                    {micPermission === 'denied' && (
+                      <span style={{ marginLeft: 'auto', fontSize: 11, color: '#ef4444', display: 'flex', alignItems: 'center', gap: 4 }}>
+                        <AlertCircle size={11} /> İzin yok
+                      </span>
+                    )}
+                  </div>
+                  <CustomSelect
+                    label="Giriş Cihazı"
+                    value={selectedInputId || (audioInputs.length > 0 ? audioInputs[0].deviceId : '')}
+                    onChange={setSelectedInputId}
+                    options={audioInputs.map(d => ({ value: d.deviceId, label: d.label || 'Bilinmeyen Cihaz' }))}
+                  />
+                  <CustomSelect
+                    label="Çıkış Cihazı"
+                    value={selectedOutputId || (audioOutputs.length > 0 ? audioOutputs[0].deviceId : '')}
+                    onChange={setSelectedOutputId}
+                    options={audioOutputs.map(d => ({ value: d.deviceId, label: d.label || 'Bilinmeyen Cihaz' }))}
+                  />
+                  {/* Giriş Ses Seviyesi */}
+                  <div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      <Mic size={12} /> Giriş Ses Seviyesi — {inputVolume}%
+                    </label>
+                    <input
+                      type="range" min={0} max={100} value={inputVolume}
+                      onChange={e => setInputVolume(Number(e.target.value))}
+                      style={{ width: '100%', accentColor: 'var(--accent-primary)', outline: 'none', cursor: 'pointer' }}
+                    />
+                  </div>
+                  {/* Çıkış Ses Seviyesi */}
+                  <div>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 800, color: 'var(--text-muted)', marginBottom: 10, textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                      <Volume2 size={12} /> Çıkış Ses Seviyesi — {outputVolume}%
+                    </label>
+                    <input
+                      type="range" min={0} max={100} value={outputVolume}
+                      onChange={e => setOutputVolume(Number(e.target.value))}
+                      style={{ width: '100%', accentColor: 'var(--accent-primary)', outline: 'none', cursor: 'pointer' }}
+                    />
+                  </div>
+                  {/* Gürültü Bastırma */}
+                  <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', userSelect: 'none' }}>
+                    <div
+                      onClick={() => setNoiseSuppression(!noiseSuppression)}
+                      style={{
+                        width: 36, height: 20, borderRadius: 10,
+                        background: noiseSuppression ? 'var(--accent-primary)' : 'var(--bg-elevated)',
+                        border: '1px solid var(--border-default)',
+                        position: 'relative', cursor: 'pointer', transition: 'background 0.2s',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <div style={{
+                        position: 'absolute', top: 2, left: noiseSuppression ? 16 : 2,
+                        width: 14, height: 14, borderRadius: '50%',
+                        background: '#fff', transition: 'left 0.2s',
+                      }} />
+                    </div>
+                    <span style={{ fontSize: 13, color: 'var(--text-secondary)', fontWeight: 500 }}>Gürültü Bastırma</span>
+                  </label>
+                  {micPermission === 'denied' && (
+                    <button
+                      onClick={async () => {
+                        const ok = await requestMicPermission();
+                        if (ok) { toast.success('Mikrofon izni alındı!'); setShowDeviceSettings(false); }
+                        else toast.error('Mikrofon izni reddedildi.');
+                      }}
+                      style={{ width: '100%', padding: '10px 16px', background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.3)', borderRadius: 12, color: '#ef4444', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      <AlertCircle size={14} style={{ display: 'inline', marginRight: 6, verticalAlign: 'middle' }} />
+                      Mikrofon İzni Ver
+                    </button>
+                  )}
                 </div>
               </motion.div>
             )}
@@ -323,31 +615,111 @@ function RoomInner({
         </div>
       </div>
 
-      {showConfirmLeave && (
-        <ConfirmLeaveModal
-          onConfirm={confirmLeave}
-          onCancel={() => setShowConfirmLeave(false)}
-        />
-      )}
+      <AnimatePresence>
+        {showConfirmLeave && (
+          <ConfirmLeaveModal
+            onConfirm={confirmLeave}
+            onCancel={() => setShowConfirmLeave(false)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Sağ Tık Context Menüsü */}
+      <AnimatePresence>
+        {contextMenu && (
+          <ParticipantContextMenu
+            menuRef={contextMenuRef}
+            x={contextMenu.x}
+            y={contextMenu.y}
+            participant={contextMenu.participant}
+            targetMember={towerMembers.find(m => m.userId === contextMenu.participant.identity) || null}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
+            steamPresence={steamPresences[contextMenu.participant.identity] || null}
+            onVolumeChange={(vol) => setParticipantVolume(contextMenu.participant.identity, vol)}
+            onKick={() => kickParticipant(contextMenu.participant.identity)}
+            onPunish={(role, hours) => handlePunish(contextMenu.participant.identity, role, hours)}
+            onRemoveFromTower={() => handleRemoveFromTower(contextMenu.participant.identity)}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-function ParticipantTile({ participant }: { participant: any }) {
+function ParticipantTile({ participant, currentVolume, steamPresence, onContextMenu }: {
+  participant: any;
+  currentVolume: number;
+  steamPresence?: any;
+  onContextMenu: (e: React.MouseEvent, p: any) => void;
+}) {
   const isSpeaking = participant.isSpeaking;
   const isMuted = !participant.isMicrophoneEnabled;
+  const isLocal = participant.isLocal;
+  const isPlaying = steamPresence?.isPlaying && !!steamPresence.gameName;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '16px 12px', borderRadius: 14, background: 'var(--bg-elevated)', border: isSpeaking ? '2px solid var(--accent-primary)' : '2px solid var(--border-subtle)' }}>
+    <div
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onContextMenu(e, participant);
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onContextMenu(e, participant);
+      }}
+      style={{
+        display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '16px 12px',
+        borderRadius: 14, background: 'var(--bg-elevated)',
+        border: isSpeaking ? '2px solid var(--accent-primary)' : '2px solid var(--border-subtle)',
+        cursor: 'pointer',
+        userSelect: 'none',
+        transition: 'border-color 0.15s, transform 0.15s, box-shadow 0.15s',
+      }}
+      className="participant-tile"
+    >
       <div style={{ position: 'relative', marginBottom: 10 }}>
-        <div style={{ width: 52, height: 52, borderRadius: '50%', background: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 800, color: '#0c0a09' }}>
+        <div style={{ width: 52, height: 52, borderRadius: '50%', background: isLocal ? 'var(--accent-warm)' : 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 800, color: '#0c0a09' }}>
           {getInitials(participant.name || participant.identity || '?')}
         </div>
         {isMuted && <div style={{ position: 'absolute', bottom: -2, right: -2, width: 18, height: 18, borderRadius: '50%', background: 'var(--color-danger)', border: '2px solid var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><MicOff size={10} color="#fff" /></div>}
+        {/* Kişiye özel ses seviyesi göstergesi */}
+        {!isLocal && currentVolume !== 100 && (
+          <div style={{ position: 'absolute', top: -4, right: -4, width: 18, height: 18, borderRadius: '50%', background: currentVolume === 0 ? 'var(--color-danger)' : 'var(--color-info)', border: '2px solid var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {currentVolume === 0 ? <VolumeX size={9} color="#fff" /> : <Volume2 size={9} color="#fff" />}
+          </div>
+        )}
       </div>
-      <span style={{ fontSize: 12, fontWeight: 600, color: isSpeaking ? 'var(--accent-primary)' : 'var(--text-primary)', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>{participant.name || participant.identity}</span>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', maxWidth: '100%', overflow: 'hidden' }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: isSpeaking ? 'var(--accent-primary)' : 'var(--text-primary)', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
+          {participant.name || participant.identity}
+        </span>
+        {isPlaying && (
+          <span style={{
+            fontSize: 10,
+            fontWeight: 700,
+            color: '#10B981',
+            textAlign: 'center',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap',
+            maxWidth: '100%',
+            marginTop: 2,
+          }}>
+            (🎮 {steamPresence.gameName})
+          </span>
+        )}
+        {isLocal && <span style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>Sen</span>}
+      </div>
     </div>
   );
 }
+
+
 
 function RoomChat({ roomId, participantName }: { roomId: string; participantName: string }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);

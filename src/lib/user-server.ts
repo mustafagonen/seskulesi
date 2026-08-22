@@ -33,6 +33,35 @@ export async function generateUniqueId(displayName: string): Promise<string> {
  * Ensure a user has a profile in Firestore and return it (SERVER VERSION)
  */
 export async function ensureUserProfile(user: { id: string; name?: string | null; email?: string | null; image?: string | null }): Promise<UserProfile> {
+  if (user.id?.startsWith('guest_')) {
+    const now = new Date();
+    const mockTimestamp = {
+      toDate: () => now,
+      toMillis: () => now.getTime(),
+      seconds: Math.floor(now.getTime() / 1000),
+      nanoseconds: 0,
+    };
+    return {
+      uid: user.id,
+      displayName: user.name || 'Misafir',
+      nickname: user.name || 'Misafir',
+      email: user.email || '',
+      photoURL: undefined,
+      uniqueId: `GUEST#${Math.floor(1000 + Math.random() * 9000)}`,
+      status: 'online',
+      createdAt: mockTimestamp,
+      lastSeen: mockTimestamp,
+      settings: {
+        noiseSuppression: true,
+        theme: 'dark',
+        inputVolume: 100,
+        outputVolume: 100,
+        pushToTalk: false,
+      },
+      isPremium: false
+    } as any;
+  }
+
   if (!adminDb) {
     console.error('---------------------------------------------------------');
     console.error('[UserServer] !!! FIREBASE ADMIN SDK BAGLANTISI YOK !!!');

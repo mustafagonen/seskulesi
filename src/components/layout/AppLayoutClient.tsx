@@ -10,6 +10,8 @@ import { useSession } from 'next-auth/react';
 import { useTheme } from 'next-themes';
 import { usePresence } from '@/hooks/usePresence';
 
+import { AmnestyNotification } from '@/components/moderation/AmnestyNotification';
+
 export function AppLayoutClient({ children }: { children: React.ReactNode }) {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const { data: session, status } = useSession();
@@ -32,11 +34,15 @@ export function AppLayoutClient({ children }: { children: React.ReactNode }) {
     }
   }, [session?.user?.id, setTheme]);
 
-  const isMissingNickname = status === 'authenticated' && !session?.user?.nickname && !session?.user?.id?.includes('guest_');
+  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+  const isMissingNickname = status === 'authenticated' && !session?.user?.nickname && !isGuest;
   const isLoading = status === 'loading';
 
   return (
     <div className="app-layout" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
+      {/* Moderatörler & Komutanlar için Canlı Ban Affı Bildirimleri */}
+      <AmnestyNotification />
+
       {!isLoading && isMissingNickname && <SetNicknameModal />}
       {/* Desktop Sidebars - Hidden on mobile via CSS class in Sidebar/TowerSidebar */}
       <div className="hide-on-mobile" style={{ display: 'flex' }}>

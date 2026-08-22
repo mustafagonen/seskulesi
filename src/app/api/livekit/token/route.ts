@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createLiveKitToken } from '@/lib/livekit';
+import { adminDb } from '@/lib/firebase-admin';
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,6 +11,36 @@ export async function POST(request: NextRequest) {
         { error: 'roomName, participantName ve participantId zorunludur' },
         { status: 400 }
       );
+    }
+
+    // 1. Kick Kontrolü (Kullanıcı bu odadan atılmış mı?)
+    if (adminDb) {
+      try {
+        const kickSnap = await adminDb.collection('roomKicks').doc(`${roomName}_${participantId}`).get();
+        if (kickSnap.exists) {
+          return NextResponse.json(
+            { error: 'Bu odadan bir yetkili tarafından çıkarıldınız (Kick).', isKicked: true },
+            { status: 403 }
+          );
+        }
+
+        // 2. Harbiş Rolü Kontrolü (Oda yasağı var mı?)
+        const roomSnap = await adminDb.collection('rooms').where('id', '==', roomName).limit(1).get();
+        if (!roomSnap.empty) {
+          const rData = roomSnap.docs[0].data();
+          if (rData.towerId) {
+            const memberSnap = await adminDb.collection('towerMembers').doc(`${rData.towerId}_${participantId}`).get();
+            if (memberSnap.exists && memberSnap.data()?.role === 'harbis') {
+              return NextResponse.json(
+                { error: 'Harbiş rolünde olduğunuz için sesli odalara girişiniz yasaklandı.', isBanned: true },
+                { status: 403 }
+              );
+            }
+          }
+        }
+      } catch (dbErr) {
+        console.warn('LiveKit token DB check error:', dbErr);
+      }
     }
 
     const token = await createLiveKitToken(roomName, participantName, participantId);

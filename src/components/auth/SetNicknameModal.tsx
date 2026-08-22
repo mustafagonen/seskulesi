@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { doc, setDoc, getDocs, collection, query, where, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useSession } from 'next-auth/react';
@@ -125,19 +126,25 @@ export default function SetNicknameModal() {
       zIndex: 99999,
       padding: '20px'
     }}>
-      <div style={{
-        background: 'var(--bg-surface)',
-        border: '1px solid var(--border-subtle)',
-        borderRadius: '32px',
-        width: '100%',
-        maxWidth: '480px',
-        padding: '40px',
-        boxShadow: '0 40px 80px rgba(0,0,0,0.5)',
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        textAlign: 'center'
-      }}>
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.94, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        style={{
+          background: 'var(--bg-surface)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: '32px',
+          width: '100%',
+          maxWidth: '480px',
+          padding: '40px',
+          boxShadow: '0 40px 80px rgba(0,0,0,0.5)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          textAlign: 'center'
+        }}
+      >
         
         <div style={{
           width: 80, height: 80, 
@@ -239,7 +246,7 @@ export default function SetNicknameModal() {
           Not: Takma adınız kule komutanları tarafından değiştirilebilir.
         </div>
 
-      </div>
+      </motion.div>
     </div>
   );
 }

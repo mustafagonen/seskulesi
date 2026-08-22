@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { motion } from 'framer-motion';
 import { collection, addDoc, doc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Leaf, X, Save, MessageSquare, Sparkles, Lock, ShieldAlert } from 'lucide-react';
@@ -26,17 +27,18 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
 
   const handleCreate = async () => {
     if (!name.trim()) return;
-    if (!isPremium && !editGarden) return; // Prevent new creation if not premium
     setCreating(true);
 
     try {
       if (editGarden) {
+        // Düzenleme modu
         const gardenRef = doc(db, 'innerGardens', editGarden.id);
         await updateDoc(gardenRef, {
           name: name.trim(),
           description: description.trim(),
         });
       } else {
+        // Yeni oluşturma modu
         await addDoc(collection(db, 'innerGardens'), {
           towerId,
           name: name.trim(),
@@ -46,17 +48,18 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
           createdAt: serverTimestamp(),
         });
       }
-
       onClose();
     } catch (e) {
-      console.error('İç Bahçe oluşturma/düzenleme hatası:', e);
+      console.error('Bahçe kaydetme hatası:', e);
       setCreating(false);
     }
   };
 
   return (
     <div
-      onClick={(e) => e.target === e.currentTarget && onClose()}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -65,34 +68,36 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
         alignItems: 'center',
         justifyContent: 'center',
         padding: '24px',
-        backgroundColor: 'rgba(0,0,0,0.6)',
-        backdropFilter: 'blur(12px)',
-        WebkitBackdropFilter: 'blur(12px)',
+        backgroundColor: 'rgba(0,0,0,0.7)',
+        backdropFilter: 'blur(8px)',
+        WebkitBackdropFilter: 'blur(8px)',
       }}
     >
-      <div
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.94, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         style={{
           width: '100%',
           maxWidth: '440px',
-          borderRadius: '32px',
-          padding: '40px',
-          border: '1px solid rgba(16, 185, 129, 0.2)',
+          borderRadius: '28px',
+          padding: '36px 32px',
+          border: '1px solid rgba(16, 185, 129, 0.25)',
           position: 'relative',
           overflow: 'hidden',
           backgroundColor: 'var(--bg-surface)',
-          boxShadow: 'var(--shadow-premium)',
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6), 0 0 32px rgba(16, 185, 129, 0.15)',
         }}
       >
-        {/* Dekoratif Işıklar */}
+        {/* Dekoratif GPU Işığı */}
         <div style={{
           position: 'absolute',
-          top: '-100px',
-          right: '-100px',
-          width: '250px',
-          height: '250px',
-          backgroundColor: '#10B981',
-          filter: 'blur(100px)',
-          opacity: 0.1,
+          top: '-40px',
+          right: '-40px',
+          width: '200px',
+          height: '200px',
+          background: 'radial-gradient(circle, rgba(16, 185, 129, 0.2) 0%, transparent 70%)',
           pointerEvents: 'none',
         }} />
 
@@ -253,7 +258,7 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
             </button>
           </div>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 }

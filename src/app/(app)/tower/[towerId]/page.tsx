@@ -26,10 +26,14 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
 
+import { TowerContextMenu } from '@/components/tower/TowerContextMenu';
+import { RoomContextMenu } from '@/components/room/RoomContextMenu';
+
 export default function TowerPage({ params }: { params: Promise<{ towerId: string }> }) {
   const { towerId } = use(params);
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const router = useRouter();
+  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
   const { setActiveTowerId, joinTower, joinedTowers, leaveTower } = useTower();
   const { showLoading, hideLoading } = useLoading();
   
@@ -39,6 +43,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showManageModal, setShowManageModal] = useState(false);
+  const [manageModalDefaultTab, setManageModalDefaultTab] = useState<'members' | 'manage_members' | 'danger'>('members');
   const [showGardenModal, setShowGardenModal] = useState(false);
   
   const [editRoom, setEditRoom] = useState<Room | null>(null);
@@ -46,6 +51,10 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   const [roomToDelete, setRoomToDelete] = useState<string | null>(null);
   const [gardenToDelete, setGardenToDelete] = useState<string | null>(null);
+
+  // Context menü durumları
+  const [towerContextMenu, setTowerContextMenu] = useState<{ x: number; y: number } | null>(null);
+  const [roomContextMenu, setRoomContextMenu] = useState<{ x: number; y: number; room: any; type: 'voice' | 'garden' } | null>(null);
   
   type TabType = 'foyer' | 'members' | 'voice' | 'text';
   const [activeTab, setActiveTab] = useState<TabType>('foyer');
@@ -56,36 +65,48 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   const isTowerMember = isOwner || isMember;
   const hasAccess = isTowerMember || (tower && tower.isPublic);
 
-  const canCreate = isTowerMember && hasPermission(userMember?.role || 'cadet', 'create_room', session?.user?.email);
-  const canManage = isTowerMember && (userMember?.role === 'founder' || userMember?.role === 'commander');
+  const canCreate = !isGuest && isTowerMember && hasPermission(userMember?.role || 'cadet', 'create_room', session?.user?.email);
+  const canManage = !isGuest && isTowerMember && (userMember?.role === 'founder' || userMember?.role === 'commander');
+
+  // Loginsiz ise odaları hiç render etmeden anında login sayfasına yönlendir
+  useEffect(() => {
+    if (status === 'unauthenticated') {
+      const currentUrl = encodeURIComponent(`/tower/${towerId}`);
+      router.replace(`/login?callbackUrl=${currentUrl}`);
+    }
+  }, [status, towerId, router]);
 
   useEffect(() => {
+    if (status !== 'authenticated') return;
     setActiveTowerId(towerId);
-  }, [towerId, setActiveTowerId]);
+  }, [status, towerId, setActiveTowerId]);
 
   useEffect(() => {
+    if (status !== 'authenticated') return;
     const q = query(collection(db, 'towers'), where('id', '==', towerId));
     return onSnapshot(q, (snap) => {
       if (!snap.empty) setTower(snap.docs[0].data() as Tower);
     });
-  }, [towerId]);
+  }, [status, towerId]);
 
   useEffect(() => {
+    if (status !== 'authenticated') return;
     const q = query(collection(db, 'rooms'), where('towerId', '==', towerId));
     return onSnapshot(q, (snap) => {
       const data = snap.docs.map((d) => ({ ...d.data() })) as Room[];
       setRooms(data.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
       setLoading(false);
     });
-  }, [towerId]);
+  }, [status, towerId]);
 
   useEffect(() => {
+    if (status !== 'authenticated') return;
     const q = query(collection(db, 'innerGardens'), where('towerId', '==', towerId));
     return onSnapshot(q, (snap) => {
       const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as InnerGarden[];
       setTextChannels(data.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
     });
-  }, [towerId]);
+  }, [status, towerId]);
 
   useEffect(() => {
     if (session?.user?.id || session?.user?.email) {
@@ -101,12 +122,6 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   const hasAttemptedJoin = useRef(false);
 
   useEffect(() => {
-    if (session === null && !loading && tower) {
-      const currentUrl = encodeURIComponent(`/tower/${towerId}`);
-      router.push(`/login?callbackUrl=${currentUrl}`);
-      return;
-    }
-
     if (session?.user && tower && !loading && !isTowerMember && !isJoining && !hasAttemptedJoin.current) {
       setIsJoining(true);
       hasAttemptedJoin.current = true;
@@ -116,8 +131,9 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
         }, 2000);
       });
     }
-  }, [session, loading, tower, towerId, isTowerMember, isJoining, joinTower, router]);
+  }, [session, loading, tower, towerId, isTowerMember, isJoining, joinTower]);
 
+  if (status === 'loading' || status === 'unauthenticated') return null;
   if (loading && !tower) return null;
 
   if (!hasAccess && !loading && !isJoining) {
@@ -132,6 +148,18 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
       </div>
     );
   }
+
+  const handleToggleRoomPublic = async (targetRoom: Room) => {
+    try {
+      const roomRef = doc(db, 'rooms', targetRoom.id);
+      const { updateDoc } = await import('firebase/firestore');
+      await updateDoc(roomRef, { isPublic: !targetRoom.isPublic });
+      toast.success(targetRoom.isPublic ? 'Oda özel yapıldı.' : 'Oda herkese açıldı.');
+    } catch (e) {
+      console.error('Oda gizliliği değiştirilemedi:', e);
+      toast.error('Gizlilik ayarlanamadı.');
+    }
+  };
 
   const handleDeleteRoom = async () => {
     if (!roomToDelete) return;
@@ -164,13 +192,22 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   return (
     <div style={{ height: '100%', overflowY: 'auto', display: 'flex', flexDirection: 'column', background: 'var(--bg-primary)' }}>
-      <div className="tower-section" style={{
-        paddingTop: '48px',
-        paddingBottom: '48px',
-        background: `linear-gradient(to bottom, ${tower?.bannerColor || 'var(--accent-primary)'}33, transparent)`,
-        borderBottom: '1px solid var(--border-subtle)',
-        position: 'relative'
-      }}>
+      <div
+        className="tower-section"
+        onContextMenu={(e) => {
+          if (tower) {
+            e.preventDefault();
+            setTowerContextMenu({ x: e.clientX, y: e.clientY });
+          }
+        }}
+        style={{
+          paddingTop: '48px',
+          paddingBottom: '48px',
+          background: `linear-gradient(to bottom, ${tower?.bannerColor || 'var(--accent-primary)'}33, transparent)`,
+          borderBottom: '1px solid var(--border-subtle)',
+          position: 'relative'
+        }}
+      >
         <div className="tower-content" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '32px' }}>
           <div style={{ display: 'flex', gap: '24px', alignItems: 'center' }}>
             <div style={{ width: '100px', height: '100px', borderRadius: '28px', backgroundColor: tower?.bannerColor || 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '40px', fontWeight: 900, color: 'white', boxShadow: '0 20px 40px rgba(0,0,0,0.3)' }}>
@@ -240,14 +277,39 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
             {activeTab === 'voice' && (
               <motion.div key="voice" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }} transition={{ duration: 0.2 }} style={{ display: 'grid', gap: '12px' }}>
                 {visibleRooms.map((room, i) => (
-                  <RoomCard key={room.id} room={room} index={i} isTowerMember={isTowerMember} canManage={canManage} onDelete={(id) => setRoomToDelete(id)} onEdit={(r) => { setEditRoom(r); setShowCreateModal(true); }} />
+                  <div
+                    key={room.id}
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setRoomContextMenu({ x: e.clientX, y: e.clientY, room, type: 'voice' });
+                    }}
+                  >
+                    <RoomCard
+                      room={room}
+                      index={i}
+                      isTowerMember={isTowerMember}
+                      canManage={canManage}
+                      onDelete={(id) => setRoomToDelete(id)}
+                      onEdit={(r) => { setEditRoom(r); setShowCreateModal(true); }}
+                    />
+                  </div>
                 ))}
               </motion.div>
             )}
             {activeTab === 'text' && (
               <motion.div key="text" initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 10 }} transition={{ duration: 0.2 }} style={{ display: 'grid', gap: '12px' }}>
                 {textChannels.map(garden => (
-                   <Link key={garden.id} href={`/tower/${towerId}/garden/${garden.id}`} style={{ textDecoration: 'none' }}>
+                   <Link
+                     key={garden.id}
+                     href={`/tower/${towerId}/garden/${garden.id}`}
+                     onContextMenu={(e) => {
+                       e.preventDefault();
+                       e.stopPropagation();
+                       setRoomContextMenu({ x: e.clientX, y: e.clientY, room: garden, type: 'garden' });
+                     }}
+                     style={{ textDecoration: 'none' }}
+                   >
                      <div style={{ padding: '20px', borderRadius: '16px', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', color: 'var(--text-primary)', display: 'flex', alignItems: 'center', gap: '16px' }}>
                         <Leaf size={18} color="#10B981" />
                         <span style={{ fontWeight: 800 }}>{garden.name}</span>
@@ -267,8 +329,73 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
         <CreateRoomModal onClose={() => { setShowCreateModal(false); setEditRoom(null); }} userId={session.user.id || session.user.email || ''} userName={session.user.name || ''} towerId={tower.id} isTowerPublic={tower.isPublic} editRoom={editRoom} />
       )}
       {showManageModal && tower && session?.user && (
-        <TowerManageModal tower={tower} userId={session.user.id || session.user.email || ''} isOwner={isOwner} onClose={() => setShowManageModal(false)} onLeave={() => { leaveTower(tower.id); router.push('/lobby'); }} onDelete={() => { setActiveTowerId(null); router.push('/lobby'); }} />
+        <TowerManageModal tower={tower} userId={session.user.id || session.user.email || ''} isOwner={isOwner} defaultTab={manageModalDefaultTab} onClose={() => { setShowManageModal(false); setManageModalDefaultTab('members'); }} onLeave={() => { leaveTower(tower.id); router.push('/lobby'); }} onDelete={() => { setActiveTowerId(null); router.push('/lobby'); }} />
       )}
+
+      {/* Kule Sağ Tık Context Menüsü */}
+      <AnimatePresence>
+        {towerContextMenu && tower && (
+          <TowerContextMenu
+            tower={tower}
+            x={towerContextMenu.x}
+            y={towerContextMenu.y}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            isOwner={isOwner}
+            isSuperAdmin={isSuper(session?.user?.email)}
+            onManage={() => { setManageModalDefaultTab('members'); setShowManageModal(true); }}
+            onLeave={() => { leaveTower(tower.id); router.push('/lobby'); }}
+            onDelete={() => { setManageModalDefaultTab('danger'); setShowManageModal(true); }}
+            onCreateRoom={() => setShowCreateModal(true)}
+            onCreateGarden={() => setShowGardenModal(true)}
+            onClose={() => setTowerContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {/* Oda / Kanal Sağ Tık Context Menüsü */}
+      <AnimatePresence>
+        {roomContextMenu && tower && (
+          <RoomContextMenu
+            room={roomContextMenu.room}
+            type={roomContextMenu.type}
+            x={roomContextMenu.x}
+            y={roomContextMenu.y}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            currentUserId={session?.user?.id}
+            isTowerOwner={isOwner}
+            isSuperAdmin={isSuper(session?.user?.email)}
+            onJoin={() => {
+              if (roomContextMenu.type === 'voice') {
+                router.push(`/room/${roomContextMenu.room.id}`);
+              } else {
+                router.push(`/tower/${towerId}/garden/${roomContextMenu.room.id}`);
+              }
+            }}
+            onEdit={() => {
+              if (roomContextMenu.type === 'voice') {
+                setEditRoom(roomContextMenu.room);
+                setShowCreateModal(true);
+              }
+            }}
+            onDelete={() => {
+              if (roomContextMenu.type === 'voice') {
+                setRoomToDelete(roomContextMenu.room.id);
+              } else {
+                setGardenToDelete(roomContextMenu.room.id);
+              }
+            }}
+            onTogglePublic={() => {
+              if (roomContextMenu.type === 'voice') {
+                handleToggleRoomPublic(roomContextMenu.room);
+              }
+            }}
+            onClose={() => setRoomContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
       <ConfirmModal isOpen={!!roomToDelete} onConfirm={handleDeleteRoom} onCancel={() => setRoomToDelete(null)} title="Odayı Sil" description="Bu odayı kalıcı olarak silmek istediğinize emin misiniz?" confirmText="Odayı Sil" variant="danger" />
       <ConfirmModal isOpen={!!gardenToDelete} onConfirm={handleDeleteGarden} onCancel={() => setGardenToDelete(null)} title="İç Bahçeyi Sil" description="Bu iç bahçeyi silmek istediğinize emin misiniz?" confirmText="Bahçeyi Sil" variant="danger" />
     </div>

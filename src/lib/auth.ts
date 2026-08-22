@@ -8,6 +8,25 @@ const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
 const providers: any[] = [
   CredentialsProvider({
+    id: 'guest',
+    name: 'Guest',
+    credentials: {
+      nickname: { label: 'Nickname', type: 'text' },
+    },
+    async authorize(credentials) {
+      const rawNick = credentials?.nickname?.trim();
+      const nickname = rawNick && rawNick.length > 0 ? rawNick.slice(0, 24) : 'Misafir';
+      const guestId = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      return {
+        id: guestId,
+        email: `${guestId}@guest.seskulesi.local`,
+        name: nickname,
+        image: null,
+      };
+    },
+  }),
+  CredentialsProvider({
+    id: 'otp',
     name: 'OTP',
     credentials: {
       email: { label: 'Email', type: 'text' },
@@ -88,6 +107,16 @@ export const authOptions = {
   secret: process.env.NEXTAUTH_SECRET,
   callbacks: {
     async jwt({ token, user, trigger, session }: { token: any; user?: any; trigger?: string; session?: any }) {
+      // Guest handling
+      if (user?.id?.startsWith('guest_') || token.uid?.startsWith('guest_')) {
+        token.uid = user?.id || token.uid;
+        token.nickname = user?.name || token.nickname || 'Misafir';
+        token.isGuest = true;
+        token.uniqueId = `GUEST#${Math.floor(1000 + Math.random() * 9000)}`;
+        token.settings = { theme: 'dark', noiseSuppression: true, inputVolume: 100, outputVolume: 100 };
+        return token;
+      }
+
       // 1. Initial Sign-in or Refresh logic
       if (user || !token.nickname) {
         try {
@@ -127,6 +156,7 @@ export const authOptions = {
         session.user.nickname = token.nickname as string | undefined;
         session.user.settings = token.settings;
         session.user.isPremium = token.isPremium;
+        session.user.isGuest = token.isGuest;
       }
       return session;
     },

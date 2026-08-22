@@ -95,23 +95,6 @@ export default async function LoginPage({ searchParams }: { searchParams: { call
           <LoginView />
         </Suspense>
 
-        <div style={{ margin: '32px 0 24px', display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ flex: 1, height: 1, background: 'var(--border-subtle)' }} />
-          <span style={{ color: 'var(--text-muted)', fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Bonuslar</span>
-          <div style={{ flex: 1, height: 1, background: 'var(--border-subtle)' }} />
-        </div>
-
-        {/* Quick room loginsiz */}
-        <Link
-          href="/quick"
-          className="btn btn-ghost btn-sm"
-          style={{ width: '100%', gap: 8, height: 40, borderRadius: 12 }}
-          id="login-quick-room-btn"
-        >
-          <Zap size={14} color="var(--accent-primary)" />
-          Hızlı Oda Oluştur (Kaydolmadan)
-        </Link>
-
         {/* Avantajlar */}
         <div
           style={{

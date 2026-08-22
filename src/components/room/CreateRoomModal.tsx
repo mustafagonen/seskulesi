@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import { motion } from 'framer-motion';
 import { collection, addDoc, doc, setDoc, updateDoc, serverTimestamp, getDocs, query, where, increment } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
@@ -8,6 +10,7 @@ import { Globe, Lock, Info, ShieldAlert, Headphones } from 'lucide-react';
 import { isPremiumUser } from '@/lib/roles';
 import { useSession } from 'next-auth/react';
 import { useLoading } from '@/providers/LoadingProvider';
+import { toast } from 'sonner';
 import type { Room } from '@/types';
 
 interface CreateRoomModalProps {
@@ -22,6 +25,7 @@ interface CreateRoomModalProps {
 export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPublic, editRoom }: CreateRoomModalProps) {
   const { data: session } = useSession();
   const { showLoading, hideLoading } = useLoading();
+  const router = useRouter();
   const [name, setName] = useState(editRoom?.name || '');
   const [description, setDescription] = useState(editRoom?.description || '');
   const [maxParticipants, setMaxParticipants] = useState(editRoom?.maxParticipants || 25);
@@ -32,9 +36,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
   const [roomCount, setRoomCount] = useState(0);
   const [checkingLimit, setCheckingLimit] = useState(true);
 
-  const router = require('next/navigation').useRouter();
-
-  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
+  const isPremium = useMemo(() => isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium), [session?.user?.email]);
 
   // Check current room count in this tower
   useEffect(() => {
@@ -55,6 +57,12 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
 
   const handleCreate = async () => {
     if (!name.trim()) return;
+    const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+    if (isGuest) {
+      toast.error('Oda oluşturmak için lütfen Google hesabınızla giriş yapın.');
+      onClose();
+      return;
+    }
     if (!isPremium && !editRoom && roomCount >= 3) return; // Prevent new room if limit reached
     setCreating(true);
     if (!editRoom) showLoading('Oda Hazırlanıyor...');
@@ -65,16 +73,35 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
       const finalIsPublic = !isTowerPublic ? false : isRoomPublic;
 
       if (editRoom) {
-        // Düzenleme modu
-        const roomRef = doc(db, 'rooms', editRoom.id);
-        await updateDoc(roomRef, {
-          name: name.trim(),
-          description: description.trim(),
-          maxParticipants,
-          isPublic: finalIsPublic,
-          tags: tagList,
-        });
+        // Düzenleme modu - Dokümanı hem ID sorgusuyla hem de doğrudan referansla kontrol et
+        const qRoom = query(collection(db, 'rooms'), where('id', '==', editRoom.id));
+        const roomSnap = await getDocs(qRoom);
+        
+        if (!roomSnap.empty) {
+          await updateDoc(roomSnap.docs[0].ref, {
+            name: name.trim(),
+            description: description.trim(),
+            maxParticipants,
+            isPublic: finalIsPublic,
+            tags: tagList,
+          });
+        } else {
+          // Doğrudan doc ID ile güncelle
+          await setDoc(doc(db, 'rooms', editRoom.id), {
+            id: editRoom.id,
+            towerId,
+            name: name.trim(),
+            description: description.trim(),
+            maxParticipants,
+            isPublic: finalIsPublic,
+            tags: tagList,
+          }, { merge: true });
+        }
+
+        toast.success('Oda başarıyla güncellendi.');
+        setCreating(false);
         onClose();
+        return;
       } else {
         // Yeni oda açma modu
         const roomId = generateRoomId();
@@ -104,11 +131,15 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
           });
         }
 
+        toast.success('Oda başarıyla oluşturuldu.');
+        setCreating(false);
+        hideLoading();
         router.push(`/room/${roomId}`);
         onClose();
       }
-    } catch (e) {
+    } catch (e: any) {
       console.error('Oda kaydetme hatası:', e);
+      toast.error(e?.message || 'Oda kaydedilemedi. Lütfen tekrar deneyin.');
       setCreating(false);
       hideLoading();
     }
@@ -130,26 +161,29 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="animate-fade-in"
     >
-      <div
-        className="glass animate-fade-in-up"
+      <motion.div
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.94, y: 16 }}
+        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
         style={{
           width: '100%',
           maxWidth: 460,
-          borderRadius: 20,
+          borderRadius: 24,
           padding: '32px 28px',
           border: '1px solid var(--border-default)',
           background: 'var(--bg-surface)',
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
           position: 'relative',
           overflow: 'hidden',
         }}
         role="dialog"
       >
-        {/* Dekoratif arka plan ışığı */}
+        {/* Dekoratif arka plan ışığı (GPU hızlandırmalı) */}
         <div style={{
-          position: 'absolute', top: -80, right: -80,
+          position: 'absolute', top: -40, right: -40,
           width: 160, height: 160,
-          background: 'var(--accent-primary)',
-          filter: 'blur(80px)', opacity: 0.08,
+          background: 'radial-gradient(circle, var(--accent-primary-muted) 0%, transparent 70%)',
           pointerEvents: 'none'
         }} />
 
@@ -221,7 +255,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
               max={50}
               value={maxParticipants}
               onChange={(e) => setMaxParticipants(Number(e.target.value))}
-              style={{ width: '100%', accentColor: 'var(--accent-primary)', height: 16 }}
+              style={{ width: '100%', accentColor: 'var(--accent-primary)', height: 16, outline: 'none', cursor: 'pointer' }}
             />
           </div>
 
@@ -330,7 +364,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
             </div>
           </div>
         )}
-      </div>
+      </motion.div>
     </div>
   );
 }

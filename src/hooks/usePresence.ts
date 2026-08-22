@@ -11,25 +11,23 @@ const HEARTBEAT_INTERVAL = 2 * 60 * 1000; // 2 minutes
 export function usePresence() {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email;
+  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
   const idleTimer = useRef<NodeJS.Timeout | null>(null);
   const heartbeatTimer = useRef<NodeJS.Timeout | null>(null);
   const lastStatus = useRef<string | null>(null);
 
   const updateStatus = async (status: 'online' | 'away' | 'offline' | 'spy') => {
-    if (!userId || lastStatus.current === status) return;
+    // Misafir kullanıcılar için Firestore'da profil yok, güncelleme yapma
+    if (!userId || isGuest || lastStatus.current === status) return;
     
     try {
       const userRef = doc(db, 'users', userId);
-      // NOTE: We only update 'status' if it's not 'spy' (because spy is manual)
-      // Actually, if a user is manual 'spy', we shouldn't auto-set them to 'online'
-      // But we should track their 'lastSeen'
       
       const updateData: any = {
         lastSeen: serverTimestamp(),
       };
 
       // Only auto-update status if they aren't in 'spy' mode
-      // We'll trust the database value for 'spy'
       if (lastStatus.current !== 'spy') {
           updateData.status = status;
       }
@@ -37,11 +35,21 @@ export function usePresence() {
       await updateDoc(userRef, updateData);
       lastStatus.current = status;
     } catch (err) {
-      console.error('[Presence] Error updating status:', err);
+      // Sessizce geç — döküman yoksa (yeni kullanıcı) crash olmaz
+      console.warn('[Presence] Status update skipped:', err);
     }
   };
 
+  const lastActivityTime = useRef<number>(0);
+
   const resetIdleTimer = () => {
+    const now = Date.now();
+    // 10 saniyede en fazla 1 kez zamanlayıcıyı sıfırla (CPU tasarrufu)
+    if (now - lastActivityTime.current < 10000 && idleTimer.current) {
+      return;
+    }
+    lastActivityTime.current = now;
+
     if (idleTimer.current) clearTimeout(idleTimer.current);
     
     // If we were away/offline, go back to online
@@ -55,37 +63,38 @@ export function usePresence() {
   };
 
   useEffect(() => {
-    if (!userId) return;
+    // Misafir kullanıcılar için presence tracking gerekmez
+    if (!userId || isGuest) return;
 
     // Initial Online
     updateStatus('online');
 
     // Heartbeat for lastSeen
     heartbeatTimer.current = setInterval(() => {
-      if (userId) {
+      if (userId && !isGuest) {
         const userRef = doc(db, 'users', userId);
         updateDoc(userRef, { lastSeen: serverTimestamp() }).catch(() => {});
       }
     }, HEARTBEAT_INTERVAL);
 
-    // Activity Listeners
-    window.addEventListener('mousemove', resetIdleTimer);
-    window.addEventListener('keydown', resetIdleTimer);
-    window.addEventListener('click', resetIdleTimer);
-    window.addEventListener('scroll', resetIdleTimer);
+    const handleActivity = () => resetIdleTimer();
+
+    // Activity Listeners (passive for max performance)
+    window.addEventListener('mousemove', handleActivity, { passive: true });
+    window.addEventListener('keydown', handleActivity, { passive: true });
+    window.addEventListener('click', handleActivity, { passive: true });
+    window.addEventListener('scroll', handleActivity, { passive: true });
 
     resetIdleTimer();
 
     return () => {
       if (idleTimer.current) clearTimeout(idleTimer.current);
       if (heartbeatTimer.current) clearInterval(heartbeatTimer.current);
-      window.removeEventListener('mousemove', resetIdleTimer);
-      window.removeEventListener('keydown', resetIdleTimer);
-      window.removeEventListener('click', resetIdleTimer);
-      window.removeEventListener('scroll', resetIdleTimer);
-      
-      // We don't set 'offline' here because refresh/tab close would trigger it too often
-      // We rely on 'lastSeen' threshold for offline detection in the UI
+      window.removeEventListener('mousemove', handleActivity);
+      window.removeEventListener('keydown', handleActivity);
+      window.removeEventListener('click', handleActivity);
+      window.removeEventListener('scroll', handleActivity);
     };
-  }, [userId]);
+  }, [userId, isGuest]);
 }
+
