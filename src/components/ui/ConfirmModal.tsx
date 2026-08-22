@@ -40,13 +40,17 @@ export function ConfirmModal({
   const color = getVariantColor();
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.15, ease: 'easeOut' }}
       style={{
         position: 'fixed',
         inset: 0,
         backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
         zIndex: 9999,
         display: 'flex',
         alignItems: 'center',
@@ -56,24 +60,26 @@ export function ConfirmModal({
       onClick={onCancel}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.92, y: 16 }}
+        initial={{ opacity: 0, scale: 0.94, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.92, y: 16 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        exit={{ opacity: 0, scale: 0.94, y: 10 }}
+        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         style={{
           background: 'var(--bg-surface)',
           border: '1px solid var(--border-default)',
-          borderRadius: 28,
-          padding: '36px 28px 28px',
+          borderRadius: 24,
+          padding: '32px 28px 26px',
           width: '100%',
           maxWidth: 400,
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
+          boxShadow: '0 20px 50px rgba(0, 0, 0, 0.8)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
           textAlign: 'center',
           position: 'relative',
           overflow: 'hidden',
+          willChange: 'transform, opacity',
+          transform: 'translateZ(0)',
         }}
         onClick={e => e.stopPropagation()}
       >
@@ -163,6 +169,6 @@ export function ConfirmModal({
           </button>
         </div>
       </motion.div>
-    </div>
+    </motion.div>
   );
 }

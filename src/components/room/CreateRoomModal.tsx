@@ -146,7 +146,11 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
   };
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.15, ease: 'easeOut' }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -155,17 +159,17 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
         alignItems: 'center',
         justifyContent: 'center',
         padding: 24,
-        background: 'rgba(0,0,0,0.6)',
-        backdropFilter: 'blur(4px)',
+        background: 'rgba(0,0,0,0.65)',
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
-      className="animate-fade-in"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 16 }}
+        initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.94, y: 16 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        exit={{ opacity: 0, scale: 0.94, y: 12 }}
+        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         style={{
           width: '100%',
           maxWidth: 460,
@@ -176,6 +180,8 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
           position: 'relative',
           overflow: 'hidden',
+          willChange: 'transform, opacity',
+          transform: 'translateZ(0)',
         }}
         role="dialog"
       >
@@ -365,6 +371,6 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
           </div>
         )}
       </motion.div>
-    </div>
+    </motion.div>
   );
 }

@@ -100,8 +100,11 @@ export function ParticipantContextMenu({
         border: '1px solid var(--border-default)',
         borderRadius: 18,
         padding: '10px 0',
-        boxShadow: '0 24px 48px rgba(0,0,0,0.7), 0 0 0 1px rgba(245,158,11,0.08)',
-        backdropFilter: 'blur(16px)',
+        boxShadow: '0 24px 48px rgba(0,0,0,0.7)',
+        backdropFilter: 'blur(10px)',
+        WebkitBackdropFilter: 'blur(10px)',
+        willChange: 'transform, opacity',
+        transform: 'translateZ(0)',
       }}
       onMouseDown={e => e.stopPropagation()}
       onClick={e => e.stopPropagation()}

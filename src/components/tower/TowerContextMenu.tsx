@@ -113,10 +113,12 @@ export function TowerContextMenu({
         border: '1px solid rgba(255, 255, 255, 0.1)',
         borderRadius: 18,
         padding: '8px',
-        boxShadow: '0 20px 48px rgba(0, 0, 0, 0.6), 0 0 1px rgba(255,255,255,0.2)',
+        boxShadow: '0 20px 48px rgba(0, 0, 0, 0.6)',
         zIndex: 9999,
         color: '#fff',
         userSelect: 'none',
+        willChange: 'transform, opacity',
+        transform: 'translateZ(0)',
       }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.preventDefault()}

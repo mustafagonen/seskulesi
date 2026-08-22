@@ -56,7 +56,11 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
   };
 
   return (
-    <div
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.15, ease: 'easeOut' }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -69,25 +73,27 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
         justifyContent: 'center',
         padding: '24px',
         backgroundColor: 'rgba(0,0,0,0.7)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
+        backdropFilter: 'blur(6px)',
+        WebkitBackdropFilter: 'blur(6px)',
       }}
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.94, y: 16 }}
+        initial={{ opacity: 0, scale: 0.94, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.94, y: 16 }}
-        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+        exit={{ opacity: 0, scale: 0.94, y: 12 }}
+        transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         style={{
           width: '100%',
           maxWidth: '440px',
-          borderRadius: '28px',
-          padding: '36px 32px',
-          border: '1px solid rgba(16, 185, 129, 0.25)',
+          borderRadius: '24px',
+          padding: '32px 28px',
+          border: '1px solid var(--border-default)',
           position: 'relative',
           overflow: 'hidden',
           backgroundColor: 'var(--bg-surface)',
-          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6), 0 0 32px rgba(16, 185, 129, 0.15)',
+          boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
+          willChange: 'transform, opacity',
+          transform: 'translateZ(0)',
         }}
       >
         {/* Dekoratif GPU Işığı */}
@@ -259,6 +265,6 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
           </div>
         )}
       </motion.div>
-    </div>
+    </motion.div>
   );
 }
