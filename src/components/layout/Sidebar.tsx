@@ -24,6 +24,7 @@ import { CreateRoomModal } from '@/components/room/CreateRoomModal';
 import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
 import Tooltip from '@/components/ui/Tooltip';
 import { isSuper, hasPermission, getRoleColor, getRoleLabel, isPremiumUser } from '@/lib/roles';
+import { updateUserStatus } from '@/lib/user';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
@@ -57,7 +58,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
   const [showCreateRoom, setShowCreateRoom] = useState(false);
   const [showCreateGarden, setShowCreateGarden] = useState(false);
   const [userMember, setUserMember] = useState<any>(null);
-  const [status, setStatus] = useState<'online' | 'away' | 'spy'>('online');
+  const [status, setStatus] = useState<'online' | 'away' | 'dnd' | 'spy' | 'invisible'>('online');
   const [roomPresences, setRoomPresences] = useState<RoomPresence[]>([]);
 
   // Sağ tık menü durumları
@@ -248,10 +249,33 @@ export function Sidebar({ activeRoom }: SidebarProps) {
 
   const userIsSpeaking = participants.find(p => p.identity === session?.user?.id)?.isSpeaking;
 
-  const cycleStatus = () => {
-    const sequence: Array<'online' | 'away' | 'spy'> = ['online', 'away', 'spy'];
-    const next = sequence[(sequence.indexOf(status) + 1) % sequence.length];
+  // Kullanıcının Firestore'daki durumunu gerçek zamanlı dinle
+  useEffect(() => {
+    const userId = session?.user?.id || session?.user?.email;
+    if (!userId || userId.startsWith('guest_')) return;
+
+    const userRef = doc(db, 'users', userId);
+    const unsub = onSnapshot(userRef, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.status) {
+          setStatus(data.status);
+        }
+      }
+    });
+
+    return () => unsub();
+  }, [session?.user?.id, session?.user?.email]);
+
+  const cycleStatus = async () => {
+    const sequence: Array<'online' | 'away' | 'dnd' | 'spy'> = ['online', 'away', 'dnd', 'spy'];
+    const currentNormalized = (status === 'invisible' ? 'spy' : status) as 'online' | 'away' | 'dnd' | 'spy';
+    const next = sequence[(sequence.indexOf(currentNormalized) + 1) % sequence.length];
     setStatus(next);
+    const userId = session?.user?.id || session?.user?.email;
+    if (userId && !isGuest) {
+      await updateUserStatus(userId, next as any).catch(console.error);
+    }
   };
 
   // Aktif kule bilgilerini ve odalarını getir
@@ -736,7 +760,7 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                               {p.name} {p.isLocal && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>(Sen)</span>}
                               {steamPresences[p.identity]?.isPlaying && steamPresences[p.identity].gameName && (
                                 <span style={{ fontSize: 10, color: '#10B981', fontWeight: 700, marginLeft: 4 }}>
-                                  (🎮 {steamPresences[p.identity].gameName})
+                                  🎮 {steamPresences[p.identity].gameName}{steamPresences[p.identity].stateMessage ? ` (${steamPresences[p.identity].stateMessage})` : ''}
                                 </span>
                               )}
                             </span>
@@ -866,13 +890,15 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                       zIndex: 10
                     }}>
                        <div style={{
-                         width: 8, height: 8,
-                         borderRadius: '50%',
-                         background: userIsSpeaking ? '#22D3EE' : 
-                                     status === 'spy' ? '#A855F7' :
-                                     status === 'away' ? '#F59E0B' : '#10B981',
-                         boxShadow: userIsSpeaking ? '0 0 8px #22D3EEAA' : 'none'
-                       }} />
+                          width: 8, height: 8,
+                          borderRadius: '50%',
+                          background: userIsSpeaking ? '#22D3EE' : 
+                                      (status === 'spy' || status === 'invisible') ? '#A855F7' :
+                                      status === 'dnd' ? '#EF4444' :
+                                      status === 'away' ? '#F59E0B' : '#10B981',
+                          boxShadow: userIsSpeaking ? '0 0 8px #22D3EEAA' : 
+                                     (status === 'spy' || status === 'invisible') ? '0 0 6px #A855F7AA' : 'none'
+                        }} />
                     </div>
                   </div>
                 </div>
@@ -921,7 +947,8 @@ export function Sidebar({ activeRoom }: SidebarProps) {
                   >
                     {getRoleLabel(userMember?.role || 'cadet', session.user.email)} • {
                       userIsSpeaking ? <span style={{ color: '#22D3EE' }}>Konuşuyor</span> :
-                      status === 'spy' ? <span style={{ color: '#A855F7' }}>Casus Modu</span> :
+                      (status === 'spy' || status === 'invisible') ? <span style={{ color: '#A855F7' }}>Görünmez</span> :
+                      status === 'dnd' ? <span style={{ color: '#EF4444' }}>Rahatsız Etmeyin</span> :
                       status === 'away' ? <span style={{ color: '#F59E0B' }}>Uzakta</span> :
                       <span style={{ color: '#10B981' }}>Çevrimiçi</span>
                     }

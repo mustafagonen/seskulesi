@@ -9,7 +9,7 @@ import {
   CheckCircle2, AlertCircle, Terminal,
   Copy, Check, Gamepad2, ExternalLink, RefreshCw, Radio
 } from 'lucide-react';
-import { isNicknameUnique, updateUserNickname, updateUserSettings, validateNickname } from '@/lib/user';
+import { isNicknameUnique, updateUserNickname, updateUserSettings, updateUserStatus, validateNickname } from '@/lib/user';
 import { isPremiumUser } from '@/lib/roles';
 import { toast } from 'sonner';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -18,6 +18,8 @@ import { useTheme } from 'next-themes';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { CustomSelect } from '@/components/ui/CustomSelect';
 import { getSteamPresence } from '@/lib/steam';
+import { doc, onSnapshot } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 import type { SteamGamePresence } from '@/types';
 
 type Tab = 'hesap' | 'ses' | 'gorunum' | 'steam';
@@ -63,6 +65,24 @@ export default function ProfilePage() {
     if ((session?.user as any)?.status) {
       setUserStatus((session?.user as any).status);
     }
+
+    const userId = session?.user?.id || session?.user?.email;
+    if (!userId || userId.startsWith('guest_')) return;
+
+    const userRef = doc(db, 'users', userId);
+    const unsub = onSnapshot(userRef, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.status) {
+          setUserStatus(data.status);
+        }
+        if (data.settings) {
+          setSettings(data.settings);
+        }
+      }
+    });
+
+    return () => unsub();
   }, [session]);
 
   // Nickname Uniqueness Check
@@ -398,6 +418,70 @@ export default function ProfilePage() {
                       </div>
                       
                       <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 12 }}>Takma adınız Ses Kulesi topluluğu içerisinde görünen isminizdir.</p>
+                    </div>
+
+                    {/* Çevrimiçi Durum Seçimi */}
+                    <div style={{ marginTop: 24, padding: '24px', background: 'rgba(255,255,255,0.02)', borderRadius: 20, border: '1px solid var(--border-subtle)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                        <div style={{
+                          width: 10, height: 10, borderRadius: '50%',
+                          background: userStatus === 'spy' || userStatus === 'invisible' ? '#A855F7' :
+                                      userStatus === 'dnd' ? '#EF4444' :
+                                      userStatus === 'away' ? '#F59E0B' : '#10B981',
+                          boxShadow: `0 0 10px ${
+                            userStatus === 'spy' || userStatus === 'invisible' ? '#A855F7AA' :
+                            userStatus === 'dnd' ? '#EF4444AA' :
+                            userStatus === 'away' ? '#F59E0BAA' : '#10B981AA'
+                          }`,
+                        }} />
+                        <span style={{ fontSize: 13, fontWeight: 800, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
+                          Çevrimiçi Durum Tercihi
+                        </span>
+                      </div>
+                      <p style={{ color: 'var(--text-secondary)', fontSize: 13, margin: '0 0 16px 0' }}>
+                        Kulenin ve arkadaşlarınızın sizi hangi durumda göreceğini belirleyin.
+                      </p>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                        {[
+                          { id: 'online', label: 'Çevrimiçi', desc: 'Aktif ve odalara katılabilir', color: '#10B981' },
+                          { id: 'away', label: 'Uzakta', desc: 'Boşta veya meşgul görünür', color: '#F59E0B' },
+                          { id: 'dnd', label: 'Rahatsız Etmeyin', desc: 'Meşgul, bildirimler sessizde', color: '#EF4444' },
+                          { id: 'spy', label: 'Görünmez (Casus)', desc: 'Çevrimdışı görünür, odalara girebilir', color: '#A855F7' },
+                        ].map((st) => {
+                          const isSelected = userStatus === st.id || (st.id === 'spy' && userStatus === 'invisible');
+                          return (
+                            <div
+                              key={st.id}
+                              onClick={async () => {
+                                setUserStatus(st.id);
+                                const uid = session?.user?.id || session?.user?.email;
+                                if (uid && !uid.startsWith('guest_')) {
+                                  await updateUserStatus(uid, st.id as any);
+                                  toast.success(`Durumunuz "${st.label}" olarak güncellendi.`);
+                                }
+                              }}
+                              style={{
+                                padding: '16px',
+                                borderRadius: 16,
+                                background: isSelected ? 'rgba(255,255,255,0.06)' : 'var(--bg-elevated)',
+                                border: isSelected ? `2px solid ${st.color}` : '1px solid var(--border-subtle)',
+                                cursor: 'pointer',
+                                transition: 'all 0.18s ease',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 6,
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <div style={{ width: 8, height: 8, borderRadius: '50%', background: st.color }} />
+                                <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text-primary)' }}>{st.label}</span>
+                              </div>
+                              <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{st.desc}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 </motion.div>

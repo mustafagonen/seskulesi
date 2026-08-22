@@ -44,7 +44,7 @@ export function canManage(actorRole: TowerRole, targetRole: TowerRole, actorEmai
 /**
  * Bir aksiyon için yetki kontrolü yapar.
  */
-export function hasPermission(role: TowerRole, action: 'manage' | 'kick' | 'punish' | 'create_garden' | 'create_room' | 'speak' | 'enter_room' | 'write_chat', actorEmail?: string | null): boolean {
+export function hasPermission(role: TowerRole, action: 'manage' | 'kick' | 'punish' | 'create_garden' | 'create_room' | 'speak' | 'enter_room' | 'write_chat' | 'delete_messages', actorEmail?: string | null): boolean {
   if (isSuper(actorEmail)) return true;
 
   switch (action) {
@@ -54,6 +54,7 @@ export function hasPermission(role: TowerRole, action: 'manage' | 'kick' | 'puni
       return ROLE_PRIORITY[role] >= 3; // Commander (3) ve Founder (4)
     case 'create_garden':
     case 'create_room':
+    case 'delete_messages':
       return ROLE_PRIORITY[role] >= 2; // Officer ve üzeri
     case 'enter_room':
     case 'write_chat':

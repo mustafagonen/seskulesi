@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import type { SteamGamePresence } from '@/types';
 
-// In-memory cache for 30s to prevent spamming Steam
+// In-memory cache for 15s to prevent spamming Steam while keeping real-time updates
 const presenceCache = new Map<string, { data: SteamGamePresence; expires: number }>();
 
 function extractTagValue(xml: string, tag: string): string | null {
-  const cdataRegex = new RegExp(`<${tag}><!\\[CDATA\\[(.*?)\\]\\]><\\/${tag}>`, 'i');
+  const cdataRegex = new RegExp(`<${tag}><!\\[CDATA\\[(.*?)\\]\\]><\\/${tag}>`, 'is');
   const cdataMatch = xml.match(cdataRegex);
   if (cdataMatch && cdataMatch[1]) return cdataMatch[1].trim();
 
-  const standardRegex = new RegExp(`<${tag}>([^<]+)<\\/${tag}>`, 'i');
+  const standardRegex = new RegExp(`<${tag}>([^<]+)<\\/${tag}>`, 'is');
   const match = xml.match(standardRegex);
   return match && match[1] ? match[1].trim() : null;
 }
@@ -22,11 +22,13 @@ function normalizeSteamInput(input: string): { type: 'profiles' | 'id'; value: s
   // If full URL:
   if (cleaned.includes('steamcommunity.com/profiles/')) {
     const parts = cleaned.split('steamcommunity.com/profiles/');
-    return { type: 'profiles', value: parts[1].replace('/', '') };
+    const val = parts[1].replace(/\/+$/g, '').trim();
+    return { type: 'profiles', value: val };
   }
   if (cleaned.includes('steamcommunity.com/id/')) {
     const parts = cleaned.split('steamcommunity.com/id/');
-    return { type: 'id', value: parts[1].replace('/', '') };
+    const val = parts[1].replace(/\/+$/g, '').trim();
+    return { type: 'id', value: val };
   }
 
   // If numeric and 17 digits -> Steam64 ID
@@ -53,9 +55,9 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
     const res = await fetch(steamXmlUrl, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        'Accept': 'text/xml,application/xml',
+        'Accept': 'text/xml,application/xml,text/plain',
       },
-      next: { revalidate: 30 },
+      cache: 'no-store',
     });
 
     if (!res.ok) {
@@ -66,7 +68,6 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
 
     const onlineState = extractTagValue(xml, 'onlineState');
     const gameExtraInfo = extractTagValue(xml, 'gameExtraInfo');
-    const stateMessage = extractTagValue(xml, 'stateMessage')?.replace(/<br\s*\/?>/gi, ' - ');
     const gameLink = extractTagValue(xml, 'gameLink');
     const gameIcon = extractTagValue(xml, 'gameIcon');
     const gameLogo = extractTagValue(xml, 'gameLogo');
@@ -74,6 +75,23 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
     const personaName = extractTagValue(xml, 'steamID');
     const customURL = extractTagValue(xml, 'customURL');
     const steamID64 = extractTagValue(xml, 'steamID64') || (normalized.type === 'profiles' ? normalized.value : '');
+
+    // Parse state message and detail lines (e.g. Lobide - Rekabetçi)
+    const rawState = extractTagValue(xml, 'stateMessage') || '';
+    const unescapedState = rawState
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&amp;/g, '&')
+      .replace(/<br\s*\/?>/gi, '\n');
+
+    const stateLines = unescapedState.split('\n').map(l => l.trim()).filter(Boolean);
+    const detailLines = stateLines.filter(l => 
+      !/^in-game$/i.test(l) && 
+      !/^online$/i.test(l) && 
+      !/^offline$/i.test(l) &&
+      l !== gameExtraInfo
+    );
+    const stateMessage = detailLines.length > 0 ? detailLines.join(' - ') : undefined;
 
     // Extract App ID from gameLink (e.g. https://store.steampowered.com/app/730)
     let gameId: string | undefined;
@@ -93,7 +111,7 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
 
     const presence: SteamGamePresence = {
       isPlaying,
-      gameName: gameExtraInfo || undefined,
+      gameName: gameExtraInfo || (isPlaying ? 'Oyunda' : undefined),
       gameId: gameId || undefined,
       gameHeaderUrl,
       gameLogoUrl: gameLogo || undefined,
@@ -101,11 +119,11 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
       serverIp: serverIp || undefined,
       personaName: personaName || undefined,
       profileUrl,
-      stateMessage: stateMessage || undefined,
+      stateMessage,
       lastUpdated: Date.now(),
     };
 
-    presenceCache.set(cacheKey, { data: presence, expires: Date.now() + 30000 });
+    presenceCache.set(cacheKey, { data: presence, expires: Date.now() + 15000 });
     return presence;
   } catch (error) {
     console.error('Steam presence fetch failed:', error);
@@ -113,7 +131,7 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
       isPlaying: false,
       lastUpdated: Date.now(),
     };
-    presenceCache.set(cacheKey, { data: fallback, expires: Date.now() + 15000 });
+    presenceCache.set(cacheKey, { data: fallback, expires: Date.now() + 10000 });
     return fallback;
   }
 }

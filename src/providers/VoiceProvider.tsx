@@ -434,22 +434,53 @@ function VoiceSync({
     return () => unsub();
   }, [activeTowerId, setSteamPresences]);
 
-  // Steam Game Presence polling for local user
+  // Steam Game Presence polling for local user (Live from Firestore)
   const localSteamPresenceRef = useRef<SteamGamePresence | null>(null);
+  const [liveSteamId, setLiveSteamId] = useState<string>(userSettings?.steamId || '');
+  const [liveShowSteam, setLiveShowSteam] = useState<boolean>(userSettings?.showSteamPresence !== false);
+
   useEffect(() => {
-    if (!userSettings?.steamId || userSettings?.showSteamPresence === false) {
+    const userId = session?.user?.id || session?.user?.email;
+    if (!userId || userId.startsWith('guest_')) return;
+
+    const unsub = onSnapshot(doc(db, 'users', userId), (snap) => {
+      if (snap.exists()) {
+        const s = snap.data().settings;
+        if (s) {
+          setLiveSteamId(s.steamId || '');
+          setLiveShowSteam(s.showSteamPresence !== false);
+        }
+      }
+    });
+    return () => unsub();
+  }, [session?.user?.id, session?.user?.email]);
+
+  useEffect(() => {
+    if (!liveSteamId || !liveShowSteam) {
       localSteamPresenceRef.current = null;
       return;
     }
 
     const fetchMySteam = async () => {
       try {
-        const presence = await getSteamPresence(userSettings.steamId);
+        const presence = await getSteamPresence(liveSteamId);
         if (presence) {
           localSteamPresenceRef.current = presence;
           const myId = session?.user?.id || session?.user?.email || '';
-          if (myId) {
-            setSteamPresences(prev => ({ ...prev, [myId]: presence }));
+          const localIdentity = localParticipant?.identity;
+          
+          setSteamPresences(prev => {
+            const next = { ...prev };
+            if (myId) next[myId] = presence;
+            if (localIdentity) next[localIdentity] = presence;
+            return next;
+          });
+
+          // Aktif odada ise presence dokümanını da güncelle
+          const userId = session?.user?.id || session?.user?.email;
+          if (activeRoomId && activeTowerId && userId) {
+            const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
+            updateDoc(doc(db, 'roomPresences', presenceId), { steamPresence: presence }).catch(() => {});
           }
         }
       } catch (err) {
@@ -458,9 +489,9 @@ function VoiceSync({
     };
 
     fetchMySteam();
-    const interval = setInterval(fetchMySteam, 60000); // 60 saniyede bir güncelle
+    const interval = setInterval(fetchMySteam, 30000); // 30 saniyede bir güncelle
     return () => clearInterval(interval);
-  }, [userSettings?.steamId, userSettings?.showSteamPresence, session?.user, setSteamPresences]);
+  }, [liveSteamId, liveShowSteam, session?.user?.id, session?.user?.email, localParticipant?.identity, activeRoomId, activeTowerId, setSteamPresences]);
 
   // Presence Sync to Firestore — Doküman oluştur ve odadan ayrılınca sil
   useEffect(() => {

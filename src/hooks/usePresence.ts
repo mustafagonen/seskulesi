@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, updateDoc, onSnapshot, serverTimestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useSession } from 'next-auth/react';
 
@@ -14,28 +14,42 @@ export function usePresence() {
   const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
   const idleTimer = useRef<NodeJS.Timeout | null>(null);
   const heartbeatTimer = useRef<NodeJS.Timeout | null>(null);
-  const lastStatus = useRef<string | null>(null);
+  const currentStatusRef = useRef<string>('online');
+
+  // Firestore'daki kullanıcının durumunu dinle
+  useEffect(() => {
+    if (!userId || isGuest) return;
+    const userRef = doc(db, 'users', userId);
+    const unsub = onSnapshot(userRef, (snap) => {
+      if (snap.exists()) {
+        const data = snap.data();
+        if (data.status) {
+          currentStatusRef.current = data.status;
+        }
+      }
+    });
+    return () => unsub();
+  }, [userId, isGuest]);
 
   const updateStatus = async (status: 'online' | 'away' | 'offline' | 'spy') => {
     // Misafir kullanıcılar için Firestore'da profil yok, güncelleme yapma
-    if (!userId || isGuest || lastStatus.current === status) return;
+    if (!userId || isGuest) return;
     
+    // Kullanıcı manuel olarak 'spy' (görünmez) veya 'dnd' seçtiyse otomatik değiştirme
+    if (currentStatusRef.current === 'spy' || currentStatusRef.current === 'dnd') {
+      return;
+    }
+    
+    if (currentStatusRef.current === status) return;
+
     try {
       const userRef = doc(db, 'users', userId);
-      
-      const updateData: any = {
+      await updateDoc(userRef, {
+        status,
         lastSeen: serverTimestamp(),
-      };
-
-      // Only auto-update status if they aren't in 'spy' mode
-      if (lastStatus.current !== 'spy') {
-          updateData.status = status;
-      }
-
-      await updateDoc(userRef, updateData);
-      lastStatus.current = status;
+      });
+      currentStatusRef.current = status;
     } catch (err) {
-      // Sessizce geç — döküman yoksa (yeni kullanıcı) crash olmaz
       console.warn('[Presence] Status update skipped:', err);
     }
   };
@@ -52,22 +66,22 @@ export function usePresence() {
 
     if (idleTimer.current) clearTimeout(idleTimer.current);
     
-    // If we were away/offline, go back to online
-    if (lastStatus.current === 'away') {
+    // Sadece 'away' durumundaysa ve kullanıcı hareket ederse tekrar 'online' yap
+    if (currentStatusRef.current === 'away') {
       updateStatus('online');
     }
 
     idleTimer.current = setTimeout(() => {
-      updateStatus('away');
+      // Sadece 'online' durumundaysa zaman aşımında 'away' yap
+      if (currentStatusRef.current === 'online') {
+        updateStatus('away');
+      }
     }, IDLE_TIMEOUT);
   };
 
   useEffect(() => {
     // Misafir kullanıcılar için presence tracking gerekmez
     if (!userId || isGuest) return;
-
-    // Initial Online
-    updateStatus('online');
 
     // Heartbeat for lastSeen
     heartbeatTimer.current = setInterval(() => {
@@ -97,4 +111,3 @@ export function usePresence() {
     };
   }, [userId, isGuest]);
 }
-

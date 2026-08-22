@@ -114,6 +114,17 @@ export async function updateUserNickname(uid: string, nickname: string): Promise
 }
 
 /**
+ * Update user status (online, away, dnd, spy/invisible)
+ */
+export async function updateUserStatus(uid: string, status: UserStatus): Promise<void> {
+  const userRef = doc(db, 'users', uid);
+  await setDoc(userRef, { 
+    status,
+    updatedAt: serverTimestamp() 
+  }, { merge: true });
+}
+
+/**
  * Update user settings
  */
 export async function updateUserSettings(uid: string, settings: Partial<UserSettings>): Promise<void> {

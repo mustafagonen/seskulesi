@@ -12,7 +12,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   collection, onSnapshot, query, where, doc, addDoc, serverTimestamp, orderBy, limit,
-  getDoc, updateDoc, deleteDoc, getDocs, increment, setDoc
+  getDoc, updateDoc, deleteDoc, getDocs, increment, setDoc, writeBatch
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import type { RoomMessage, TowerMember } from '@/types';
@@ -35,6 +35,11 @@ import {
   Sparkles,
   Info,
   LogOut,
+  Trash2,
+  CheckSquare,
+  Check,
+  X,
+  Send,
 } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
@@ -507,8 +512,14 @@ function RoomInner({
           </div>
         </div>
         {showChat && (
-          <div style={{ width: 300, borderLeft: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)', flexShrink: 0 }}>
-            <RoomChat roomId={roomId} participantName={participantName} />
+          <div style={{ width: 320, borderLeft: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)', flexShrink: 0 }}>
+            <RoomChat 
+              roomId={roomId} 
+              participantName={participantName} 
+              userRole={userMember?.role}
+              userEmail={session?.user?.email}
+              userId={session?.user?.id || session?.user?.email}
+            />
           </div>
         )}
       </div>
@@ -700,7 +711,7 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
         </span>
         {isPlaying && (
           <span style={{
-            fontSize: 10,
+            fontSize: 10.5,
             fontWeight: 700,
             color: '#10B981',
             textAlign: 'center',
@@ -710,7 +721,7 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
             maxWidth: '100%',
             marginTop: 2,
           }}>
-            (🎮 {steamPresence.gameName})
+            🎮 {steamPresence.gameName}{steamPresence.stateMessage ? ` (${steamPresence.stateMessage})` : ''}
           </span>
         )}
         {isLocal && <span style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 2 }}>Sen</span>}
@@ -721,11 +732,30 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
 
 
 
-function RoomChat({ roomId, participantName }: { roomId: string; participantName: string }) {
+function RoomChat({ 
+  roomId, 
+  participantName,
+  userRole,
+  userEmail,
+  userId
+}: { 
+  roomId: string; 
+  participantName: string;
+  userRole?: string;
+  userEmail?: string | null;
+  userId?: string | null;
+}) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  // Silme & Çoklu Seçim Durumu
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedMsgIds, setSelectedMsgIds] = useState<string[]>([]);
+  const [deleting, setDeleting] = useState(false);
+
+  const canDeleteAny = hasPermission((userRole as any) || 'cadet', 'delete_messages', userEmail);
 
   useEffect(() => {
     const q = query(collection(db, 'rooms', roomId, 'messages'), orderBy('createdAt', 'asc'), limit(100));
@@ -739,27 +769,255 @@ function RoomChat({ roomId, participantName }: { roomId: string; participantName
     if (!input.trim() || sending) return;
     setSending(true);
     try {
-      await addDoc(collection(db, 'rooms', roomId, 'messages'), { roomId, senderName: participantName, content: input.trim(), createdAt: serverTimestamp(), type: 'text' });
+      await addDoc(collection(db, 'rooms', roomId, 'messages'), { 
+        roomId, 
+        senderId: userId || '',
+        senderEmail: userEmail || '',
+        senderName: participantName, 
+        content: input.trim(), 
+        createdAt: serverTimestamp(), 
+        type: 'text' 
+      });
       setInput('');
     } finally { setSending(false); }
   };
 
+  // Tekli Mesaj Silme
+  const handleDeleteSingle = async (msgId: string) => {
+    try {
+      await deleteDoc(doc(db, 'rooms', roomId, 'messages', msgId));
+      toast.success('Mesaj silindi.');
+    } catch (err) {
+      console.error('Mesaj silinemedi:', err);
+      toast.error('Mesaj silinirken hata oluştu.');
+    }
+  };
+
+  // Çoklu Mesaj Silme (Batch)
+  const handleDeleteSelected = async () => {
+    if (selectedMsgIds.length === 0 || deleting) return;
+    setDeleting(true);
+    try {
+      const batch = writeBatch(db);
+      selectedMsgIds.forEach((id) => {
+        batch.delete(doc(db, 'rooms', roomId, 'messages', id));
+      });
+      await batch.commit();
+      toast.success(`${selectedMsgIds.length} mesaj silindi.`);
+      setSelectedMsgIds([]);
+      setSelectionMode(false);
+    } catch (err) {
+      console.error('Mesajlar silinemedi:', err);
+      toast.error('Mesajlar silinemedi.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedMsgIds(prev => 
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const selectAll = () => {
+    if (selectedMsgIds.length === messages.length) {
+      setSelectedMsgIds([]);
+    } else {
+      setSelectedMsgIds(messages.map(m => m.id));
+    }
+  };
+
   return (
     <>
-      <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', gap: 8 }}><MessageSquare size={15} color="var(--accent-primary)" /><span style={{ fontSize: 13, fontWeight: 600 }}>Sohbet</span></div>
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px' }}>
-        {messages.map(msg => (
-          <div key={msg.id} style={{ marginBottom: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
-              <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--accent-primary)' }}>{msg.senderName}</span>
-            </div>
-            <p style={{ fontSize: 13, color: 'var(--text-primary)', margin: 0 }}>{msg.content}</p>
+      <div style={{ 
+        padding: '12px 14px', 
+        borderBottom: '1px solid var(--border-subtle)', 
+        display: 'flex', 
+        alignItems: 'center', 
+        justifyContent: 'space-between',
+        flexShrink: 0 
+      }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <MessageSquare size={15} color="var(--accent-primary)" />
+          <span style={{ fontSize: 13, fontWeight: 600 }}>Sohbet</span>
+          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({messages.length})</span>
+        </div>
+
+        {canDeleteAny && (
+          <button
+            onClick={() => {
+              setSelectionMode(!selectionMode);
+              setSelectedMsgIds([]);
+            }}
+            className={`btn btn-sm ${selectionMode ? 'btn-secondary' : 'btn-ghost'}`}
+            style={{ fontSize: 11, padding: '3px 8px', display: 'flex', alignItems: 'center', gap: 4 }}
+          >
+            {selectionMode ? <X size={12} /> : <CheckSquare size={12} />}
+            <span>{selectionMode ? 'İptal' : 'Yönet'}</span>
+          </button>
+        )}
+      </div>
+
+      {/* Çoklu Silme Barı */}
+      {selectionMode && (
+        <div style={{
+          padding: '6px 12px',
+          background: 'rgba(239, 68, 68, 0.08)',
+          borderBottom: '1px solid rgba(239, 68, 68, 0.2)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          zIndex: 10
+        }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-primary)' }}>
+              {selectedMsgIds.length} seçildi
+            </span>
+            <button 
+              onClick={selectAll} 
+              className="btn btn-ghost btn-sm"
+              style={{ fontSize: 10.5, padding: '2px 4px' }}
+            >
+              {selectedMsgIds.length === messages.length ? 'Temizle' : 'Tümü'}
+            </button>
           </div>
-        ))}
+
+          <button
+            onClick={handleDeleteSelected}
+            disabled={selectedMsgIds.length === 0 || deleting}
+            className="btn btn-danger btn-sm"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 4,
+              padding: '3px 8px',
+              fontSize: 11,
+              fontWeight: 700,
+              opacity: selectedMsgIds.length === 0 ? 0.5 : 1
+            }}
+          >
+            <Trash2 size={12} />
+            <span>Sil ({selectedMsgIds.length})</span>
+          </button>
+        </div>
+      )}
+
+      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        {messages.map(msg => {
+          const isMe = msg.senderId === userId || msg.senderName === participantName;
+          const isSelected = selectedMsgIds.includes(msg.id);
+          const canDeleteThis = canDeleteAny || isMe;
+
+          return (
+            <div 
+              key={msg.id} 
+              style={{ 
+                display: 'flex', 
+                alignItems: 'flex-start',
+                gap: 8,
+                padding: selectionMode ? '4px 6px' : '0',
+                borderRadius: 8,
+                background: isSelected ? 'rgba(239, 68, 68, 0.08)' : 'transparent',
+                cursor: selectionMode ? 'pointer' : 'default',
+                transition: 'background 0.15s ease'
+              }}
+              onClick={() => {
+                if (selectionMode) toggleSelect(msg.id);
+              }}
+            >
+              {/* Checkbox */}
+              {selectionMode && (
+                <div style={{ alignSelf: 'center', flexShrink: 0 }}>
+                  <div style={{
+                    width: 15,
+                    height: 15,
+                    borderRadius: 4,
+                    border: isSelected ? '2px solid #EF4444' : '2px solid var(--border-subtle)',
+                    background: isSelected ? '#EF4444' : 'transparent',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#fff',
+                    fontSize: 8
+                  }}>
+                    {isSelected && <Check size={10} strokeWidth={3} />}
+                  </div>
+                </div>
+              )}
+
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 2 }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: isMe ? 'var(--accent-primary)' : 'var(--text-secondary)' }}>
+                    {msg.senderName}
+                  </span>
+                  {!selectionMode && canDeleteThis && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDeleteSingle(msg.id);
+                      }}
+                      title="Mesajı Sil"
+                      className="btn btn-icon btn-ghost"
+                      style={{
+                        width: 20,
+                        height: 20,
+                        borderRadius: 4,
+                        color: '#EF4444',
+                        background: 'rgba(239, 68, 68, 0.08)',
+                        opacity: 0.6,
+                        transition: 'opacity 0.15s',
+                        padding: 0
+                      }}
+                      onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
+                      onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.6')}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  )}
+                </div>
+                <p style={{ fontSize: 13, color: 'var(--text-primary)', margin: 0, wordBreak: 'break-word', lineHeight: 1.4 }}>
+                  {msg.content}
+                </p>
+              </div>
+            </div>
+          );
+        })}
+        {messages.length === 0 && (
+          <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.3, gap: 8 }}>
+            <MessageSquare size={24} />
+            <span style={{ fontSize: 12 }}>Henüz mesaj yok</span>
+          </div>
+        )}
         <div ref={bottomRef} />
       </div>
+
       <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 8 }}>
-        <input type="text" value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && sendMessage()} placeholder="Mesaj yaz..." style={{ flex: 1, background: 'var(--bg-elevated)', border: 'none', borderRadius: 8, padding: '8px 12px', fontSize: 13, color: 'var(--text-primary)' }} />
+        <input 
+          type="text" 
+          value={input} 
+          onChange={e => setInput(e.target.value)} 
+          onKeyDown={e => e.key === 'Enter' && sendMessage()} 
+          placeholder="Mesaj yaz..." 
+          style={{ 
+            flex: 1, 
+            background: 'var(--bg-elevated)', 
+            border: 'none', 
+            borderRadius: 8, 
+            padding: '8px 12px', 
+            fontSize: 13, 
+            color: 'var(--text-primary)',
+            outline: 'none'
+          }} 
+        />
+        <button 
+          onClick={sendMessage}
+          disabled={!input.trim() || sending}
+          className="btn btn-primary btn-sm"
+          style={{ padding: '0 12px', borderRadius: 8 }}
+        >
+          <Send size={13} />
+        </button>
       </div>
     </>
   );

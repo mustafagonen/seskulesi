@@ -12,8 +12,8 @@ export function HomeRedirect() {
   const router = useRouter();
 
   useEffect(() => {
-    if (status === 'authenticated' && session) {
-      router.push('/lobby');
+    if (status === 'authenticated' && session?.user) {
+      router.replace('/lobby');
     }
   }, [session, status, router]);
 
