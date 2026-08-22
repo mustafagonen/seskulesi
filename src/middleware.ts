@@ -1,15 +1,23 @@
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-// NOTE: next-auth v4 middleware is different from v5.
-// We handle protection in layouts/pages directly.
-// This middleware only handles basic routing.
-export async function middleware(request: NextRequest) {
+export function middleware(request: NextRequest) {
+  const { pathname } = request.nextUrl;
+
+  // Sadece ana sayfadayken (/) oturum kontrolü yap
+  if (pathname === '/') {
+    const hasSession =
+      request.cookies.has('next-auth.session-token') ||
+      request.cookies.has('__Secure-next-auth.session-token');
+
+    if (hasSession) {
+      return NextResponse.redirect(new URL('/lobby', request.url));
+    }
+  }
+
   return NextResponse.next();
 }
 
 export const config = {
-  matcher: [],
+  matcher: ['/'],
 };

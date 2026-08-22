@@ -1,5 +1,8 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
 import { Mic, Shield, Zap, Users, MessageSquare, ArrowRight, Star, type LucideIcon } from 'lucide-react';
 import { Logo } from '@/components/ui/Logo';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -7,7 +10,12 @@ import { WaveVisualizer } from '@/components/landing/WaveVisualizer';
 import { NavSessionActions, HeroSessionActions, BottomSessionActions } from '@/components/landing/HomeSessionActions';
 import { HomeRedirect } from '@/components/auth/HomeRedirect';
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const session = await getServerSession(authOptions);
+  if (session?.user) {
+    redirect('/lobby');
+  }
+
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-primary)' }}>
       <HomeRedirect />
