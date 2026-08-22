@@ -24,11 +24,12 @@ export function AmnestyNotification() {
 
   const userId = session?.user?.id || session?.user?.email || '';
   const userEmail = session?.user?.email;
+  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
   const userIsSuper = isSuper(userEmail);
 
   // Aktif kuledeki üyelik rolünü dinle
   useEffect(() => {
-    if (!activeTowerId || !userId) {
+    if (!activeTowerId || !userId || isGuest) {
       setCurrentUserMember(null);
       return;
     }

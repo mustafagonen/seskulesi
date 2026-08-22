@@ -289,7 +289,7 @@ function RoomInner({
   // Mikrofon izni uyarı banner göster mi?
   const showMicBanner = micPermission === 'denied';
 
-  // Sound notifications
+  // Sound notifications (sadece katılımcı listesi değiştiğinde)
   useEffect(() => {
     const currentIds = participants.map(p => p.identity);
     const prevIds = prevParticipantsRef.current;
@@ -300,7 +300,7 @@ function RoomInner({
       if (left.length > 0) playLeaveSound();
     }
     prevParticipantsRef.current = currentIds;
-  }, [participants, participantId]);
+  }, [participants.map(p => p.identity).join(','), participantId]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {

@@ -389,20 +389,27 @@ function VoiceSync({
   const { activeTowerId } = useTower();
   const userSettings = (session?.user as any)?.settings;
 
+  const prevSignatureRef = useRef<string>('');
   useEffect(() => {
-    setParticipants(participants);
+    // Sadece katılımcı listesi veya mute/speaking durumları gerçekten değiştiğinde state güncelle
+    const signature = participants.map(p => `${p.identity}_${p.isSpeaking ? '1' : '0'}_${p.isMicrophoneEnabled ? '1' : '0'}`).join('|');
+    if (prevSignatureRef.current !== signature) {
+      prevSignatureRef.current = signature;
+      setParticipants(participants);
+    }
   }, [participants, setParticipants]);
 
-  // Kişi bazlı ses seviyelerini remote katılımcılara uygula
+  // Kişi bazlı ses seviyelerini remote katılımcılara uygula (sadece değiştiğinde)
+  const lastAppliedVolumesRef = useRef<Record<string, number>>({});
   useEffect(() => {
     participants.forEach(p => {
       if (p.isLocal) return;
       const vol = participantVolumes[p.identity];
-      if (vol !== undefined) {
+      if (vol !== undefined && lastAppliedVolumesRef.current[p.identity] !== vol) {
         try {
-          // HTMLMediaElement.volume strictly requires value between 0.0 and 1.0
           const clamped = Math.min(1, Math.max(0, Number(vol) / 100));
           (p as RemoteParticipant).setVolume(clamped);
+          lastAppliedVolumesRef.current[p.identity] = vol;
         } catch (err) {
           console.warn('[VoiceSync] Failed to set participant volume:', err);
         }
@@ -451,7 +458,7 @@ function VoiceSync({
     };
 
     fetchMySteam();
-    const interval = setInterval(fetchMySteam, 40000); // 40 saniyede bir güncelle
+    const interval = setInterval(fetchMySteam, 60000); // 60 saniyede bir güncelle
     return () => clearInterval(interval);
   }, [userSettings?.steamId, userSettings?.showSteamPresence, session?.user, setSteamPresences]);
 
@@ -472,7 +479,6 @@ function VoiceSync({
       photoURL: session.user.image || '',
       isMuted: isMicMuted,
       isDeafened,
-      isSpeaking: localParticipant?.isSpeaking ?? false,
       lastSeen: serverTimestamp(),
     };
     if (localSteamPresenceRef.current) {
@@ -486,7 +492,7 @@ function VoiceSync({
     };
   }, [activeRoomId, activeTowerId, session?.user?.id, session?.user?.email]);
 
-  // Mute / Speaking / Deafen durumlarını Firestore presence dokümanına anlık yansıt
+  // Sadece isMicMuted veya isDeafened değiştiğinde Firestore presence dokümanını güncelle
   useEffect(() => {
     if (!activeRoomId || !activeTowerId || !session?.user) return;
 
@@ -497,7 +503,6 @@ function VoiceSync({
     const patch: any = {
       isMuted: isMicMuted,
       isDeafened,
-      isSpeaking: localParticipant?.isSpeaking ?? false,
       lastSeen: serverTimestamp(),
     };
     if (localSteamPresenceRef.current) {
@@ -505,7 +510,7 @@ function VoiceSync({
     }
 
     updateDoc(presenceRef, patch).catch(() => {});
-  }, [activeRoomId, activeTowerId, session?.user, isMicMuted, isDeafened, localParticipant?.isSpeaking]);
+  }, [activeRoomId, activeTowerId, session?.user?.id, isMicMuted, isDeafened]);
 
   // Mikrofonu sadece gerçek mute durumuna göre aç/kapat — deafen etkilememeli
   useEffect(() => {
