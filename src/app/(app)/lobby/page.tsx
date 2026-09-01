@@ -258,10 +258,18 @@ function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: numbe
   const [voiceCount, setVoiceCount] = useState(0);
 
   // Real-time voice participant count
+  // Client-side filtre: lastSeen'i 5 dakikadan eski olanları stale kabul edip sayma
   useEffect(() => {
     const q = query(collection(db, 'roomPresences'), where('towerId', '==', tower.id));
     return onSnapshot(q, (snap) => {
-      setVoiceCount(snap.size);
+      const cutoff = Date.now() - 5 * 60 * 1000;
+      const active = snap.docs.filter((d) => {
+        const lastSeen = d.data().lastSeen;
+        if (!lastSeen) return false;
+        const ms = lastSeen.toMillis ? lastSeen.toMillis() : Number(lastSeen);
+        return ms >= cutoff;
+      });
+      setVoiceCount(active.length);
     });
   }, [tower.id]);
 

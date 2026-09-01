@@ -1,8 +1,9 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
-import { LiveKitRoom, useParticipants, useLocalParticipant, RoomAudioRenderer } from '@livekit/components-react';
-import type { Participant, RemoteParticipant } from 'livekit-client';
+import { LiveKitRoom, useParticipants, useLocalParticipant, RoomAudioRenderer, useTracks } from '@livekit/components-react';
+import type { Participant, RemoteParticipant, TrackPublication } from 'livekit-client';
+import { Track } from 'livekit-client';
 import { useSession } from 'next-auth/react';
 import { playMuteSound, playUnmuteSound, playDeafenSound, playUndeafenSound } from '@/lib/audio';
 import { db } from '@/lib/firebase';
@@ -11,6 +12,7 @@ import { useTower } from '@/providers/TowerProvider';
 import { updateUserSettings } from '@/lib/user';
 import { getSteamPresence } from '@/lib/steam';
 import type { SteamGamePresence } from '@/types';
+import { ScreenShareViewer } from '@/components/room/ScreenShareViewer';
 
 export type MicPermissionState = 'unknown' | 'granted' | 'denied' | 'prompt';
 
@@ -48,6 +50,11 @@ interface VoiceContextProps {
   // Steam Rich Presence
   steamPresences: Record<string, SteamGamePresence>;
   setSteamPresenceForUser: (userId: string, presence: SteamGamePresence) => void;
+  // Ekran paylaşımı
+  isScreenSharing: boolean;
+  startScreenShare: () => Promise<void>;
+  stopScreenShare: () => Promise<void>;
+  screenShareTracks: TrackPublication[];
 }
 
 const VoiceContext = createContext<VoiceContextProps>({
@@ -78,6 +85,10 @@ const VoiceContext = createContext<VoiceContextProps>({
   setNoiseSuppression: () => {},
   steamPresences: {},
   setSteamPresenceForUser: () => {},
+  isScreenSharing: false,
+  startScreenShare: async () => {},
+  stopScreenShare: async () => {},
+  screenShareTracks: [],
 });
 
 export function useVoiceGlobal() {
@@ -99,6 +110,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [selectedInputId, setSelectedInputIdState] = useState('');
   const [selectedOutputId, setSelectedOutputIdState] = useState('');
   const [noiseSuppression, setNoiseSuppressionState] = useState(true);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [screenShareTracks, setScreenShareTracks] = useState<TrackPublication[]>([]);
   const settingsInitialized = useRef(false);
 
   const { data: session } = useSession();
@@ -304,6 +317,39 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setSteamPresences(prev => ({ ...prev, [userId]: presence }));
   }, []);
 
+  // ─── Ekran Paylaşımı ───────────────────────────────────────────────────────
+  // localParticipant VoiceSync'ten dışarıya aktarılıyor, burada ref ile tutuyoruz
+  const localParticipantRef = useRef<any>(null);
+
+  const startScreenShare = useCallback(async () => {
+    if (!localParticipantRef.current) return;
+    try {
+      await localParticipantRef.current.setScreenShareEnabled(true, {
+        audio: true,
+        selfBrowserSurface: 'include',
+        surfaceSwitching: 'include',
+        systemAudio: 'include',
+      });
+      setIsScreenSharing(true);
+    } catch (err: any) {
+      // Kullanıcı native diyaloğu iptal ettiyse sessizce geç
+      if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
+        console.error('[ScreenShare] start error:', err);
+      }
+    }
+  }, []);
+
+  const stopScreenShare = useCallback(async () => {
+    if (!localParticipantRef.current) return;
+    try {
+      await localParticipantRef.current.setScreenShareEnabled(false);
+    } catch (err) {
+      console.error('[ScreenShare] stop error:', err);
+    } finally {
+      setIsScreenSharing(false);
+    }
+  }, []);
+
   return (
     <VoiceContext.Provider
       value={{
@@ -334,6 +380,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         setNoiseSuppression,
         steamPresences,
         setSteamPresenceForUser,
+        isScreenSharing,
+        startScreenShare,
+        stopScreenShare,
+        screenShareTracks,
       }}
     >
       {children}
@@ -356,11 +406,19 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           <RoomAudioRenderer volume={isDeafened ? 0 : Math.min(1, Math.max(0, (outputVolume || 0) / 100))} />
           <VoiceSync
             setParticipants={setParticipants}
-            isMicMuted={isMuted}           // sadece gerçek mikrofon mute
-            isDeafened={isDeafened}        // sadece ses çıkışı
+            isMicMuted={isMuted}
+            isDeafened={isDeafened}
             participantVolumes={participantVolumes}
             activeRoomId={activeRoomId}
             setSteamPresences={setSteamPresences}
+            onLocalParticipantReady={(lp) => { localParticipantRef.current = lp; }}
+            onScreenShareTracksChange={(tracks) => {
+              setScreenShareTracks(tracks);
+              setIsScreenSharing(tracks.some(t => (t as any).isLocal));
+            }}
+            stopScreenShare={stopScreenShare}
+            isScreenSharing={isScreenSharing}
+            onLocalScreenShareChange={setIsScreenSharing}
           />
         </LiveKitRoom>
       )}
@@ -375,6 +433,11 @@ function VoiceSync({
   participantVolumes,
   activeRoomId,
   setSteamPresences,
+  onLocalParticipantReady,
+  onScreenShareTracksChange,
+  stopScreenShare,
+  isScreenSharing,
+  onLocalScreenShareChange,
 }: {
   setParticipants: (p: Participant[]) => void;
   isMicMuted: boolean;
@@ -382,12 +445,37 @@ function VoiceSync({
   participantVolumes: Record<string, number>;
   activeRoomId: string | null;
   setSteamPresences: React.Dispatch<React.SetStateAction<Record<string, SteamGamePresence>>>;
+  onLocalParticipantReady: (lp: any) => void;
+  onScreenShareTracksChange: (tracks: TrackPublication[]) => void;
+  stopScreenShare: () => Promise<void>;
+  isScreenSharing: boolean;
+  onLocalScreenShareChange: (isSharing: boolean) => void;
 }) {
   const participants = useParticipants();
-  const { localParticipant } = useLocalParticipant();
+  const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
   const { data: session } = useSession();
   const { activeTowerId } = useTower();
   const userSettings = (session?.user as any)?.settings;
+
+  // localParticipant ref'i dışarıya ver
+  useEffect(() => {
+    if (localParticipant) onLocalParticipantReady(localParticipant);
+  }, [localParticipant, onLocalParticipantReady]);
+
+  // Ekran paylaşımı track'lerini izle
+  const screenTracks = useTracks([Track.Source.ScreenShare], { onlySubscribed: false });
+  useEffect(() => {
+    const pubs = screenTracks
+      .filter(ref => ref.publication)
+      .map(ref => ref.publication as TrackPublication);
+    onScreenShareTracksChange(pubs);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [screenTracks.map(t => t.publication?.trackSid).join(',')]);
+
+  // isScreenShareEnabled değişince parent'ı güncelle (tarayıcının native durdurma butonu dahil)
+  useEffect(() => {
+    onLocalScreenShareChange(isScreenShareEnabled);
+  }, [isScreenShareEnabled, onLocalScreenShareChange]);
 
   const prevSignatureRef = useRef<string>('');
   useEffect(() => {
@@ -550,5 +638,10 @@ function VoiceSync({
     }
   }, [isMicMuted, localParticipant]);
 
-  return null;
+  return (
+    <ScreenShareViewer
+      isLocalSharing={isScreenSharing}
+      onStopSharing={stopScreenShare}
+    />
+  );
 }

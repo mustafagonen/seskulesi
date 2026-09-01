@@ -1,8 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { Lock, Users, Zap, Globe, Settings, Trash2, Headphones } from 'lucide-react';
-import type { Room } from '@/types';
+import { Lock, Users, Zap, Globe, Settings, Trash2, Headphones, Mic, MicOff } from 'lucide-react';
+import type { Room, RoomPresence } from '@/types';
+import { useState, useEffect } from 'react';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 
 interface RoomCardProps {
   room: Room;
@@ -15,6 +18,28 @@ interface RoomCardProps {
 
 export function RoomCard({ room, index, isTowerMember = false, canManage = false, onEdit, onDelete }: RoomCardProps) {
   const isPrivateRoom = !room.isPublic;
+  const [presences, setPresences] = useState<RoomPresence[]>([]);
+
+  // Real-time katılımcı listesi — odaya girmeden kimler var göster
+  useEffect(() => {
+    const q = query(collection(db, 'roomPresences'), where('roomId', '==', room.id));
+    return onSnapshot(q, (snap) => {
+      const cutoff = Date.now() - 5 * 60 * 1000;
+      const active = snap.docs
+        .filter((d) => {
+          const lastSeen = d.data().lastSeen;
+          if (!lastSeen) return false;
+          const ms = lastSeen.toMillis ? lastSeen.toMillis() : Number(lastSeen);
+          return ms >= cutoff;
+        })
+        .map((d) => d.data() as RoomPresence);
+      setPresences(active);
+    });
+  }, [room.id]);
+
+  const participantCount = presences.length;
+  const isFull = room.maxParticipants > 0 && participantCount >= room.maxParticipants;
+  const isActive = participantCount > 0;
 
   return (
     <Link
@@ -26,7 +51,7 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
         animationDelay: `${index * 0.05}s`,
         cursor: 'pointer',
         background: 'var(--bg-surface)',
-        border: '1px solid var(--border-subtle)',
+        border: `1px solid ${isActive ? 'rgba(34,197,94,0.25)' : 'var(--border-subtle)'}`,
         borderRadius: 16,
         padding: '16px 20px',
         transition: 'all 0.2s ease',
@@ -35,7 +60,7 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
       }}
       id={`room-card-${room.id}`}
     >
-      {/* Üst sol köşe: gizlilik şeridi */}
+      {/* Gizlilik şeridi */}
       {isPrivateRoom && (
         <div style={{
           position: 'absolute', top: 0, left: 0, right: 0,
@@ -45,13 +70,28 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
         }} />
       )}
 
-      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 }}>
+      {/* Aktif oda yeşil accent şeridi */}
+      {isActive && !isPrivateRoom && (
+        <div style={{
+          position: 'absolute', top: 0, left: 0, right: 0,
+          height: 3,
+          background: 'linear-gradient(to right, rgba(34,197,94,0.8), transparent)',
+          borderRadius: '16px 16px 0 0',
+        }} />
+      )}
+
+      {/* Header satırı */}
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: presences.length > 0 ? 12 : 0 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
           <div
             style={{
               width: 44, height: 44, borderRadius: 12,
-              background: isPrivateRoom ? 'rgba(239,68,68,0.08)' : 'var(--bg-elevated)',
-              border: `1px solid ${isPrivateRoom ? 'rgba(239,68,68,0.2)' : 'var(--border-subtle)'}`,
+              background: isPrivateRoom
+                ? 'rgba(239,68,68,0.08)'
+                : isActive
+                  ? 'rgba(34,197,94,0.1)'
+                  : 'var(--bg-elevated)',
+              border: `1px solid ${isPrivateRoom ? 'rgba(239,68,68,0.2)' : isActive ? 'rgba(34,197,94,0.3)' : 'var(--border-subtle)'}`,
               display: 'flex', alignItems: 'center', justifyContent: 'center',
               flexShrink: 0,
             }}
@@ -59,11 +99,11 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
             {isPrivateRoom ? (
               <Lock size={20} color="#EF4444" />
             ) : (
-              <Headphones size={20} color="var(--accent-primary)" />
+              <Headphones size={20} color={isActive ? '#22c55e' : 'var(--accent-primary)'} />
             )}
           </div>
 
-          <div style={{ minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 2 }}>
               <h3
                 style={{
@@ -100,11 +140,11 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
           </div>
         </div>
 
-        {/* Yönetim ve Katılımcılar */}
+        {/* Yönetim ve katılımcı sayacı */}
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 8, flexShrink: 0, marginLeft: 8 }}>
           {canManage && (
             <div style={{ display: 'flex', gap: 4 }}>
-              <button 
+              <button
                 onClick={(e) => { e.preventDefault(); onEdit?.(room); }}
                 className="btn btn-icon btn-ghost"
                 style={{ width: 28, height: 28, background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)' }}
@@ -112,7 +152,7 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
               >
                 <Settings size={14} color="var(--text-secondary)" />
               </button>
-              <button 
+              <button
                 onClick={(e) => { e.preventDefault(); onDelete?.(room.id); }}
                 className="btn btn-icon btn-ghost"
                 style={{ width: 28, height: 28, background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.2)' }}
@@ -126,20 +166,52 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
           <div
             style={{
               display: 'flex', alignItems: 'center', gap: 4, fontSize: 12,
-              background: room.activeParticipants > 0 ? 'rgba(34,197,94,0.1)' : 'transparent',
+              background: isActive ? 'rgba(34,197,94,0.1)' : 'transparent',
               padding: '4px 8px', borderRadius: 8,
-              color: room.activeParticipants > 0 ? 'var(--color-success)' : 'var(--text-muted)',
+              color: isActive ? '#22c55e' : 'var(--text-muted)',
+              fontWeight: isActive ? 700 : 400,
             }}
           >
             <div style={{
               width: 6, height: 6, borderRadius: '50%',
-              background: room.activeParticipants > 0 ? 'var(--color-success)' : 'var(--text-muted)',
+              background: isActive ? '#22c55e' : 'var(--text-muted)',
+              boxShadow: isActive ? '0 0 6px rgba(34,197,94,0.6)' : 'none',
             }} />
             <Users size={12} />
-            {room.activeParticipants}/{room.maxParticipants}
+            {participantCount}/{room.maxParticipants}
+            {isFull && (
+              <span style={{ fontSize: 9, fontWeight: 800, color: '#f97316', marginLeft: 2 }}>DOLU</span>
+            )}
           </div>
         </div>
       </div>
+
+      {/* ── Katılımcı önizlemesi ── */}
+      {presences.length > 0 && (
+        <div
+          style={{
+            marginTop: 4,
+            paddingTop: 12,
+            borderTop: '1px solid rgba(34,197,94,0.15)',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {presences.slice(0, 8).map((p) => (
+              <ParticipantChip key={p.id} presence={p} />
+            ))}
+            {presences.length > 8 && (
+              <span style={{
+                fontSize: 11, color: 'var(--text-muted)',
+                background: 'var(--bg-elevated)',
+                padding: '3px 8px', borderRadius: 20,
+                border: '1px solid var(--border-subtle)',
+              }}>
+                +{presences.length - 8}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Etiketler */}
       {room.tags && room.tags.length > 0 && (
@@ -170,3 +242,65 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
     </Link>
   );
 }
+
+// ── Küçük katılımcı chip'i ──
+function ParticipantChip({ presence }: { presence: RoomPresence }) {
+  const initials = presence.name
+    .split(' ')
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase();
+
+  return (
+    <div
+      title={presence.name}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 5,
+        background: 'var(--bg-elevated)',
+        border: '1px solid var(--border-subtle)',
+        borderRadius: 20,
+        padding: '3px 8px 3px 4px',
+        fontSize: 11,
+        color: 'var(--text-secondary)',
+        fontWeight: 600,
+        maxWidth: 130,
+      }}
+    >
+      {/* Avatar */}
+      {presence.photoURL ? (
+        <img
+          src={presence.photoURL}
+          alt={presence.name}
+          style={{
+            width: 18, height: 18, borderRadius: '50%',
+            objectFit: 'cover', flexShrink: 0,
+          }}
+        />
+      ) : (
+        <div style={{
+          width: 18, height: 18, borderRadius: '50%',
+          background: 'var(--accent-primary-muted)',
+          color: 'var(--accent-primary)',
+          fontSize: 8, fontWeight: 800,
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          flexShrink: 0,
+        }}>
+          {initials}
+        </div>
+      )}
+
+      {/* İsim */}
+      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {presence.name.split(' ')[0]}
+      </span>
+
+      {/* Mute durumu */}
+      {presence.isMuted
+        ? <MicOff size={9} color="#ef4444" style={{ flexShrink: 0 }} />
+        : <Mic size={9} color="#22c55e" style={{ flexShrink: 0 }} />
+      }
+    </div>
+  );
+}
+

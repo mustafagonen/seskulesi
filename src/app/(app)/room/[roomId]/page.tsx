@@ -40,6 +40,7 @@ import {
   Check,
   X,
   Send,
+  Monitor,
 } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
@@ -87,26 +88,25 @@ export default function RoomPage() {
   const userEmail = session?.user?.email;
   const { activeRoomId, joinRoom } = useVoiceGlobal();
 
-  // Odaya bağlan
+  // Token gelince odaya bağlan
   useEffect(() => {
     if (token && activeRoomId !== roomId) {
       joinRoom(roomId, token);
     }
   }, [token, roomId, activeRoomId, joinRoom]);
 
-  // Listen to room kick record for this user
+  // Kick durumunu real-time dinle
   useEffect(() => {
     if (!roomId || !participantId) return;
     const kickDocRef = doc(db, 'roomKicks', `${roomId}_${participantId}`);
-    const unsub = onSnapshot(kickDocRef, (snap) => {
-      if (snap.exists()) {
-        setIsKicked(true);
-      } else {
-        setIsKicked(false);
-      }
+    return onSnapshot(kickDocRef, (snap) => {
+      setIsKicked(snap.exists());
     });
-    return () => unsub();
   }, [roomId, participantId]);
+
+  // Odaya bağlan
+  const hasFetched = useRef(false);
+
 
   useEffect(() => {
     if (status === 'unauthenticated' && !isGuest) {
@@ -116,71 +116,59 @@ export default function RoomPage() {
     }
 
     if (status !== 'authenticated' && !isGuest) return;
+    if (hasFetched.current) return;
+    hasFetched.current = true;
 
     const fetchRoomAndToken = async () => {
       showLoading('Odaya bağlanılıyor...');
       try {
-        const minLoad = new Promise(resolve => setTimeout(resolve, 600));
-        const q = query(collection(db, 'rooms'), where('id', '==', roomId));
+        // Oda verisi ve token'ı paralel al
+        const [roomSnap, tokenRes] = await Promise.all([
+          getDocs(query(collection(db, 'rooms'), where('id', '==', roomId))),
+          fetch('/api/livekit/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ roomName: roomId, participantName, participantId }),
+          }),
+        ]);
 
-        onSnapshot(q, (querySnap) => {
-          if (!querySnap.empty) {
-            const rData = querySnap.docs[0].data();
-            setRoomData(rData);
+        // Oda verisi
+        if (!roomSnap.empty) {
+          const rData = roomSnap.docs[0].data();
+          setRoomData(rData);
 
-            if (rData.towerId) {
-              setActiveTowerId(rData.towerId);
-              const towerQuery = query(collection(db, 'towers'), where('id', '==', rData.towerId));
-              onSnapshot(towerQuery, (tSnap) => {
-                if (!tSnap.empty) setTowerData(tSnap.docs[0].data());
+          if (rData.towerId) {
+            setActiveTowerId(rData.towerId);
+
+            // Tower verisi
+            const towerSnap = await getDocs(query(collection(db, 'towers'), where('id', '==', rData.towerId)));
+            if (!towerSnap.empty) setTowerData(towerSnap.docs[0].data());
+
+            // Üyelik durumu (ban kontrolü) — real-time dinle
+            if (!isGuest) {
+              const memberId = `${rData.towerId}_${participantId}`;
+              onSnapshot(doc(db, 'towerMembers', memberId), (mSnap) => {
+                if (mSnap.exists()) {
+                  const mData = mSnap.data();
+                  setUserMember(mData);
+                  setIsBanned(mData.role === 'harbis' && !isSuper(userEmail));
+                } else {
+                  setUserMember({ role: 'cadet' });
+                }
               });
-
-              if (!isGuest) {
-                const memberId = `${rData.towerId}_${participantId}`;
-                onSnapshot(doc(db, 'towerMembers', memberId), (mSnap) => {
-                  if (mSnap.exists()) {
-                    const mData = mSnap.data();
-                    setUserMember(mData);
-                    if (mData.role === 'harbis' && !isSuper(userEmail)) {
-                      setIsBanned(true);
-                    } else {
-                      setIsBanned(false);
-                    }
-                  } else {
-                    setUserMember({ role: 'cadet' });
-                  }
-                });
-              }
             }
           }
-        });
+        }
 
-        const res = await fetch('/api/livekit/token', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomName: roomId, participantName, participantId }),
-        });
-
-        if (!res.ok) {
-          const resData = await res.json().catch(() => ({}));
-          if (resData.isKicked) {
-            setIsKicked(true);
-            setLoading(false);
-            hideLoading();
-            return;
-          }
-          if (resData.isBanned) {
-            setIsBanned(true);
-            setLoading(false);
-            hideLoading();
-            return;
-          }
+        // Token kontrolü
+        if (!tokenRes.ok) {
+          const resData = await tokenRes.json().catch(() => ({}));
+          if (resData.isKicked) { setIsKicked(true); return; }
+          if (resData.isBanned) { setIsBanned(true); return; }
           throw new Error(resData.error || 'Token alınamadı');
         }
 
-        const data = await res.json();
-
-        await minLoad;
+        const data = await tokenRes.json();
         setToken(data.token);
       } catch (e: any) {
         setError(e?.message || 'Odaya bağlanılamadı. Lütfen tekrar deneyin.');
@@ -191,7 +179,9 @@ export default function RoomPage() {
     };
 
     fetchRoomAndToken();
-  }, [roomId, isGuest, participantId, userEmail, participantName, router, showLoading, hideLoading, setActiveTowerId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, isGuest, roomId]);
+
 
   if (loading) return null; // We use the high-level LoadingProvider
 
@@ -264,6 +254,7 @@ function RoomInner({
     selectedOutputId, setSelectedOutputId,
     noiseSuppression, setNoiseSuppression,
     steamPresences,
+    isScreenSharing, startScreenShare, stopScreenShare,
   } = useVoiceGlobal();
   const { showLoading, hideLoading } = useLoading();
   const { data: session } = useSession();
@@ -535,6 +526,37 @@ function RoomInner({
             {isDeafened ? <HeadphoneOff size={18} color="var(--color-danger)" /> : <Headphones size={18} />}
           </button>
         </Tooltip>
+
+        {/* Ekran Paylaşımı Butonu */}
+        <Tooltip content={isScreenSharing ? 'Paylaşımı durdur' : 'Ekran paylaş'} position="top">
+          <button
+            onClick={isScreenSharing ? stopScreenShare : startScreenShare}
+            className="btn btn-icon btn-ghost"
+            style={{
+              width: 44,
+              height: 44,
+              position: 'relative',
+              background: isScreenSharing ? 'rgba(239,68,68,0.15)' : undefined,
+              border: isScreenSharing ? '1px solid rgba(239,68,68,0.4)' : undefined,
+            }}
+          >
+            <Monitor size={18} color={isScreenSharing ? '#ef4444' : undefined} />
+            {isScreenSharing && (
+              <span style={{
+                position: 'absolute',
+                top: 6,
+                right: 6,
+                width: 7,
+                height: 7,
+                borderRadius: '50%',
+                background: '#ef4444',
+                boxShadow: '0 0 6px rgba(239,68,68,0.8)',
+                animation: 'amberPulse 1.5s infinite',
+              }} />
+            )}
+          </button>
+        </Tooltip>
+
         <button onClick={() => setShowConfirmLeave(true)} className="btn btn-danger" style={{ padding: '10px 20px' }}><PhoneOff size={16} /> Odadan Ayrıl</button>
 
         <div ref={deviceSettingsRef} style={{ position: 'relative' }}>
@@ -669,6 +691,7 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
   const isSpeaking = participant.isSpeaking;
   const isMuted = !participant.isMicrophoneEnabled;
   const isLocal = participant.isLocal;
+  const isScreenSharing = participant.isScreenShareEnabled;
   const isPlaying = steamPresence?.isPlaying && !!steamPresence.gameName;
 
   return (
@@ -686,7 +709,7 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
       style={{
         display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '16px 12px',
         borderRadius: 14, background: 'var(--bg-elevated)',
-        border: isSpeaking ? '2px solid var(--accent-primary)' : '2px solid var(--border-subtle)',
+        border: isSpeaking ? '2px solid var(--accent-primary)' : isScreenSharing ? '2px solid rgba(245,158,11,0.5)' : '2px solid var(--border-subtle)',
         cursor: 'pointer',
         userSelect: 'none',
         transition: 'border-color 0.15s, transform 0.15s, box-shadow 0.15s',
@@ -697,6 +720,11 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
         <div style={{ width: 52, height: 52, borderRadius: '50%', background: isLocal ? 'var(--accent-warm)' : 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 800, color: '#0c0a09' }}>
           {getInitials(participant.name || participant.identity || '?')}
         </div>
+        {isScreenSharing && (
+          <div style={{ position: 'absolute', top: -4, left: -4, width: 20, height: 20, borderRadius: '50%', background: '#f59e0b', border: '2px solid var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 8px rgba(245,158,11,0.6)' }}>
+            <Monitor size={10} color="#0c0a09" />
+          </div>
+        )}
         {isMuted && <div style={{ position: 'absolute', bottom: -2, right: -2, width: 18, height: 18, borderRadius: '50%', background: 'var(--color-danger)', border: '2px solid var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><MicOff size={10} color="#fff" /></div>}
         {/* Kişiye özel ses seviyesi göstergesi */}
         {!isLocal && currentVolume !== 100 && (
@@ -709,6 +737,23 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
         <span style={{ fontSize: 12, fontWeight: 600, color: isSpeaking ? 'var(--accent-primary)' : 'var(--text-primary)', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
           {participant.name || participant.identity}
         </span>
+        {isScreenSharing && (
+          <span style={{
+            fontSize: 10,
+            fontWeight: 700,
+            color: '#f59e0b',
+            background: 'rgba(245,158,11,0.15)',
+            border: '1px solid rgba(245,158,11,0.3)',
+            padding: '1px 6px',
+            borderRadius: 6,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 3,
+            marginTop: 2,
+          }}>
+            <Monitor size={10} /> Ekran
+          </span>
+        )}
         {isPlaying && (
           <span style={{
             fontSize: 10.5,
