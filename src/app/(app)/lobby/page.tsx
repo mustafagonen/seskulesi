@@ -29,7 +29,7 @@ export default function LobbyPage() {
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; tower: Tower } | null>(null);
   const [manageTower, setManageTower] = useState<Tower | null>(null);
   const [manageTowerDefaultTab, setManageTowerDefaultTab] = useState<'members' | 'manage_members' | 'danger'>('members');
-  const { setActiveTowerId, leaveTower } = useTower();
+  const { setActiveTowerId, leaveTower, joinedTowers } = useTower();
   const router = useRouter();
 
   const isSuperAdmin = isSuper(session?.user?.email);
@@ -156,6 +156,48 @@ export default function LobbyPage() {
         </div>
       </div>
 
+      {/* Üye olunan kuleler — aktif kuleyi buradan değiştir (özel kuleler dahil) */}
+      {session && joinedTowers.length > 0 && (
+        <section className="my-towers">
+          <div className="my-towers-title">
+            <Castle size={13} color="var(--accent-primary)" /> Kulelerim
+          </div>
+          <div className="my-towers-list no-scrollbar">
+            {joinedTowers.map((tower) => {
+              const color = tower.bannerColor || 'var(--accent-primary)';
+              return (
+                <div
+                  key={tower.id}
+                  role="link"
+                  tabIndex={0}
+                  className="my-tower-chip"
+                  style={{ ['--tower-color' as string]: color }}
+                  onClick={() => { setActiveTowerId(tower.id); router.push(`/tower/${tower.id}/rooms`); }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { setActiveTowerId(tower.id); router.push(`/tower/${tower.id}/rooms`); } }}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setContextMenu({ x: e.clientX, y: e.clientY, tower });
+                  }}
+                  title={tower.name}
+                >
+                  <span className="my-tower-chip-avatar">
+                    {(tower.shortName || tower.name).substring(0, 3).toUpperCase()}
+                  </span>
+                  <span className="my-tower-chip-text">
+                    <span className="my-tower-chip-name">{tower.name}</span>
+                    <span className="my-tower-chip-meta">
+                      {!tower.isPublic && <Lock size={9} />}
+                      <Users size={10} /> {tower.memberCount || 0}
+                    </span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Oda listesi */}
       <div style={{ padding: 24, flex: 1 }}>
         {loading ? (
@@ -275,18 +317,19 @@ function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: numbe
 
   useEffect(() => {
     // Kendi kendini iyileştirme: Oda ve Üye sayılarını düzelt.
+    let cancelled = false;
     const healCount = async () => {
+      if (cancelled) return;
       try {
-        const { collection, query, where, getDocs, doc, updateDoc } = await import('firebase/firestore');
-        
-        // Oda sayısını kontrol et
-        const qRooms = query(collection(db, 'rooms'), where('towerId', '==', tower.id));
-        const snapRooms = await getDocs(qRooms);
-        const actualRoomCount = snapRooms.size;
+        const { collection, query, where, getDocs, updateDoc } = await import('firebase/firestore');
 
-        // Üye sayısını kontrol et
-        const qMembers = query(collection(db, 'towerMembers'), where('towerId', '==', tower.id));
-        const snapMembers = await getDocs(qMembers);
+        // Oda ve üye sayılarını paralel oku
+        const [snapRooms, snapMembers] = await Promise.all([
+          getDocs(query(collection(db, 'rooms'), where('towerId', '==', tower.id))),
+          getDocs(query(collection(db, 'towerMembers'), where('towerId', '==', tower.id))),
+        ]);
+        if (cancelled) return;
+        const actualRoomCount = snapRooms.size;
         const actualMemberCount = snapMembers.size;
         
         const needsRoomHeal = tower.roomCount !== actualRoomCount;
@@ -309,14 +352,17 @@ function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: numbe
         console.warn('İstatistik iyileştirme hatası:', err);
       }
     };
-    
-    healCount();
+
+    // İlk boyama ve canlı dinleyicilerle yarışmasın: kısa bir gecikmeyle başla
+    const timer = setTimeout(healCount, 1500);
+    return () => { cancelled = true; clearTimeout(timer); };
   }, [tower.id, tower.roomCount, tower.memberCount, tower.name]);
 
   const handleJoin = async (e: React.MouseEvent) => {
     e.preventDefault();
     await joinTower(tower.id);
-    router.push(`/tower/${tower.id}`);
+    // Kuleye girişte fuaye yerine doğrudan sesli odalara in
+    router.push(`/tower/${tower.id}/rooms`);
   };
 
   return (

@@ -1,0 +1,277 @@
+'use client';
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useSession } from 'next-auth/react';
+import { AnimatePresence } from 'framer-motion';
+import { Headphones, Lock, Globe, MicOff, Users, Plus, ArrowRight, Monitor } from 'lucide-react';
+import { useVoiceGlobal } from '@/providers/VoiceProvider';
+import { useLoading } from '@/providers/LoadingProvider';
+import { useTowerModeration } from '@/hooks/useTowerModeration';
+import { getInitials } from '@/lib/utils';
+import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
+import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
+import { CreateRoomModal } from '@/components/room/CreateRoomModal';
+import type { Room, RoomPresence, Tower, TowerMember } from '@/types';
+
+interface OverviewParticipant {
+  identity: string;
+  name: string;
+  isSpeaking: boolean;
+  isMuted: boolean;
+  isLocal: boolean;
+  isScreenSharing?: boolean;
+  roomId: string;
+}
+
+interface VoiceRoomsOverviewProps {
+  towerId: string;
+  tower: Tower | null;
+  rooms: Room[];
+  roomPresences: RoomPresence[];
+  towerMembers: TowerMember[];
+  userMember: TowerMember | null;
+  canCreate: boolean;
+}
+
+/**
+ * Sesli Odalar sayfasının ana içeriği: eski sol menüde görünen oda +
+ * katılımcı listesi artık burada, geniş içerik alanında gösterilir.
+ */
+export function VoiceRoomsOverview({
+  towerId, tower, rooms, roomPresences, towerMembers, userMember, canCreate,
+}: VoiceRoomsOverviewProps) {
+  const { data: session } = useSession();
+  const router = useRouter();
+  const { showLoading } = useLoading();
+  const {
+    activeRoomId, participants, leaveRoom,
+    participantVolumes, setParticipantVolume, steamPresences,
+  } = useVoiceGlobal();
+  const { kickParticipant, punish, removeFromTower } = useTowerModeration({ towerId, tower, rooms });
+
+  const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: OverviewParticipant } | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+
+  const myId = session?.user?.id || session?.user?.email;
+
+  // Menü dışına tıklanınca kapat
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (contextMenuRef.current && !contextMenuRef.current.contains(event.target as Node)) {
+        setContextMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  // Oda -> katılımcı listesi (aktif odada LiveKit, diğerlerinde canlı Firestore presence)
+  const participantsByRoom = useMemo(() => {
+    const map: Record<string, OverviewParticipant[]> = {};
+    for (const room of rooms) {
+      if (room.id === activeRoomId) {
+        map[room.id] = participants.map(p => ({
+          identity: p.identity,
+          name: p.name || p.identity,
+          isSpeaking: p.isSpeaking,
+          isMuted: !p.isMicrophoneEnabled,
+          isLocal: p.isLocal,
+          isScreenSharing: p.isScreenShareEnabled,
+          roomId: room.id,
+        }));
+      } else {
+        map[room.id] = roomPresences
+          .filter(p => p.roomId === room.id)
+          .map(p => ({
+            identity: p.userId,
+            name: p.name || 'Kullanıcı',
+            isSpeaking: p.isSpeaking,
+            isMuted: p.isMuted,
+            isLocal: p.userId === myId,
+            roomId: room.id,
+          }));
+      }
+    }
+    return map;
+  }, [rooms, activeRoomId, participants, roomPresences, myId]);
+
+  const goToRoom = (roomId: string) => {
+    if (activeRoomId && activeRoomId !== roomId) {
+      setPendingRoomId(roomId);
+      return;
+    }
+    router.push(`/room/${roomId}`);
+  };
+
+  const switchRoom = () => {
+    if (!pendingRoomId) return;
+    // Yeni oda sayfası kendi "Odaya bağlanılıyor" katmanını açar; bu katman
+    // kesintisiz ona devrolur.
+    showLoading('Odaya Geçiliyor...', { hideOnRouteChange: true });
+    leaveRoom();
+    const next = pendingRoomId;
+    setPendingRoomId(null);
+    router.push(`/room/${next}`);
+  };
+
+  const openParticipantMenu = (e: React.MouseEvent, participant: OverviewParticipant) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setContextMenu({ x: e.clientX, y: e.clientY, participant });
+  };
+
+  if (rooms.length === 0) {
+    return (
+      <div className="voice-overview-empty animate-fade-in">
+        <div className="voice-overview-empty-icon"><Headphones size={40} strokeWidth={1.5} /></div>
+        <h3>Henüz sesli oda yok</h3>
+        <p>Bu kulede ilk sesli odayı açarak sohbeti başlat.</p>
+        {canCreate && (
+          <button onClick={() => setShowCreate(true)} className="btn btn-primary" style={{ borderRadius: 12 }}>
+            <Plus size={16} /> Oda Aç
+          </button>
+        )}
+        {showCreate && session && (
+          <CreateRoomModal
+            onClose={() => setShowCreate(false)}
+            userId={session.user?.id || session.user?.email || ''}
+            userName={session.user?.name || 'Kullanıcı'}
+            towerId={towerId}
+            isTowerPublic={tower?.isPublic ?? true}
+          />
+        )}
+      </div>
+    );
+  }
+
+  const towerColor = tower?.bannerColor || 'var(--accent-primary)';
+
+  return (
+    <div className="voice-overview" style={{ ['--tower-color' as string]: towerColor }}>
+      {rooms.map((room, i) => {
+        const list = participantsByRoom[room.id] || [];
+        const isConnected = activeRoomId === room.id;
+        const isFull = room.maxParticipants > 0 && list.length >= room.maxParticipants;
+        const stateClass = isConnected ? 'connected' : isFull ? 'full' : list.length > 0 ? 'live' : '';
+        return (
+          <section
+            key={room.id}
+            role="button"
+            tabIndex={0}
+            aria-label={isConnected ? `${room.name} odasına dön` : `${room.name} odasına katıl`}
+            onClick={() => goToRoom(room.id)}
+            onKeyDown={(e) => {
+              if (e.target !== e.currentTarget) return;
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goToRoom(room.id); }
+            }}
+            className={`voice-room-panel animate-fade-in-up ${stateClass}`}
+            style={{ animationDelay: `${i * 0.04}s` }}
+          >
+            <header className="voice-room-panel-header">
+              <div className={`voice-room-panel-icon ${!room.isPublic ? 'private' : ''}`}>
+                {!room.isPublic ? <Lock size={20} /> : <Headphones size={20} />}
+              </div>
+              <div className="voice-room-panel-text">
+                <div className="voice-room-panel-title">
+                  <h3>{room.name}</h3>
+                  <span className={`voice-room-badge ${room.isPublic ? 'open' : 'private'}`}>
+                    {room.isPublic ? <><Globe size={8} /> AÇIK</> : <><Lock size={8} /> ÖZEL</>}
+                  </span>
+                </div>
+                <p>
+                  {room.description
+                    ? room.description
+                    : isConnected ? 'Şu an bu odadasın' : list.length > 0 ? `${list.length} kişi sohbet ediyor` : 'Boş — ilk katılan sen ol'}
+                </p>
+              </div>
+              <div className={`voice-room-panel-count ${list.length > 0 ? 'active' : ''}`}>
+                <Users size={12} />
+                {list.length}/{room.maxParticipants}
+              </div>
+            </header>
+
+            {list.length > 0 && (
+              <ul className="voice-room-participants" onClick={(e) => e.stopPropagation()}>
+                {list.map(p => {
+                  const steam = steamPresences[p.identity];
+                  return (
+                    <li
+                      key={p.identity}
+                      onClick={(e) => openParticipantMenu(e, p)}
+                      onContextMenu={(e) => openParticipantMenu(e, p)}
+                      className={`voice-participant ${p.isSpeaking ? 'speaking' : ''}`}
+                    >
+                      <span className={`voice-participant-avatar ${p.isLocal ? 'local' : ''}`}>
+                        {getInitials(p.name)}
+                        {p.isMuted && <span className="voice-participant-muted"><MicOff size={8} /></span>}
+                        {p.isScreenSharing && <span className="voice-participant-share"><Monitor size={8} /></span>}
+                      </span>
+                      <span className="voice-participant-text">
+                        <span className="voice-participant-name">
+                          {p.name}{p.isLocal && <em>(Sen)</em>}
+                        </span>
+                        {steam?.isPlaying && steam.gameName && (
+                          <span className="voice-participant-game">
+                            🎮 {steam.gameName}{steam.stateMessage ? ` (${steam.stateMessage})` : ''}
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+
+            <footer className="voice-room-panel-footer">
+              <span className="voice-room-join">
+                {isConnected ? (
+                  <><span className="voice-room-join-dot" /> Bağlısın · Odaya Dön</>
+                ) : isFull ? (
+                  <>Oda Dolu</>
+                ) : (
+                  <><Headphones size={14} /> Odaya Katıl</>
+                )}
+                <ArrowRight size={15} className="voice-room-join-arrow" />
+              </span>
+            </footer>
+          </section>
+        );
+      })}
+
+      <AnimatePresence>
+        {pendingRoomId && (
+          <ConfirmLeaveModal
+            onConfirm={switchRoom}
+            onCancel={() => setPendingRoomId(null)}
+            title="Oda Değiştirilecek"
+            description="Şu anki sesli odanızı terk edip başka bir odaya katılmak istediğinize emin misiniz?"
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {contextMenu && (
+          <ParticipantContextMenu
+            menuRef={contextMenuRef}
+            x={contextMenu.x}
+            y={contextMenu.y}
+            participant={contextMenu.participant}
+            targetMember={towerMembers.find(m => m.userId === contextMenu.participant.identity) || null}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
+            steamPresence={steamPresences[contextMenu.participant.identity] || null}
+            onVolumeChange={(vol) => setParticipantVolume(contextMenu.participant.identity, vol)}
+            onKick={() => { kickParticipant(contextMenu.participant.identity, contextMenu.participant.roomId); setContextMenu(null); }}
+            onPunish={(role, hours) => { punish(contextMenu.participant.identity, role, hours, contextMenu.participant.roomId); setContextMenu(null); }}
+            onRemoveFromTower={() => { removeFromTower(contextMenu.participant.identity, contextMenu.participant.roomId); setContextMenu(null); }}
+            onClose={() => setContextMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

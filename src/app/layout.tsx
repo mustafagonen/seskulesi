@@ -48,6 +48,13 @@ export default function RootLayout({
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
+        {/* Font CSS'i erken ön-yükle: globals.css indirilmeden paralel başlar (App Router kök layout'u — tüm sayfalar için geçerli) */}
+        {/* eslint-disable-next-line @next/next/no-page-custom-font */}
+        <link
+          rel="preload"
+          as="style"
+          href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Inter:wght@300;400;500;600;700&display=swap"
+        />
       </head>
       <body suppressHydrationWarning>
         <ThemeProvider>

@@ -19,7 +19,7 @@ import type { RoomMessage, TowerMember } from '@/types';
 import { toast } from 'sonner';
 import {
   Mic, MicOff, PhoneOff,
-  MessageSquare, Shield, Settings, Castle,
+  MessageSquare, Shield, Settings,
   Headphones,
   HeadphoneOff,
   AlertCircle,
@@ -59,6 +59,7 @@ import type { TowerRole } from '@/types';
 
 import { RoomBannedState } from '@/components/room/RoomBannedState';
 import { MicPermissionBanner } from '@/components/room/MicPermissionBanner';
+import { useRoomChat } from '@/providers/RoomChatProvider';
 
 export default function RoomPage() {
   const params = useParams();
@@ -88,9 +89,13 @@ export default function RoomPage() {
   const userEmail = session?.user?.email;
   const { activeRoomId, joinRoom } = useVoiceGlobal();
 
-  // Token gelince odaya bağlan
+  // Token gelince odaya bağlan — her token ile yalnızca bir kez.
+  // (Odadan ayrılınca activeRoomId null olur; bu sayfa hâlâ açıkken aynı
+  // token ile tekrar bağlanmayı bu sayede engelleriz.)
+  const joinedTokenRef = useRef<string | null>(null);
   useEffect(() => {
-    if (token && activeRoomId !== roomId) {
+    if (token && activeRoomId !== roomId && joinedTokenRef.current !== token) {
+      joinedTokenRef.current = token;
       joinRoom(roomId, token);
     }
   }, [token, roomId, activeRoomId, joinRoom]);
@@ -140,9 +145,10 @@ export default function RoomPage() {
           if (rData.towerId) {
             setActiveTowerId(rData.towerId);
 
-            // Tower verisi
-            const towerSnap = await getDocs(query(collection(db, 'towers'), where('id', '==', rData.towerId)));
-            if (!towerSnap.empty) setTowerData(towerSnap.docs[0].data());
+            // Tower verisi — bağlantıyı bekletmesin, arka planda gelsin
+            getDocs(query(collection(db, 'towers'), where('id', '==', rData.towerId)))
+              .then((towerSnap) => { if (!towerSnap.empty) setTowerData(towerSnap.docs[0].data()); })
+              .catch((err) => console.warn('Kule verisi alınamadı:', err));
 
             // Üyelik durumu (ban kontrolü) — real-time dinle
             if (!isGuest) {
@@ -256,12 +262,12 @@ function RoomInner({
     steamPresences,
     isScreenSharing, startScreenShare, stopScreenShare,
   } = useVoiceGlobal();
-  const { showLoading, hideLoading } = useLoading();
+  const { showLoading } = useLoading();
   const { data: session } = useSession();
   const router = useRouter();
   const [showDeviceSettings, setShowDeviceSettings] = useState(false);
   const [showConfirmLeave, setShowConfirmLeave] = useState(false);
-  const [showChat, setShowChat] = useState(true);
+  const { showChat } = useRoomChat();
   const deviceSettingsRef = useRef<HTMLDivElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const prevParticipantsRef = useRef<string[]>([]);
@@ -311,11 +317,6 @@ function RoomInner({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const copyRoomLink = () => {
-    navigator.clipboard.writeText(window.location.href);
-    toast.success('Bağlantı kopyalandı.');
-  };
-
   const toggleMute = () => {
     if (userMember?.role === 'sefil' && !isSuper(session?.user?.email)) return;
     setIsMuted(!isMuted);
@@ -323,14 +324,12 @@ function RoomInner({
 
   const confirmLeave = () => {
     setShowConfirmLeave(false);
-    showLoading('Odadan Ayrılıyor...');
+    showLoading('Odadan Ayrılıyor...', { hideOnRouteChange: true });
     leaveRoom();
     setToken(null);
-    const target = towerData?.id ? `/tower/${towerData.id}` : '/lobby';
+    const towerId = towerData?.id || roomData?.towerId;
+    const target = towerId ? `/tower/${towerId}` : '/lobby';
     router.push(target);
-    setTimeout(() => {
-      hideLoading();
-    }, 800);
   };
 
   // Admin kick işlemi (Odadan at)
@@ -453,27 +452,8 @@ function RoomInner({
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
-      <div style={{ padding: '14px 20px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexShrink: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <div style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--color-success)', animation: 'amberPulse 2s infinite', boxShadow: '0 0 6px var(--color-success)' }} />
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            {towerData && (
-              <>
-                <Link href={`/tower/${towerData.id}`} style={{ color: 'var(--text-muted)', textDecoration: 'none', fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <Castle size={14} /> {towerData.name}
-                </Link>
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>/</span>
-              </>
-            )}
-            <h2 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1rem', fontWeight: 700 }}>{roomData?.name || roomId}</h2>
-          </div>
-          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{participants.length} katılımcı</span>
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-          <button onClick={copyRoomLink} className="btn btn-ghost btn-sm">🔗 Linki Paylaş</button>
-          <button onClick={() => setShowChat(!showChat)} className="btn btn-icon btn-ghost"><MessageSquare size={16} /></button>
-        </div>
-      </div>
+      {/* Üst bar (oda sekmeleri, oynanan oyun, katılımcı, paylaş, sohbet) uygulama
+          düzeninde RoomTabsStrip + RoomTopBarTools tarafından çizilir. */}
 
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
         <div style={{ flex: 1, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column', position: 'relative' }}>

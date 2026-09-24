@@ -82,7 +82,10 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
       unsubMembers();
       if (unsubTowers) unsubTowers();
     };
-  }, [session]);
+  // Yalnızca kullanıcı kimliği değişince yeniden abone ol; session nesnesi
+  // her yenilemede (ör. pencere odağı) değişse de dinleyiciler korunur.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user?.id, session?.user?.email]);
 
   // Genel kule listesini (Public) getir
   useEffect(() => {

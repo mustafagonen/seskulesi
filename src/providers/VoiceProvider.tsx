@@ -1,18 +1,18 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
-import { LiveKitRoom, useParticipants, useLocalParticipant, RoomAudioRenderer, useTracks } from '@livekit/components-react';
-import type { Participant, RemoteParticipant, TrackPublication } from 'livekit-client';
-import { Track } from 'livekit-client';
+import dynamic from 'next/dynamic';
+import type { Participant, TrackPublication } from 'livekit-client';
 import { useSession } from 'next-auth/react';
 import { playMuteSound, playUnmuteSound, playDeafenSound, playUndeafenSound } from '@/lib/audio';
-import { db } from '@/lib/firebase';
-import { doc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, query, where, onSnapshot } from 'firebase/firestore';
-import { useTower } from '@/providers/TowerProvider';
 import { updateUserSettings } from '@/lib/user';
-import { getSteamPresence } from '@/lib/steam';
 import type { SteamGamePresence } from '@/types';
-import { ScreenShareViewer } from '@/components/room/ScreenShareViewer';
+
+// LiveKit paketleri ağırdır; yalnızca bir odaya bağlanınca yüklenir.
+// Uygulama açıldıktan kısa süre sonra boşta (idle) ön-yükleme yapılır,
+// böylece ilk "Odaya Katıl" tıklamasında ek bekleme olmaz.
+const loadLiveKitSession = () => import('./LiveKitSession');
+const LiveKitSession = dynamic(loadLiveKitSession, { ssr: false });
 
 export type MicPermissionState = 'unknown' | 'granted' | 'denied' | 'prompt';
 
@@ -190,10 +190,17 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     });
   }, [session?.user]);
 
-  const isLeavingRef = useRef(false);
+  // Az önce terk edilen oda: hâlâ açık olan eski oda sayfasının aynı odaya
+  // anında yeniden bağlanmasını engeller. Yalnızca AYNI oda ve kısa bir süre
+  // için geçerlidir; başka bir odaya geçiş beklemeden yapılabilir.
+  const activeRoomIdRef = useRef<string | null>(null);
+  useEffect(() => { activeRoomIdRef.current = activeRoomId; }, [activeRoomId]);
+  const justLeftRef = useRef<{ roomId: string; until: number } | null>(null);
 
   const joinRoom = useCallback((roomId: string, token: string) => {
-    if (isLeavingRef.current) return;
+    const left = justLeftRef.current;
+    if (left && left.roomId === roomId && Date.now() < left.until) return;
+    justLeftRef.current = null;
     setActiveRoomId(prev => {
       if (prev === roomId) return prev;
       return roomId;
@@ -205,13 +212,24 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const leaveRoom = useCallback(() => {
-    isLeavingRef.current = true;
+    const leaving = activeRoomIdRef.current;
+    if (leaving) justLeftRef.current = { roomId: leaving, until: Date.now() + 1200 };
     setActiveRoomId(null);
     setRoomToken(null);
     setParticipants([]);
-    setTimeout(() => {
-      isLeavingRef.current = false;
-    }, 2000);
+  }, []);
+
+  // LiveKit paketlerini uygulama boşta kalınca arka planda ön-yükle
+  useEffect(() => {
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const preload = () => { loadLiveKitSession().catch(() => {}); };
+    if (typeof w.requestIdleCallback === 'function') {
+      w.requestIdleCallback(preload, { timeout: 4000 });
+    } else {
+      timer = setTimeout(preload, 2500);
+    }
+    return () => { if (timer) clearTimeout(timer); };
   }, []);
 
   // Mikrofon izni kontrol
@@ -388,260 +406,29 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     >
       {children}
       {roomToken && process.env.NEXT_PUBLIC_LIVEKIT_URL && (
-        <LiveKitRoom
+        <LiveKitSession
           token={roomToken}
           serverUrl={process.env.NEXT_PUBLIC_LIVEKIT_URL}
-          connect={true}
-          audio={{
-            echoCancellation: true,
-            noiseSuppression,
-            autoGainControl: true,
-            deviceId: selectedInputId || undefined,
-          }}
-          video={false}
+          noiseSuppression={noiseSuppression}
+          selectedInputId={selectedInputId}
+          isDeafened={isDeafened}
+          outputVolume={outputVolume}
           onDisconnected={leaveRoom}
-          style={{ display: 'none' }}
-        >
-          {/* Deafen: ses çıkışını sıfırla, mute: mikrofonu kapat — ikisi bağımsız */}
-          <RoomAudioRenderer volume={isDeafened ? 0 : Math.min(1, Math.max(0, (outputVolume || 0) / 100))} />
-          <VoiceSync
-            setParticipants={setParticipants}
-            isMicMuted={isMuted}
-            isDeafened={isDeafened}
-            participantVolumes={participantVolumes}
-            activeRoomId={activeRoomId}
-            setSteamPresences={setSteamPresences}
-            onLocalParticipantReady={(lp) => { localParticipantRef.current = lp; }}
-            onScreenShareTracksChange={(tracks) => {
-              setScreenShareTracks(tracks);
-              setIsScreenSharing(tracks.some(t => (t as any).isLocal));
-            }}
-            stopScreenShare={stopScreenShare}
-            isScreenSharing={isScreenSharing}
-            onLocalScreenShareChange={setIsScreenSharing}
-          />
-        </LiveKitRoom>
+          setParticipants={setParticipants}
+          isMicMuted={isMuted}
+          participantVolumes={participantVolumes}
+          activeRoomId={activeRoomId}
+          setSteamPresences={setSteamPresences}
+          onLocalParticipantReady={(lp) => { localParticipantRef.current = lp; }}
+          onScreenShareTracksChange={(tracks) => {
+            setScreenShareTracks(tracks);
+            setIsScreenSharing(tracks.some(t => (t as any).isLocal));
+          }}
+          stopScreenShare={stopScreenShare}
+          isScreenSharing={isScreenSharing}
+          onLocalScreenShareChange={setIsScreenSharing}
+        />
       )}
     </VoiceContext.Provider>
-  );
-}
-
-function VoiceSync({
-  setParticipants,
-  isMicMuted,
-  isDeafened,
-  participantVolumes,
-  activeRoomId,
-  setSteamPresences,
-  onLocalParticipantReady,
-  onScreenShareTracksChange,
-  stopScreenShare,
-  isScreenSharing,
-  onLocalScreenShareChange,
-}: {
-  setParticipants: (p: Participant[]) => void;
-  isMicMuted: boolean;
-  isDeafened: boolean;
-  participantVolumes: Record<string, number>;
-  activeRoomId: string | null;
-  setSteamPresences: React.Dispatch<React.SetStateAction<Record<string, SteamGamePresence>>>;
-  onLocalParticipantReady: (lp: any) => void;
-  onScreenShareTracksChange: (tracks: TrackPublication[]) => void;
-  stopScreenShare: () => Promise<void>;
-  isScreenSharing: boolean;
-  onLocalScreenShareChange: (isSharing: boolean) => void;
-}) {
-  const participants = useParticipants();
-  const { localParticipant, isScreenShareEnabled } = useLocalParticipant();
-  const { data: session } = useSession();
-  const { activeTowerId } = useTower();
-  const userSettings = (session?.user as any)?.settings;
-
-  // localParticipant ref'i dışarıya ver
-  useEffect(() => {
-    if (localParticipant) onLocalParticipantReady(localParticipant);
-  }, [localParticipant, onLocalParticipantReady]);
-
-  // Ekran paylaşımı track'lerini izle
-  const screenTracks = useTracks([Track.Source.ScreenShare], { onlySubscribed: false });
-  useEffect(() => {
-    const pubs = screenTracks
-      .filter(ref => ref.publication)
-      .map(ref => ref.publication as TrackPublication);
-    onScreenShareTracksChange(pubs);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [screenTracks.map(t => t.publication?.trackSid).join(',')]);
-
-  // isScreenShareEnabled değişince parent'ı güncelle (tarayıcının native durdurma butonu dahil)
-  useEffect(() => {
-    onLocalScreenShareChange(isScreenShareEnabled);
-  }, [isScreenShareEnabled, onLocalScreenShareChange]);
-
-  const prevSignatureRef = useRef<string>('');
-  useEffect(() => {
-    // Sadece katılımcı listesi veya mute/speaking durumları gerçekten değiştiğinde state güncelle
-    const signature = participants.map(p => `${p.identity}_${p.isSpeaking ? '1' : '0'}_${p.isMicrophoneEnabled ? '1' : '0'}`).join('|');
-    if (prevSignatureRef.current !== signature) {
-      prevSignatureRef.current = signature;
-      setParticipants(participants);
-    }
-  }, [participants, setParticipants]);
-
-  // Kişi bazlı ses seviyelerini remote katılımcılara uygula (sadece değiştiğinde)
-  const lastAppliedVolumesRef = useRef<Record<string, number>>({});
-  useEffect(() => {
-    participants.forEach(p => {
-      if (p.isLocal) return;
-      const vol = participantVolumes[p.identity];
-      if (vol !== undefined && lastAppliedVolumesRef.current[p.identity] !== vol) {
-        try {
-          const clamped = Math.min(1, Math.max(0, Number(vol) / 100));
-          (p as RemoteParticipant).setVolume(clamped);
-          lastAppliedVolumesRef.current[p.identity] = vol;
-        } catch (err) {
-          console.warn('[VoiceSync] Failed to set participant volume:', err);
-        }
-      }
-    });
-  }, [participants, participantVolumes]);
-
-  // Kuledeki roomPresences'ları dinle ve steamPresences haritasını anlık güncelle
-  useEffect(() => {
-    if (!activeTowerId) return;
-    const q = query(collection(db, 'roomPresences'), where('towerId', '==', activeTowerId));
-    const unsub = onSnapshot(q, (snap) => {
-      const presences: Record<string, SteamGamePresence> = {};
-      snap.docs.forEach(d => {
-        const data = d.data();
-        if (data.userId && data.steamPresence) {
-          presences[data.userId] = data.steamPresence;
-        }
-      });
-      setSteamPresences(prev => ({ ...prev, ...presences }));
-    });
-    return () => unsub();
-  }, [activeTowerId, setSteamPresences]);
-
-  // Steam Game Presence polling for local user (Live from Firestore)
-  const localSteamPresenceRef = useRef<SteamGamePresence | null>(null);
-  const [liveSteamId, setLiveSteamId] = useState<string>(userSettings?.steamId || '');
-  const [liveShowSteam, setLiveShowSteam] = useState<boolean>(userSettings?.showSteamPresence !== false);
-
-  useEffect(() => {
-    const userId = session?.user?.id || session?.user?.email;
-    if (!userId || userId.startsWith('guest_')) return;
-
-    const unsub = onSnapshot(doc(db, 'users', userId), (snap) => {
-      if (snap.exists()) {
-        const s = snap.data().settings;
-        if (s) {
-          setLiveSteamId(s.steamId || '');
-          setLiveShowSteam(s.showSteamPresence !== false);
-        }
-      }
-    });
-    return () => unsub();
-  }, [session?.user?.id, session?.user?.email]);
-
-  useEffect(() => {
-    if (!liveSteamId || !liveShowSteam) {
-      localSteamPresenceRef.current = null;
-      return;
-    }
-
-    const fetchMySteam = async () => {
-      try {
-        const presence = await getSteamPresence(liveSteamId);
-        if (presence) {
-          localSteamPresenceRef.current = presence;
-          const myId = session?.user?.id || session?.user?.email || '';
-          const localIdentity = localParticipant?.identity;
-          
-          setSteamPresences(prev => {
-            const next = { ...prev };
-            if (myId) next[myId] = presence;
-            if (localIdentity) next[localIdentity] = presence;
-            return next;
-          });
-
-          // Aktif odada ise presence dokümanını da güncelle
-          const userId = session?.user?.id || session?.user?.email;
-          if (activeRoomId && activeTowerId && userId) {
-            const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
-            updateDoc(doc(db, 'roomPresences', presenceId), { steamPresence: presence }).catch(() => {});
-          }
-        }
-      } catch (err) {
-        console.error('Steam presence fetch error:', err);
-      }
-    };
-
-    fetchMySteam();
-    const interval = setInterval(fetchMySteam, 30000); // 30 saniyede bir güncelle
-    return () => clearInterval(interval);
-  }, [liveSteamId, liveShowSteam, session?.user?.id, session?.user?.email, localParticipant?.identity, activeRoomId, activeTowerId, setSteamPresences]);
-
-  // Presence Sync to Firestore — Doküman oluştur ve odadan ayrılınca sil
-  useEffect(() => {
-    if (!activeRoomId || !activeTowerId || !session?.user) return;
-
-    const userId = session.user.id || session.user.email || '';
-    const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
-    const presenceRef = doc(db, 'roomPresences', presenceId);
-
-    const initialData: any = {
-      id: presenceId,
-      towerId: activeTowerId,
-      roomId: activeRoomId,
-      userId,
-      name: session.user.nickname || session.user.name || 'Kullanıcı',
-      photoURL: session.user.image || '',
-      isMuted: isMicMuted,
-      isDeafened,
-      lastSeen: serverTimestamp(),
-    };
-    if (localSteamPresenceRef.current) {
-      initialData.steamPresence = localSteamPresenceRef.current;
-    }
-
-    setDoc(presenceRef, initialData, { merge: true }).catch(console.error);
-
-    return () => {
-      deleteDoc(presenceRef).catch(() => {});
-    };
-  }, [activeRoomId, activeTowerId, session?.user?.id, session?.user?.email]);
-
-  // Sadece isMicMuted veya isDeafened değiştiğinde Firestore presence dokümanını güncelle
-  useEffect(() => {
-    if (!activeRoomId || !activeTowerId || !session?.user) return;
-
-    const userId = session.user.id || session.user.email || '';
-    const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
-    const presenceRef = doc(db, 'roomPresences', presenceId);
-
-    const patch: any = {
-      isMuted: isMicMuted,
-      isDeafened,
-      lastSeen: serverTimestamp(),
-    };
-    if (localSteamPresenceRef.current) {
-      patch.steamPresence = localSteamPresenceRef.current;
-    }
-
-    updateDoc(presenceRef, patch).catch(() => {});
-  }, [activeRoomId, activeTowerId, session?.user?.id, isMicMuted, isDeafened]);
-
-  // Mikrofonu sadece gerçek mute durumuna göre aç/kapat — deafen etkilememeli
-  useEffect(() => {
-    if (localParticipant) {
-      localParticipant.setMicrophoneEnabled(!isMicMuted);
-    }
-  }, [isMicMuted, localParticipant]);
-
-  return (
-    <ScreenShareViewer
-      isLocalSharing={isScreenSharing}
-      onStopSharing={stopScreenShare}
-    />
   );
 }

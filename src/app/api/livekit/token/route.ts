@@ -16,7 +16,11 @@ export async function POST(request: NextRequest) {
     // 1. Kick Kontrolü (Kullanıcı bu odadan atılmış mı?)
     if (adminDb) {
       try {
-        const kickSnap = await adminDb.collection('roomKicks').doc(`${roomName}_${participantId}`).get();
+        // Kick kaydı ve oda dokümanı birbirinden bağımsız — paralel oku (daha hızlı bağlantı)
+        const [kickSnap, roomSnap] = await Promise.all([
+          adminDb.collection('roomKicks').doc(`${roomName}_${participantId}`).get(),
+          adminDb.collection('rooms').where('id', '==', roomName).limit(1).get(),
+        ]);
         if (kickSnap.exists) {
           return NextResponse.json(
             { error: 'Bu odadan bir yetkili tarafından çıkarıldınız (Kick).', isKicked: true },
@@ -25,7 +29,6 @@ export async function POST(request: NextRequest) {
         }
 
         // 2. Harbiş Rolü Kontrolü (Oda yasağı var mı?)
-        const roomSnap = await adminDb.collection('rooms').where('id', '==', roomName).limit(1).get();
         if (!roomSnap.empty) {
           const rData = roomSnap.docs[0].data();
           if (rData.towerId) {
