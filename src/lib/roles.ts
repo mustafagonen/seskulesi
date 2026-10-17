@@ -11,11 +11,53 @@ const ROLE_PRIORITY: Record<TowerRole, number> = {
   'general': 100,
 };
 
-export const SUPER_COMMANDER_EMAIL = 'mustfgnn1907@gmail.com';
+/**
+ * KÖK Süper Komutan (bootstrap).
+ * Veritabanı okunamasa bile bu hesap her zaman yetkilidir; böylece sistem
+ * ayarları sayfasına erişim hiçbir koşulda kilitlenmez. Ek süper komutanlar
+ * veritabanından (`systemSettings/access`) yüklenir ve bu sayfadan yönetilir.
+ */
+export const SUPER_COMMANDER_EMAIL = (
+  process.env.NEXT_PUBLIC_ROOT_COMMANDER_EMAIL || 'mustfgnn1907@gmail.com'
+).trim().toLowerCase();
+
+export function normalizeEmail(email?: string | null): string {
+  return (email || '').trim().toLowerCase();
+}
+
+/** Veritabanından yüklenen ek süper komutanlar (kök hariç). */
+let extraSuperCommanders: ReadonlySet<string> = new Set();
+let registrySignature = '';
+
+/**
+ * Ek süper komutan listesini kayıt defterine yazar.
+ * Sunucuda sistem ayarları yüklenince, istemcide oturum gelince çağrılır.
+ * Aynı liste tekrar verilirse hiçbir şey yapmaz (idempotent).
+ */
+export function registerSuperCommanders(emails: readonly string[] | null | undefined): void {
+  const normalized = Array.from(
+    new Set((emails || []).map(normalizeEmail).filter(e => e && e !== SUPER_COMMANDER_EMAIL))
+  ).sort();
+  const signature = normalized.join('|');
+  if (signature === registrySignature) return;
+  registrySignature = signature;
+  extraSuperCommanders = new Set(normalized);
+}
+
+/** Kök dahil, o an bilinen tüm süper komutan e-postaları. */
+export function getSuperCommanderEmails(): string[] {
+  return [SUPER_COMMANDER_EMAIL, ...extraSuperCommanders];
+}
+
+export function isRootCommander(email?: string | null): boolean {
+  const e = normalizeEmail(email);
+  return !!e && e === SUPER_COMMANDER_EMAIL;
+}
 
 export function isSuper(email?: string | null): boolean {
-  if (!email) return false;
-  return email.trim().toLowerCase() === SUPER_COMMANDER_EMAIL.toLowerCase();
+  const e = normalizeEmail(email);
+  if (!e) return false;
+  return e === SUPER_COMMANDER_EMAIL || extraSuperCommanders.has(e);
 }
 
 /**

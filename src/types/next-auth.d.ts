@@ -8,7 +8,13 @@ declare module 'next-auth' {
       uniqueId: string;
       nickname?: string;
       settings?: UserSettings;
+      isPremium?: boolean;
+      isGuest?: boolean;
+      /** Sunucuda hesaplanır: kök komutan veya veritabanındaki ek süper komutanlardan biri. */
+      isSuper?: boolean;
     } & DefaultSession['user'];
+    /** Kök dahil tüm süper komutan e-postaları (istemci `isSuper()` kayıt defteri için). */
+    superCommanders?: string[];
   }
 }
 

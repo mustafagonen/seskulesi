@@ -118,17 +118,41 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const { data: session } = useSession();
   const userSettings = (session?.user as any)?.settings;
 
+  // LiveKit sunucu adresi veritabanından (systemSettings/livekit) gelir.
+  // Geçici bir hata olursa artan aralıklarla yeniden dener; bir odaya
+  // bağlanılırken de (token geldiğinde) adres yoksa tekrar istenir.
+  const fetchLiveKitUrl = useCallback(async (): Promise<string> => {
+    const response = await fetch('/api/livekit/config', { cache: 'no-store' });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.url) throw new Error(result.error || 'LiveKit bağlantı ayarları alınamadı.');
+    return result.url as string;
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/livekit/config')
-      .then(async (response) => {
-        const result = await response.json();
-        if (!response.ok) throw new Error(result.error || 'LiveKit bağlantı ayarları alınamadı.');
-        if (!cancelled) setLiveKitUrl(result.url);
-      })
-      .catch((error) => console.error('LiveKit yapılandırması alınamadı:', error));
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const run = () => {
+      fetchLiveKitUrl()
+        .then((url) => { if (!cancelled) setLiveKitUrl(url); })
+        .catch((error) => {
+          console.error('LiveKit yapılandırması alınamadı:', error);
+          if (cancelled || attempt >= 5) return;
+          attempt += 1;
+          timer = setTimeout(run, Math.min(30_000, 1500 * 2 ** attempt));
+        });
+    };
+    run();
+    return () => { cancelled = true; if (timer) clearTimeout(timer); };
+  }, [fetchLiveKitUrl]);
+
+  // Token hazır ama adres yoksa (ör. ayarlar az önce kaydedildi) anında tekrar dene
+  useEffect(() => {
+    if (!roomToken || liveKitUrl) return;
+    let cancelled = false;
+    fetchLiveKitUrl().then((url) => { if (!cancelled) setLiveKitUrl(url); }).catch(() => {});
     return () => { cancelled = true; };
-  }, []);
+  }, [roomToken, liveKitUrl, fetchLiveKitUrl]);
 
   // Kullanıcı ayarlarını session'dan yükle (sadece bir kez)
   useEffect(() => {

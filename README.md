@@ -18,11 +18,27 @@ Since the project has been updated to support Netlify, follow these steps:
 4.  **Google OAuth**: Remember to add your Netlify URL to the Authorized redirect URIs in Google Cloud Console: `https://your-site.netlify.app/api/auth/callback/google`
 5.  **Build**: Trigger a manual build if it doesn't start automatically.
 
-LiveKit connection settings are managed by the super commander at `/settings/livekit`
-and stored in the Firestore `systemSettings/livekit` document. The LiveKit API secret
-is only used by server routes and is never returned to the browser. Configure the
-Firestore security rules so client SDKs cannot read or write `systemSettings`; ensure
-no broader wildcard rule grants client access to that collection.
+### Runtime configuration (System Settings console)
+
+Everything that is not needed to *reach* the database lives in Firestore and is managed
+by super commanders at `/settings/livekit` (sidebar: **Sistem Ayarları**):
+
+| Firestore document            | Contents                                        | Env fallback (used until first save)                      |
+| ----------------------------- | ----------------------------------------------- | --------------------------------------------------------- |
+| `systemSettings/livekit`      | LiveKit URL, API key, API secret                | `LIVEKIT_URL` / `NEXT_PUBLIC_LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` |
+| `systemSettings/access`       | Extra super commander e-mails                   | `SUPER_COMMANDER_EMAILS` (comma separated)                |
+| `systemSettings/mail`         | Resend API key, OTP sender name / address       | `RESEND_API_KEY`, `MAIL_FROM_NAME`, `MAIL_FROM_ADDRESS`   |
+| `systemSettingsAudit/*`       | Who changed which fields, when (no secret values)| —                                                         |
+
+*   The **root commander** is always authorized and cannot be removed. It defaults to
+    `mustfgnn1907@gmail.com` and can be overridden with `NEXT_PUBLIC_ROOT_COMMANDER_EMAIL`.
+*   Secrets (LiveKit API secret, Resend key) are only used by server routes and are never
+    returned to the browser; the console shows a masked value and leaves the stored secret
+    untouched when the field is submitted empty.
+*   Values are cached server-side for 30 s and invalidated immediately on save.
+*   **Firestore security rules must deny client SDK access to `systemSettings` and
+    `systemSettingsAudit`.** Make sure no wildcard rule grants reads or writes there; the
+    server reads them through the Firebase Admin SDK only.
 
 > [!IMPORTANT]
 > The project uses **@netlify/plugin-nextjs** for optimal Next.js performance on Netlify.

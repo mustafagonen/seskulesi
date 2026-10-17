@@ -1,8 +1,7 @@
 import { NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
 import { Resend } from 'resend';
-
-const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
+import { getMailSettings } from '@/lib/system-settings';
 
 export async function POST(request: Request) {
   try {
@@ -24,11 +23,13 @@ export async function POST(request: Request) {
       createdAt: new Date(),
     });
 
-    // Send Email
+    // Send Email — sağlayıcı ayarları veritabanından (systemSettings/mail)
+    const mail = await getMailSettings();
+    const resend = mail.resendApiKey ? new Resend(mail.resendApiKey) : null;
     if (resend) {
       try {
         await resend.emails.send({
-          from: 'Ses Kulesi <noreply@seskulesi.com>',
+          from: `${mail.fromName} <${mail.fromAddress}>`,
           to: email,
           subject: 'Ses Kulesi Giriş Kodunuz',
           html: `

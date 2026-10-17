@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { getLiveKitSettings } from '@/lib/livekit';
 
+export const dynamic = 'force-dynamic';
+
+/** İstemcinin ihtiyaç duyduğu tek LiveKit bilgisi: sunucu adresi. Anahtarlar asla dönmez. */
 export async function GET() {
   try {
     const { url } = await getLiveKitSettings();

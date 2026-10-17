@@ -158,6 +158,20 @@ export const authOptions = {
         session.user.isPremium = token.isPremium;
         session.user.isGuest = token.isGuest;
       }
+
+      // Süper komutan listesi veritabanından (önbellekli) — istemci `isSuper()`
+      // kayıt defterini bu liste ile besler, sunucu tarafı da aynı anda tazelenir.
+      try {
+        const { loadSuperCommanders } = await import('./system-settings');
+        const { isSuper } = await import('./roles');
+        session.superCommanders = await loadSuperCommanders();
+        if (session.user) session.user.isSuper = isSuper(session.user.email);
+      } catch (err) {
+        console.warn('[Auth] Süper komutan listesi yüklenemedi, kök hesapla devam:', err);
+        const { SUPER_COMMANDER_EMAIL, isSuper } = await import('./roles');
+        session.superCommanders = [SUPER_COMMANDER_EMAIL];
+        if (session.user) session.user.isSuper = isSuper(session.user.email);
+      }
       return session;
     },
   },

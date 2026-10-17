@@ -1,110 +1,14 @@
-import { AccessToken } from 'livekit-server-sdk';
-import { adminDb } from '@/lib/firebase-admin';
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
+import {
+  getLiveKitSettings,
+  validateLiveKit,
+  readSection,
+  type LiveKitSettings,
+} from '@/lib/system-settings';
 
-const LIVEKIT_SETTINGS_COLLECTION = 'systemSettings';
-const LIVEKIT_SETTINGS_DOCUMENT = 'livekit';
-
-export interface LiveKitSettings {
-  url: string;
-  apiKey: string;
-  apiSecret: string;
-}
-
-function validateSettings(settings: Partial<LiveKitSettings>): LiveKitSettings {
-  const url = settings.url?.trim();
-  const apiKey = settings.apiKey?.trim();
-  const apiSecret = settings.apiSecret?.trim();
-
-  if (!url || !apiKey || !apiSecret) {
-    throw new Error('LiveKit ayarları eksik. Yönetim sayfasından URL, API Key ve API Secret girin.');
-  }
-
-  let parsedUrl: URL;
-  try {
-    parsedUrl = new URL(url);
-  } catch {
-    throw new Error('LiveKit URL geçerli değil.');
-  }
-
-  if (!['wss:', 'ws:', 'https:', 'http:'].includes(parsedUrl.protocol)) {
-    throw new Error('LiveKit URL ws, wss, http veya https ile başlamalıdır.');
-  }
-
-  return { url, apiKey, apiSecret };
-}
-
-export async function getLiveKitSettings(): Promise<LiveKitSettings> {
-  if (adminDb) {
-    const snapshot = await adminDb
-      .collection(LIVEKIT_SETTINGS_COLLECTION)
-      .doc(LIVEKIT_SETTINGS_DOCUMENT)
-      .get();
-
-    if (snapshot.exists) {
-      return validateSettings(snapshot.data() as Partial<LiveKitSettings>);
-    }
-  }
-
-  return validateSettings({
-    url: process.env.LIVEKIT_URL || process.env.NEXT_PUBLIC_LIVEKIT_URL,
-    apiKey: process.env.LIVEKIT_API_KEY,
-    apiSecret: process.env.LIVEKIT_API_SECRET,
-  });
-}
-
-export async function getLiveKitSettingsDraft() {
-  if (!adminDb) {
-    throw new Error('Firebase Admin bağlantısı yok; yönetim ayarları veritabanına kaydedilemiyor.');
-  }
-
-  const snapshot = await adminDb
-    .collection(LIVEKIT_SETTINGS_COLLECTION)
-    .doc(LIVEKIT_SETTINGS_DOCUMENT)
-    .get();
-  const settings = snapshot.exists
-    ? snapshot.data() as Partial<LiveKitSettings>
-    : {
-        url: process.env.LIVEKIT_URL || process.env.NEXT_PUBLIC_LIVEKIT_URL,
-        apiKey: process.env.LIVEKIT_API_KEY,
-        apiSecret: process.env.LIVEKIT_API_SECRET,
-      };
-
-  return {
-    url: settings.url || '',
-    apiKey: settings.apiKey || '',
-    hasApiSecret: Boolean(settings.apiSecret),
-    isSavedInDatabase: snapshot.exists,
-  };
-}
-
-export async function saveLiveKitSettings(settings: Partial<LiveKitSettings>): Promise<void> {
-  if (!adminDb) {
-    throw new Error('Firebase Admin bağlantısı yok; yönetim ayarları veritabanına kaydedilemiyor.');
-  }
-
-  const reference = adminDb
-    .collection(LIVEKIT_SETTINGS_COLLECTION)
-    .doc(LIVEKIT_SETTINGS_DOCUMENT);
-  const current = await reference.get();
-  const currentSettings = current.exists
-    ? current.data() as Partial<LiveKitSettings>
-    : {
-        url: process.env.LIVEKIT_URL || process.env.NEXT_PUBLIC_LIVEKIT_URL,
-        apiKey: process.env.LIVEKIT_API_KEY,
-        apiSecret: process.env.LIVEKIT_API_SECRET,
-      };
-
-  const validated = validateSettings({
-    url: settings.url,
-    apiKey: settings.apiKey,
-    apiSecret: settings.apiSecret || currentSettings.apiSecret,
-  });
-
-  await reference.set({
-    ...validated,
-    updatedAt: new Date(),
-  });
-}
+// Geriye dönük uyumluluk: diğer sunucu modülleri buradan içe aktarmaya devam eder.
+export { getLiveKitSettings };
+export type { LiveKitSettings };
 
 export async function createLiveKitToken(
   roomName: string,
@@ -128,4 +32,56 @@ export async function createLiveKitToken(
   });
 
   return await at.toJwt();
+}
+
+export interface LiveKitTestResult {
+  ok: boolean;
+  latencyMs: number;
+  roomCount?: number;
+  activeParticipants?: number;
+  error?: string;
+}
+
+/**
+ * Verilen (veya kayıtlı) bilgilerle LiveKit sunucusuna gerçek bir API çağrısı
+ * yapar (RoomService.ListRooms). Hem URL hem de anahtar/secret doğrulanmış olur.
+ * Draft'ta secret boşsa kayıtlı secret kullanılır.
+ */
+export async function testLiveKitConnection(draft?: Partial<LiveKitSettings>): Promise<LiveKitTestResult> {
+  const started = Date.now();
+  try {
+    let settings: LiveKitSettings;
+    if (draft) {
+      const saved = (await readSection('livekit', { fresh: true })).data;
+      settings = validateLiveKit({
+        url: draft.url ?? saved.url,
+        apiKey: draft.apiKey ?? saved.apiKey,
+        apiSecret: draft.apiSecret?.trim() ? draft.apiSecret : saved.apiSecret,
+      });
+    } else {
+      settings = await getLiveKitSettings();
+    }
+
+    const client = new RoomServiceClient(settings.url, settings.apiKey, settings.apiSecret);
+    const rooms = await Promise.race([
+      client.listRooms(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('LiveKit sunucusu 8 sn içinde yanıt vermedi.')), 8000)),
+    ]);
+
+    return {
+      ok: true,
+      latencyMs: Date.now() - started,
+      roomCount: rooms.length,
+      activeParticipants: rooms.reduce((sum, r) => sum + (r.numParticipants || 0), 0),
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    // livekit-server-sdk Twirp hataları: 401 → anahtar/secret hatalı
+    const friendly = /401|unauthorized|invalid token|signature/i.test(message)
+      ? 'Kimlik doğrulama başarısız: API Key veya API Secret hatalı.'
+      : /ENOTFOUND|ECONNREFUSED|fetch failed|getaddrinfo/i.test(message)
+        ? 'Sunucuya ulaşılamadı: URL hatalı olabilir.'
+        : message;
+    return { ok: false, latencyMs: Date.now() - started, error: friendly };
+  }
 }

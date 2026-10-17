@@ -193,8 +193,8 @@ export function AppSidebar({ variant = 'rail', onNavigate }: AppSidebarProps) {
           variant={variant}
           href="/settings/livekit"
           icon={<SlidersHorizontal size={isDrawer ? 18 : 20} strokeWidth={2.2} />}
-          label="LiveKit Ayarları"
-          active={pathname.startsWith('/settings/livekit')}
+          label="Sistem Ayarları"
+          active={pathname.startsWith('/settings')}
           onClick={onNavigate}
         />
       )}
