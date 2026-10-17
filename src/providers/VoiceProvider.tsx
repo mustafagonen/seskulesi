@@ -98,6 +98,7 @@ export function useVoiceGlobal() {
 export function VoiceProvider({ children }: { children: ReactNode }) {
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [roomToken, setRoomToken] = useState<string | null>(null);
+  const [liveKitUrl, setLiveKitUrl] = useState('');
   const [participants, setParticipants] = useState<Participant[]>([]);
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
@@ -116,6 +117,18 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   const { data: session } = useSession();
   const userSettings = (session?.user as any)?.settings;
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/livekit/config')
+      .then(async (response) => {
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || 'LiveKit bağlantı ayarları alınamadı.');
+        if (!cancelled) setLiveKitUrl(result.url);
+      })
+      .catch((error) => console.error('LiveKit yapılandırması alınamadı:', error));
+    return () => { cancelled = true; };
+  }, []);
 
   // Kullanıcı ayarlarını session'dan yükle (sadece bir kez)
   useEffect(() => {
@@ -405,10 +418,10 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       }}
     >
       {children}
-      {roomToken && process.env.NEXT_PUBLIC_LIVEKIT_URL && (
+      {roomToken && liveKitUrl && (
         <LiveKitSession
           token={roomToken}
-          serverUrl={process.env.NEXT_PUBLIC_LIVEKIT_URL}
+          serverUrl={liveKitUrl}
           noiseSuppression={noiseSuppression}
           selectedInputId={selectedInputId}
           isDeafened={isDeafened}

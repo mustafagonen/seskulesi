@@ -4,6 +4,7 @@ import { getServerSession } from 'next-auth/next';
 import { authOptions } from '@/lib/auth';
 import { adminDb } from '@/lib/firebase-admin';
 import { hasPermission } from '@/lib/roles';
+import { getLiveKitSettings } from '@/lib/livekit';
 import type { TowerRole } from '@/types';
 
 export async function POST(request: NextRequest) {
@@ -44,11 +45,8 @@ export async function POST(request: NextRequest) {
     }
 
     // LiveKit'ten katilimciyi kaldir
-    const livekitUrl = process.env.LIVEKIT_URL || process.env.NEXT_PUBLIC_LIVEKIT_URL || '';
-    const apiKey = process.env.LIVEKIT_API_KEY!;
-    const apiSecret = process.env.LIVEKIT_API_SECRET!;
-
-    const roomService = new RoomServiceClient(livekitUrl, apiKey, apiSecret);
+    const { url, apiKey, apiSecret } = await getLiveKitSettings();
+    const roomService = new RoomServiceClient(url, apiKey, apiSecret);
     await roomService.removeParticipant(roomName, participantIdentity);
 
     return NextResponse.json({ success: true });

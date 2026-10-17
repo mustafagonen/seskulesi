@@ -14,9 +14,15 @@ Since the project has been updated to support Netlify, follow these steps:
     *   `NEXTAUTH_SECRET`: Generate a secure random string
     *   `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET`: From Google Cloud Console
     *   `NEXT_PUBLIC_FIREBASE_API_KEY`, etc.: From Firebase Console
-    *   `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `NEXT_PUBLIC_LIVEKIT_URL`: From LiveKit
+    *   `FIREBASE_CLIENT_EMAIL` and `FIREBASE_PRIVATE_KEY`: Firebase Admin service account credentials (required for server-side Firestore access)
 4.  **Google OAuth**: Remember to add your Netlify URL to the Authorized redirect URIs in Google Cloud Console: `https://your-site.netlify.app/api/auth/callback/google`
 5.  **Build**: Trigger a manual build if it doesn't start automatically.
+
+LiveKit connection settings are managed by the super commander at `/settings/livekit`
+and stored in the Firestore `systemSettings/livekit` document. The LiveKit API secret
+is only used by server routes and is never returned to the browser. Configure the
+Firestore security rules so client SDKs cannot read or write `systemSettings`; ensure
+no broader wildcard rule grants client access to that collection.
 
 > [!IMPORTANT]
 > The project uses **@netlify/plugin-nextjs** for optimal Next.js performance on Netlify.

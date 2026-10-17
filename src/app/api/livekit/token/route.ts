@@ -50,6 +50,8 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ token });
   } catch (error) {
     console.error('LiveKit token olusturma hatasi:', error);
-    return NextResponse.json({ error: 'Token olusturulamadi' }, { status: 500 });
+    return NextResponse.json({
+      error: error instanceof Error ? error.message : 'Token olusturulamadi',
+    }, { status: 500 });
   }
 }

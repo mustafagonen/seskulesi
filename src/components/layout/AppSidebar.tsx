@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { AnimatePresence } from 'framer-motion';
-import { Compass, Castle, Headphones, MessagesSquare, Mail, ChevronRight } from 'lucide-react';
+import { Compass, Castle, Headphones, MessagesSquare, Mail, ChevronRight, SlidersHorizontal } from 'lucide-react';
 import { useTower } from '@/providers/TowerProvider';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
@@ -185,6 +185,16 @@ export function AppSidebar({ variant = 'rail', onNavigate }: AppSidebarProps) {
           icon={<Mail size={isDrawer ? 18 : 20} strokeWidth={2.2} />}
           label="Mesajlar"
           active={isMessages}
+          onClick={onNavigate}
+        />
+      )}
+      {isSuperAdmin && (
+        <RailItem
+          variant={variant}
+          href="/settings/livekit"
+          icon={<SlidersHorizontal size={isDrawer ? 18 : 20} strokeWidth={2.2} />}
+          label="LiveKit Ayarları"
+          active={pathname.startsWith('/settings/livekit')}
           onClick={onNavigate}
         />
       )}

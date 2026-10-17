@@ -15,10 +15,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: "ses-kulesi.firebasestorage.app",
     NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: "445385749921",
     NEXT_PUBLIC_FIREBASE_APP_ID: "1:445385749921:web:8dd2c43f52ff4ade1607e0",
-    NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: "G-BBNPHE23W5",
-
-    // LiveKit (Sesli iletişim için kritik!)
-    NEXT_PUBLIC_LIVEKIT_URL: process.env.NEXT_PUBLIC_LIVEKIT_URL
+    NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: "G-BBNPHE23W5"
   },
   images: {
     remotePatterns: [
