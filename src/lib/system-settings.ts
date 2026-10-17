@@ -14,7 +14,7 @@
  *  - Her değişiklik `systemSettingsAudit` koleksiyonuna işlenir (kim, ne zaman,
  *    hangi alanlar).
  */
-import { adminDb } from '@/lib/firebase-admin';
+import { adminDb, adminInitError } from '@/lib/firebase-admin';
 import { registerSuperCommanders, normalizeEmail, SUPER_COMMANDER_EMAIL } from '@/lib/roles';
 
 export const SETTINGS_COLLECTION = 'systemSettings';
@@ -201,6 +201,27 @@ interface CacheEntry<K extends SectionKey> {
 
 const cache = new Map<SectionKey, CacheEntry<SectionKey>>();
 
+/** Son Firestore (Admin SDK) hatası — konsolda gerçek bağlantı durumunu göstermek için. */
+let lastAdminError: string | null = null;
+
+/** gRPC/OpenSSL hatalarını yöneticinin anlayacağı dile çevirir. */
+export function describeAdminError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err);
+  if (/DECODER routines|unsupported|PEM|private key|Getting metadata from plugin/i.test(msg)) {
+    return 'FIREBASE_PRIVATE_KEY geçersiz (PEM çözülemedi). Netlify\'daki değeri tırnaksız, "-----BEGIN PRIVATE KEY-----" ile başlayan ve satır sonları \\n ile yazılmış şekilde yeniden girin.';
+  }
+  if (/invalid_grant|invalid JWT|Invalid JWT Signature/i.test(msg)) {
+    return 'Servis hesabı reddedildi: anahtar silinmiş/iptal edilmiş olabilir veya sunucu saati kaymış. Firebase Console → Service accounts\'tan yeni anahtar üretin.';
+  }
+  if (/PERMISSION_DENIED|permission/i.test(msg)) {
+    return 'Servis hesabının Firestore yetkisi yok (PERMISSION_DENIED). Hesaba "Cloud Datastore User" veya Editor rolü verin.';
+  }
+  if (/UNAUTHENTICATED/i.test(msg)) {
+    return 'Firestore kimlik doğrulaması başarısız (UNAUTHENTICATED). FIREBASE_CLIENT_EMAIL ve FIREBASE_PRIVATE_KEY aynı servis hesabına ait olmalı.';
+  }
+  return msg.length > 240 ? `${msg.slice(0, 240)}…` : msg;
+}
+
 function toIso(value: unknown): string | null {
   if (!value) return null;
   if (value instanceof Date) return value.toISOString();
@@ -236,6 +257,7 @@ export async function readSection<K extends SectionKey>(key: K, opts?: { fresh?:
   if (adminDb) {
     try {
       const snap = await adminDb.collection(SETTINGS_COLLECTION).doc(key).get();
+      lastAdminError = null; // okuma başarılı → bağlantı sağlıklı
       if (snap.exists) {
         const raw = (snap.data() || {}) as Record<string, unknown>;
         let data = { ...fallback, ...pickSectionFields(key, raw) } as SettingsSections[K];
@@ -260,6 +282,7 @@ export async function readSection<K extends SectionKey>(key: K, opts?: { fresh?:
         };
       }
     } catch (err) {
+      lastAdminError = describeAdminError(err);
       console.error(`[systemSettings] "${key}" okunamadı, env yedeğine düşülüyor:`, err);
       record = {
         data: fallback,
@@ -383,17 +406,24 @@ export async function writeSection<K extends SectionKey>(
   const changed = diffFields(asRecord(current.data), asRecord(validated));
   const now = new Date();
 
-  const docRef = adminDb.collection(SETTINGS_COLLECTION).doc(key);
-  await docRef.set({ ...validated, updatedAt: now, updatedBy: actorEmail }, { merge: false });
+  try {
+    const docRef = adminDb.collection(SETTINGS_COLLECTION).doc(key);
+    await docRef.set({ ...validated, updatedAt: now, updatedBy: actorEmail }, { merge: false });
 
-  if (changed.length > 0 || current.source !== 'database') {
-    await adminDb.collection(AUDIT_COLLECTION).add({
-      section: key,
-      actorEmail,
-      at: now,
-      changedFields: changed,
-      summary: current.source === 'database' ? summarize(key, changed, validated) : `İlk kayıt (${current.source === 'environment' ? 'env değerlerinden taşındı' : 'yeni'})`,
-    });
+    if (changed.length > 0 || current.source !== 'database') {
+      await adminDb.collection(AUDIT_COLLECTION).add({
+        section: key,
+        actorEmail,
+        at: now,
+        changedFields: changed,
+        summary: current.source === 'database' ? summarize(key, changed, validated) : `İlk kayıt (${current.source === 'environment' ? 'env değerlerinden taşındı' : 'yeni'})`,
+      });
+    }
+    lastAdminError = null;
+  } catch (err) {
+    lastAdminError = describeAdminError(err);
+    console.error(`[systemSettings] "${key}" yazılamadı:`, err);
+    throw new Error(`Veritabanına yazılamadı: ${lastAdminError}`);
   }
 
   invalidateSettingsCache(key);
@@ -461,7 +491,10 @@ export function getCoreEnvStatus(): CoreEnvStatus[] {
 
 export interface SettingsOverview {
   rootCommanderEmail: string;
+  /** Admin SDK başlatıldı VE son Firestore işlemi başarılı. */
   adminDbConnected: boolean;
+  /** Bağlantı sorunluysa yöneticiye gösterilecek açıklama. */
+  adminDbError: string | null;
   livekit: SectionMeta & { url: string; apiKey: string; apiSecretMasked: string; hasApiSecret: boolean };
   access: SectionMeta & { superCommanderEmails: string[] };
   mail: SectionMeta & { fromName: string; fromAddress: string; resendApiKeyMasked: string; hasResendApiKey: boolean };
@@ -477,9 +510,12 @@ export async function getSettingsOverview(): Promise<SettingsOverview> {
     listAudit(25),
   ]);
 
+  const adminDbError = !adminDb ? (adminInitError || 'Firebase Admin başlatılamadı.') : lastAdminError;
+
   return {
     rootCommanderEmail: SUPER_COMMANDER_EMAIL,
-    adminDbConnected: !!adminDb,
+    adminDbConnected: !!adminDb && !adminDbError,
+    adminDbError,
     livekit: {
       source: livekit.source, updatedAt: livekit.updatedAt, updatedBy: livekit.updatedBy,
       url: livekit.data.url,

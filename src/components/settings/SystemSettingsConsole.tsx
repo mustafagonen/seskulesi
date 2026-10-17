@@ -221,7 +221,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
           </div>
           <div className="sys-head-actions">
             <span className={`sys-pill ${dbOk ? 'ok' : 'danger'}`}>
-              <Database size={12} /> {dbOk ? 'Firestore bağlı' : 'Firestore Admin yok'}
+              <Database size={12} /> {dbOk ? 'Firestore bağlı' : 'Firestore bağlantı hatası'}
             </span>
             <button type="button" className="sys-icon-btn" onClick={reload} disabled={reloading} aria-label="Ayarları yenile" title="Ayarları yenile">
               {reloading ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
@@ -233,8 +233,9 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
           <div className="sys-alert danger">
             <AlertTriangle size={16} />
             <div>
-              <strong>Firebase Admin bağlantısı yok.</strong> Ayarlar yalnızca ortam değişkenlerinden okunuyor ve bu sayfadan kaydedilemez.
-              Netlify/yerel ortamda <code>FIREBASE_CLIENT_EMAIL</code> ve <code>FIREBASE_PRIVATE_KEY</code> tanımlayın.
+              <strong>Firestore&apos;a ulaşılamıyor.</strong> Ayarlar şimdilik ortam değişkenlerinden okunuyor; bu sayfadan kayıt yapılamaz.
+              {overview.adminDbError && <><br /><span style={{ opacity: 0.9 }}>Neden: {overview.adminDbError}</span></>}
+              <br />Kontrol: Netlify → Environment variables → <code>FIREBASE_CLIENT_EMAIL</code> ve <code>FIREBASE_PRIVATE_KEY</code> (tırnaksız, <code>-----BEGIN PRIVATE KEY-----</code> ile başlamalı). Değiştirdikten sonra yeniden deploy gerekir.
             </div>
           </div>
         )}
