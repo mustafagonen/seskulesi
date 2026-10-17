@@ -18,9 +18,7 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: "G-BBNPHE23W5",
 
     // LiveKit (Sesli iletişim için kritik!)
-    NEXT_PUBLIC_LIVEKIT_URL: "wss://ses-kulesi2-ut5a93rt.livekit.cloud",
-    LIVEKIT_API_KEY: "APInrkPPTJBAHBV",
-    LIVEKIT_API_SECRET: "BV6UZISKJT1fIt1IpM0RdFqAPmBblBlysKZ6GWi98kd"
+    NEXT_PUBLIC_LIVEKIT_URL: process.env.NEXT_PUBLIC_LIVEKIT_URL
   },
   images: {
     remotePatterns: [
