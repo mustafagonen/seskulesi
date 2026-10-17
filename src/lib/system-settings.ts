@@ -479,13 +479,19 @@ export interface CoreEnvStatus {
  * bunlar env'de kalmak zorundadır. Sayfada yalnızca "tanımlı mı" bilgisi gösterilir.
  */
 export function getCoreEnvStatus(): CoreEnvStatus[] {
-  const has = (k: string) => !!(process.env[k] && process.env[k]!.trim());
+  // DİKKAT: `process.env[k]` gibi dinamik erişim derleme zamanında yerine konmaz;
+  // next.config `env` bloğu ve netlify.toml build ortamından gelen değerler yalnızca
+  // `process.env.SABİT_AD` biçimindeki statik referanslarda görünür. Bu yüzden her
+  // değişken açıkça okunur — aksi hâlde çalışan bir kurulum "Eksik" görünür.
+  const has = (v: string | undefined) => !!(v && v.trim());
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+  const nextAuthUrl = process.env.NEXTAUTH_URL;
   return [
-    { key: 'NEXT_PUBLIC_FIREBASE_PROJECT_ID', label: 'Firebase Proje', present: has('NEXT_PUBLIC_FIREBASE_PROJECT_ID'), publicValue: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID },
-    { key: 'FIREBASE_CLIENT_EMAIL', label: 'Firebase Admin (servis hesabı)', present: has('FIREBASE_CLIENT_EMAIL') && has('FIREBASE_PRIVATE_KEY') },
-    { key: 'NEXTAUTH_SECRET', label: 'NextAuth Secret', present: has('NEXTAUTH_SECRET') },
-    { key: 'NEXTAUTH_URL', label: 'NextAuth URL', present: has('NEXTAUTH_URL'), publicValue: process.env.NEXTAUTH_URL },
-    { key: 'GOOGLE_CLIENT_ID', label: 'Google OAuth', present: has('GOOGLE_CLIENT_ID') && has('GOOGLE_CLIENT_SECRET') },
+    { key: 'NEXT_PUBLIC_FIREBASE_PROJECT_ID', label: 'Firebase Proje', present: has(projectId), publicValue: projectId },
+    { key: 'FIREBASE_CLIENT_EMAIL', label: 'Firebase Admin (servis hesabı)', present: has(process.env.FIREBASE_CLIENT_EMAIL) && (has(process.env.FIREBASE_PRIVATE_KEY) || has(process.env.FIREBASE_PRIVATE_KEY_BASE64)) },
+    { key: 'NEXTAUTH_SECRET', label: 'NextAuth Secret', present: has(process.env.NEXTAUTH_SECRET) },
+    { key: 'NEXTAUTH_URL', label: 'NextAuth URL', present: has(nextAuthUrl), publicValue: nextAuthUrl },
+    { key: 'GOOGLE_CLIENT_ID', label: 'Google OAuth', present: has(process.env.GOOGLE_CLIENT_ID) && has(process.env.GOOGLE_CLIENT_SECRET) },
   ];
 }
 
