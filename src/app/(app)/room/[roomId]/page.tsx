@@ -72,6 +72,7 @@ export default function RoomPage() {
   const guestName = searchParams.get('name') || session?.user?.name || 'Misafir';
 
   const [token, setToken] = useState<string | null>(null);
+  const [tokenRoomId, setTokenRoomId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [roomData, setRoomData] = useState<any>(null);
@@ -94,11 +95,11 @@ export default function RoomPage() {
   // token ile tekrar bağlanmayı bu sayede engelleriz.)
   const joinedTokenRef = useRef<string | null>(null);
   useEffect(() => {
-    if (token && activeRoomId !== roomId && joinedTokenRef.current !== token) {
+    if (token && tokenRoomId === roomId && activeRoomId !== roomId && joinedTokenRef.current !== token) {
       joinedTokenRef.current = token;
       joinRoom(roomId, token);
     }
-  }, [token, roomId, activeRoomId, joinRoom]);
+  }, [token, tokenRoomId, roomId, activeRoomId, joinRoom]);
 
   // Kick durumunu real-time dinle
   useEffect(() => {
@@ -110,7 +111,7 @@ export default function RoomPage() {
   }, [roomId, participantId]);
 
   // Odaya bağlan
-  const hasFetched = useRef(false);
+  const fetchedRoomIdRef = useRef<string | null>(null);
 
 
   useEffect(() => {
@@ -121,8 +122,12 @@ export default function RoomPage() {
     }
 
     if (status !== 'authenticated' && !isGuest) return;
-    if (hasFetched.current) return;
-    hasFetched.current = true;
+    if (fetchedRoomIdRef.current === roomId) return;
+    fetchedRoomIdRef.current = roomId;
+    setToken(null);
+    setTokenRoomId(null);
+    setError('');
+    setLoading(true);
 
     const fetchRoomAndToken = async () => {
       showLoading('Odaya bağlanılıyor...');
@@ -175,6 +180,7 @@ export default function RoomPage() {
         }
 
         const data = await tokenRes.json();
+        setTokenRoomId(roomId);
         setToken(data.token);
       } catch (e: any) {
         setError(e?.message || 'Odaya bağlanılamadı. Lütfen tekrar deneyin.');
@@ -185,7 +191,7 @@ export default function RoomPage() {
     };
 
     fetchRoomAndToken();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, isGuest, roomId]);
 
 
@@ -409,8 +415,8 @@ function RoomInner({
         await kickParticipant(targetUserId);
       } else if (newRole !== 'sefil') {
         // Ceza kaldırıldığında kick kaydını ve af talebini de temizle
-        deleteDoc(doc(db, 'roomKicks', `${roomId}_${targetUserId}`)).catch(() => {});
-        deleteDoc(doc(db, 'amnestyRequests', `amnesty_${towerData.id}_${targetUserId}`)).catch(() => {});
+        deleteDoc(doc(db, 'roomKicks', `${roomId}_${targetUserId}`)).catch(() => { });
+        deleteDoc(doc(db, 'amnestyRequests', `amnesty_${towerData.id}_${targetUserId}`)).catch(() => { });
       }
 
       if (newRole === 'sefil') {
@@ -484,9 +490,9 @@ function RoomInner({
         </div>
         {showChat && (
           <div style={{ width: 320, borderLeft: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)', flexShrink: 0 }}>
-            <RoomChat 
-              roomId={roomId} 
-              participantName={participantName} 
+            <RoomChat
+              roomId={roomId}
+              participantName={participantName}
               userRole={userMember?.role}
               userEmail={session?.user?.email}
               userId={session?.user?.id || session?.user?.email}
@@ -757,14 +763,14 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
 
 
 
-function RoomChat({ 
-  roomId, 
+function RoomChat({
+  roomId,
   participantName,
   userRole,
   userEmail,
   userId
-}: { 
-  roomId: string; 
+}: {
+  roomId: string;
   participantName: string;
   userRole?: string;
   userEmail?: string | null;
@@ -794,14 +800,14 @@ function RoomChat({
     if (!input.trim() || sending) return;
     setSending(true);
     try {
-      await addDoc(collection(db, 'rooms', roomId, 'messages'), { 
-        roomId, 
+      await addDoc(collection(db, 'rooms', roomId, 'messages'), {
+        roomId,
         senderId: userId || '',
         senderEmail: userEmail || '',
-        senderName: participantName, 
-        content: input.trim(), 
-        createdAt: serverTimestamp(), 
-        type: 'text' 
+        senderName: participantName,
+        content: input.trim(),
+        createdAt: serverTimestamp(),
+        type: 'text'
       });
       setInput('');
     } finally { setSending(false); }
@@ -840,7 +846,7 @@ function RoomChat({
   };
 
   const toggleSelect = (id: string) => {
-    setSelectedMsgIds(prev => 
+    setSelectedMsgIds(prev =>
       prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
     );
   };
@@ -855,13 +861,13 @@ function RoomChat({
 
   return (
     <>
-      <div style={{ 
-        padding: '12px 14px', 
-        borderBottom: '1px solid var(--border-subtle)', 
-        display: 'flex', 
-        alignItems: 'center', 
+      <div style={{
+        padding: '12px 14px',
+        borderBottom: '1px solid var(--border-subtle)',
+        display: 'flex',
+        alignItems: 'center',
         justifyContent: 'space-between',
-        flexShrink: 0 
+        flexShrink: 0
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <MessageSquare size={15} color="var(--accent-primary)" />
@@ -899,8 +905,8 @@ function RoomChat({
             <span style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-primary)' }}>
               {selectedMsgIds.length} seçildi
             </span>
-            <button 
-              onClick={selectAll} 
+            <button
+              onClick={selectAll}
               className="btn btn-ghost btn-sm"
               style={{ fontSize: 10.5, padding: '2px 4px' }}
             >
@@ -935,10 +941,10 @@ function RoomChat({
           const canDeleteThis = canDeleteAny || isMe;
 
           return (
-            <div 
-              key={msg.id} 
-              style={{ 
-                display: 'flex', 
+            <div
+              key={msg.id}
+              style={{
+                display: 'flex',
                 alignItems: 'flex-start',
                 gap: 8,
                 padding: selectionMode ? '4px 6px' : '0',
@@ -1018,24 +1024,24 @@ function RoomChat({
       </div>
 
       <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 8 }}>
-        <input 
-          type="text" 
-          value={input} 
-          onChange={e => setInput(e.target.value)} 
-          onKeyDown={e => e.key === 'Enter' && sendMessage()} 
-          placeholder="Mesaj yaz..." 
-          style={{ 
-            flex: 1, 
-            background: 'var(--bg-elevated)', 
-            border: 'none', 
-            borderRadius: 8, 
-            padding: '8px 12px', 
-            fontSize: 13, 
+        <input
+          type="text"
+          value={input}
+          onChange={e => setInput(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && sendMessage()}
+          placeholder="Mesaj yaz..."
+          style={{
+            flex: 1,
+            background: 'var(--bg-elevated)',
+            border: 'none',
+            borderRadius: 8,
+            padding: '8px 12px',
+            fontSize: 13,
             color: 'var(--text-primary)',
             outline: 'none'
-          }} 
+          }}
         />
-        <button 
+        <button
           onClick={sendMessage}
           disabled={!input.trim() || sending}
           className="btn btn-primary btn-sm"
