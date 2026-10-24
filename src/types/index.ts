@@ -62,6 +62,7 @@ export interface RoomMessage {
   senderId: string;
   senderName: string;
   senderPhoto?: string;
+  senderEmail?: string;
   content: string;
   createdAt: Timestamp;
   type: 'text' | 'system';

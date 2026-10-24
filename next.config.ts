@@ -29,6 +29,7 @@ const nextConfig: NextConfig = {
       },
     ],
   },
+  serverExternalPackages: ['youtubei.js'],
   experimental: {
     serverActions: {
       allowedOrigins: ['localhost:3000', '*.netlify.app'],

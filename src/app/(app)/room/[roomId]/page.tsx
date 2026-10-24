@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useSession } from 'next-auth/react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import {
@@ -48,6 +48,11 @@ import { updateUserSettings } from '@/lib/user';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
 import Link from 'next/link';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
+import { RoomMusicPanel } from '@/components/room/RoomMusicPanel';
+import { MusicCommandHint } from '@/components/room/MusicCommandHint';
+import { useMusic } from '@/providers/MusicProvider';
+import { parseMusicCommand } from '@/lib/music/parse-command';
+import { MUSIC_BOT_ID } from '@/lib/music/types';
 import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
 import { getInitials, formatTimestamp } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
@@ -462,7 +467,8 @@ function RoomInner({
           düzeninde RoomTabsStrip + RoomTopBarTools tarafından çizilir. */}
 
       <div style={{ flex: 1, overflow: 'hidden', display: 'flex' }}>
-        <div style={{ flex: 1, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column', position: 'relative' }}>
+        <div className="room-stage">
+          <div className="room-stage-scroll">
           <KuleliWaveSilhouette />
 
           {/* Vurgulu & Ortalanmış Mikrofon İzni Hero Kartı */}
@@ -471,6 +477,8 @@ function RoomInner({
             onRequestPermission={requestMicPermission}
             onRefreshDevices={refreshDevices}
           />
+
+          <RoomMusicPanel />
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 12, alignContent: 'start' }}>
             {participants.map((participant) => (
@@ -487,6 +495,8 @@ function RoomInner({
               />
             ))}
           </div>
+          </div>
+          <MusicCommandHint />
         </div>
         {showChat && (
           <div style={{ width: 320, borderLeft: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)', flexShrink: 0 }}>
@@ -763,6 +773,19 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
 
 
 
+function formatChatContent(content: string) {
+  const parts = content.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**')) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith('`') && part.endsWith('`')) {
+      return <code key={i} className="music-chat-code">{part.slice(1, -1)}</code>;
+    }
+    return <React.Fragment key={i}>{part}</React.Fragment>;
+  });
+}
+
 function RoomChat({
   roomId,
   participantName,
@@ -780,6 +803,7 @@ function RoomChat({
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const { sendCommand } = useMusic();
 
   // Silme & Çoklu Seçim Durumu
   const [selectionMode, setSelectionMode] = useState(false);
@@ -798,6 +822,7 @@ function RoomChat({
 
   const sendMessage = async () => {
     if (!input.trim() || sending) return;
+    const text = input.trim();
     setSending(true);
     try {
       await addDoc(collection(db, 'rooms', roomId, 'messages'), {
@@ -805,11 +830,15 @@ function RoomChat({
         senderId: userId || '',
         senderEmail: userEmail || '',
         senderName: participantName,
-        content: input.trim(),
+        content: text,
         createdAt: serverTimestamp(),
         type: 'text'
       });
       setInput('');
+      if (parseMusicCommand(text)) {
+        const result = await sendCommand(text);
+        if (!result.ok && result.error) toast.error(result.error);
+      }
     } finally { setSending(false); }
   };
 
@@ -936,7 +965,8 @@ function RoomChat({
 
       <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
         {messages.map(msg => {
-          const isMe = msg.senderId === userId || msg.senderName === participantName;
+          const isBot = msg.senderId === MUSIC_BOT_ID || msg.type === 'system';
+          const isMe = !isBot && (msg.senderId === userId || msg.senderName === participantName);
           const isSelected = selectedMsgIds.includes(msg.id);
           const canDeleteThis = canDeleteAny || isMe;
 
@@ -979,7 +1009,7 @@ function RoomChat({
 
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 2 }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: isMe ? 'var(--accent-primary)' : 'var(--text-secondary)' }}>
+                  <span style={{ fontSize: 11, fontWeight: 700, color: isBot ? 'var(--accent-primary)' : isMe ? 'var(--accent-primary)' : 'var(--text-secondary)' }}>
                     {msg.senderName}
                   </span>
                   {!selectionMode && canDeleteThis && (
@@ -1007,8 +1037,8 @@ function RoomChat({
                     </button>
                   )}
                 </div>
-                <p style={{ fontSize: 13, color: 'var(--text-primary)', margin: 0, wordBreak: 'break-word', lineHeight: 1.4 }}>
-                  {msg.content}
+                <p style={{ fontSize: 13, color: 'var(--text-primary)', margin: 0, wordBreak: 'break-word', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>
+                  {formatChatContent(msg.content)}
                 </p>
               </div>
             </div>
@@ -1029,7 +1059,7 @@ function RoomChat({
           value={input}
           onChange={e => setInput(e.target.value)}
           onKeyDown={e => e.key === 'Enter' && sendMessage()}
-          placeholder="Mesaj yaz..."
+          placeholder="Mesaj yaz...  ·  !play şarkı"
           style={{
             flex: 1,
             background: 'var(--bg-elevated)',
