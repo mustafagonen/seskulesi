@@ -78,6 +78,7 @@ export type MusicCommand =
   | { kind: 'remove'; index: number }
   | { kind: 'muteall' }
   | { kind: 'unmuteall' }
+  | { kind: 'random'; mood: string | null }
   | { kind: 'help' }
   | { kind: 'unknown'; raw: string };
 

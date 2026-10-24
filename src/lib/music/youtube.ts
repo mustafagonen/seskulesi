@@ -1,18 +1,24 @@
-import { Innertube } from 'youtubei.js';
+import { ClientType, Innertube } from 'youtubei.js';
 import type { MusicSearchHit } from './types';
 import { MAX_PLAYLIST_TRACKS, MAX_SEARCH_RESULTS } from './types';
 
 let clientPromise: Promise<Innertube> | null = null;
 
+function sessionOptions(extra: Record<string, unknown> = {}) {
+  return {
+    generate_session_locally: true,
+    retrieve_player: false,
+    lang: 'tr',
+    location: 'TR',
+    enable_safety_mode: false,
+    ...extra,
+  };
+}
+
 /** YouTube.com ile aynı Innertube oturumu (TR arayüz / bölge). */
 function getClient(): Promise<Innertube> {
   if (!clientPromise) {
-    clientPromise = Innertube.create({
-      generate_session_locally: true,
-      retrieve_player: false,
-      lang: 'tr',
-      location: 'TR',
-    }).catch((err: unknown) => {
+    clientPromise = Innertube.create(sessionOptions()).catch((err: unknown) => {
       clientPromise = null;
       throw err;
     });
@@ -96,15 +102,111 @@ export function extractYouTubePlaylistId(input: string): string | null {
   return null;
 }
 
+function asVideoId(value: unknown): string {
+  return typeof value === 'string' && VIDEO_ID_RE.test(value) ? value : '';
+}
+
+function videoIdFrom(rec: Record<string, unknown>): string {
+  const endpoint = rec.endpoint as { payload?: Record<string, unknown> } | undefined;
+  const nested = rec.id as { video_id?: unknown } | string | undefined;
+  return (
+    asVideoId(rec.video_id) ||
+    asVideoId(rec.content_id) ||
+    asVideoId(rec.id) ||
+    asVideoId(endpoint?.payload?.video_id) ||
+    asVideoId(endpoint?.payload?.videoId) ||
+    asVideoId(typeof nested === 'object' ? nested?.video_id : undefined)
+  );
+}
+
+function collectHits(items: Iterable<unknown> | undefined, limit: number, seen = new Set<string>()): MusicSearchHit[] {
+  const hits: MusicSearchHit[] = [];
+  if (!items) return hits;
+  for (const item of items) {
+    const hit = hitFromUnknown(item);
+    if (!hit || seen.has(hit.videoId)) continue;
+    seen.add(hit.videoId);
+    hits.push(hit);
+    if (hits.length >= limit) break;
+  }
+  return hits;
+}
+
+function collectHitsDeep(root: unknown, limit: number): MusicSearchHit[] {
+  const seen = new Set<string>();
+  const hits: MusicSearchHit[] = [];
+  const visit = (node: unknown, depth: number) => {
+    if (!node || hits.length >= limit || depth > 6) return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, depth + 1);
+      return;
+    }
+    if (typeof node !== 'object') return;
+    const rec = node as Record<string, unknown>;
+    const hit = hitFromUnknown(node);
+    if (hit && !seen.has(hit.videoId)) {
+      seen.add(hit.videoId);
+      hits.push(hit);
+    }
+    for (const key of ['contents', 'items', 'videos', 'results']) {
+      if (rec[key]) visit(rec[key], depth + 1);
+    }
+    const songs = rec.songs as { contents?: unknown } | unknown[] | undefined;
+    if (Array.isArray(songs)) visit(songs, depth + 1);
+    else if (songs && typeof songs === 'object') visit(songs.contents, depth + 1);
+  };
+  visit(root, 0);
+  return hits;
+}
+
+function hitsFromSearch(search: { videos?: Iterable<unknown>; results?: Iterable<unknown> }, limit: number): MusicSearchHit[] {
+  const seen = new Set<string>();
+  const hits = collectHits(search.videos, limit, seen);
+  if (hits.length < limit) hits.push(...collectHits(search.results, limit - hits.length, seen));
+  return hits;
+}
+
+function isAgeGated(search: { results?: Iterable<unknown> } | null | undefined): boolean {
+  if (!search?.results) return false;
+  for (const item of search.results) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const title = asText(rec.title);
+    if (rec.type === 'BackgroundPromo') return true;
+    if (/yaşınızı onaylayın|confirm your age|age-restricted/i.test(title)) return true;
+  }
+  return false;
+}
+
 function hitFromUnknown(item: unknown): MusicSearchHit | null {
   if (!item || typeof item !== 'object') return null;
   const rec = item as Record<string, unknown>;
   const type = typeof rec.type === 'string' ? rec.type : '';
 
+  if (type === 'MusicResponsiveListItem') {
+    const itemType = typeof rec.item_type === 'string' ? rec.item_type : '';
+    if (itemType && !['song', 'video', 'non_music_track', 'unknown'].includes(itemType)) return null;
+    const videoId = asVideoId(rec.id) || videoIdFrom(rec);
+    if (!videoId) return null;
+    const artists = Array.isArray(rec.artists)
+      ? rec.artists.map((a) => asText((a as { name?: unknown })?.name)).filter(Boolean).join(', ')
+      : '';
+    const duration = rec.duration as { text?: string; seconds?: number } | undefined;
+    const seconds = duration?.seconds || parseDurationText(duration?.text || '');
+    return {
+      videoId,
+      title: asText(rec.title) || 'YouTube videosu',
+      channel: artists || asText((rec.author as { name?: unknown } | undefined)?.name),
+      thumbnail: thumbnailFor(videoId),
+      durationSec: seconds,
+      durationText: duration?.text || formatDuration(seconds),
+    };
+  }
+
   if (type === 'LockupView') {
     const contentType = String(rec.content_type || '');
     if (contentType && contentType !== 'VIDEO' && contentType !== 'SHORT') return null;
-    const videoId = typeof rec.content_id === 'string' && VIDEO_ID_RE.test(rec.content_id) ? rec.content_id : '';
+    const videoId = videoIdFrom(rec);
     if (!videoId) return null;
     const meta = rec.metadata as { title?: unknown } | null;
     const duration = rec.duration as { text?: string; seconds?: number } | undefined;
@@ -119,10 +221,7 @@ function hitFromUnknown(item: unknown): MusicSearchHit | null {
     };
   }
 
-  const videoId =
-    (typeof rec.video_id === 'string' && VIDEO_ID_RE.test(rec.video_id) && rec.video_id) ||
-    (typeof rec.id === 'string' && VIDEO_ID_RE.test(rec.id) && rec.id) ||
-    '';
+  const videoId = videoIdFrom(rec);
   if (!videoId) return null;
 
   const isLive = rec.is_live === true;
@@ -145,31 +244,49 @@ function hitFromUnknown(item: unknown): MusicSearchHit | null {
   };
 }
 
-/** YouTube arama sayfasıyla aynı sonuçlar (video + short, canlı hariç). */
-export async function searchYouTube(query: string, limit = MAX_SEARCH_RESULTS): Promise<MusicSearchHit[]> {
+async function searchMusic(query: string, limit: number): Promise<MusicSearchHit[]> {
   const yt = await getClient();
-  const search = await yt.search(query, { type: 'video' });
-  const hits: MusicSearchHit[] = [];
-  const seen = new Set<string>();
-
-  for (const item of search.videos) {
-    const hit = hitFromUnknown(item);
-    if (!hit || seen.has(hit.videoId)) continue;
-    seen.add(hit.videoId);
-    hits.push(hit);
-    if (hits.length >= limit) break;
+  try {
+    const music = await yt.music.search(query);
+    const hits = collectHitsDeep(music, limit);
+    if (hits.length) return hits;
+  } catch {
+    // YouTube Music istemcisine düş
   }
 
-  if (hits.length < limit) {
-    for (const item of search.results) {
-      const hit = hitFromUnknown(item);
-      if (!hit || seen.has(hit.videoId)) continue;
-      seen.add(hit.videoId);
-      hits.push(hit);
-      if (hits.length >= limit) break;
+  try {
+    const musicYt = await Innertube.create(sessionOptions({ client_type: ClientType.MUSIC }));
+    const search = await musicYt.search(query);
+    const hits = hitsFromSearch(search, limit);
+    if (hits.length) return hits;
+    return collectHitsDeep(search, limit);
+  } catch {
+    return [];
+  }
+}
+
+async function searchOnce(query: string, limit: number): Promise<MusicSearchHit[]> {
+  const yt = await getClient();
+  const typed = await yt.search(query, { type: 'video' });
+  if (!isAgeGated(typed)) {
+    const hits = hitsFromSearch(typed, limit);
+    if (hits.length) return hits;
+    const open = await yt.search(query);
+    if (!isAgeGated(open)) {
+      const openHits = hitsFromSearch(open, limit);
+      if (openHits.length) return openHits;
     }
   }
+  return searchMusic(query, limit);
+}
 
+/** YouTube arama sayfasıyla aynı sonuçlar (video + short, canlı hariç). */
+export async function searchYouTube(query: string, limit = MAX_SEARCH_RESULTS): Promise<MusicSearchHit[]> {
+  let hits = await searchOnce(query, limit);
+  if (hits.length === 0) {
+    clientPromise = null;
+    hits = await searchOnce(query, limit);
+  }
   return hits;
 }
 
@@ -193,12 +310,12 @@ export async function getYouTubeVideo(videoId: string): Promise<MusicSearchHit> 
 export async function getYouTubePlaylist(playlistId: string, limit = MAX_PLAYLIST_TRACKS): Promise<MusicSearchHit[]> {
   const yt = await getClient();
   const playlist = await yt.getPlaylist(playlistId);
-  const hits: MusicSearchHit[] = [];
-  for (const item of playlist.videos) {
-    const hit = hitFromUnknown(item);
-    if (!hit) continue;
-    hits.push(hit);
-    if (hits.length >= limit) break;
+  let hits = collectHits(playlist.videos, limit);
+  if (hits.length === 0) {
+    clientPromise = null;
+    const retry = await getClient();
+    const again = await retry.getPlaylist(playlistId);
+    hits = collectHits(again.videos, limit);
   }
   return hits;
 }

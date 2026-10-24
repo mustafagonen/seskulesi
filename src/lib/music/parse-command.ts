@@ -52,6 +52,11 @@ const ALIASES: Record<string, MusicCommand['kind']> = {
   odasesac: 'unmuteall',
   'odasesaç': 'unmuteall',
   herkesses: 'unmuteall',
+  random: 'random',
+  rastgele: 'random',
+  karisik: 'random',
+  'karışık': 'random',
+  surprise: 'random',
 };
 
 function normalizeKey(word: string): string {
@@ -93,6 +98,10 @@ export function parseMusicCommand(raw: string): MusicCommand | null {
     return { kind: 'remove', index: n };
   }
 
+  if (kind === 'random') {
+    return { kind: 'random', mood: rest || null };
+  }
+
   switch (kind) {
     case 'skip':
     case 'stop':
@@ -112,6 +121,7 @@ export function parseMusicCommand(raw: string): MusicCommand | null {
 export const MUSIC_HELP = [
   '**Müzik komutları** — arama YouTube ile aynıdır (Innertube).',
   '`!play <şarkı veya url>` · `!çal`  — çal / kuyruğa ekle',
+  '`!random` · `!rastgele`  — rastgele şarkı; `!random slow` / `!random türkçe pop` havaya göre',
   '`!search <sorgu>` · `!ara`  — ilk 8 sonucu göster, sonra `!play 1`',
   '`!skip` · `!geç`  — sonraki parçaya geç',
   '`!pause` / `!resume` · `!duraklat` / `!devam`',
@@ -128,6 +138,7 @@ export const MUSIC_HINT_IDLE = '!play şarkı adı';
 /** Odada şarkı çalarken sağ alt komut listesi */
 export const MUSIC_HINT_COMMANDS = [
   '!play şarkı adı',
+  '!random  /  !random slow',
   '!search sorgu',
   '!skip',
   '!pause  /  !resume',

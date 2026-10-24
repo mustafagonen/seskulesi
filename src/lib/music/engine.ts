@@ -15,6 +15,7 @@ import {
   type MusicTrack,
 } from './types';
 import { MUSIC_HELP, parseMusicCommand } from './parse-command';
+import { pickRandomTrack } from './random';
 import { formatSearchList, resolvePlayQuery, searchYouTube } from './youtube';
 import { isSuper } from '@/lib/roles';
 import { loadSuperCommanders } from '@/lib/system-settings';
@@ -97,7 +98,7 @@ async function enqueueHits(
   source: 'url' | 'playlist' | 'search',
 ): Promise<MusicCommandResult> {
   if (hits.length === 0) {
-    return { ok: false, reply: 'YouTube bu arama için bir video döndürmedi.', error: 'no_results' };
+    return { ok: false, reply: 'YouTube bu arama için bir video döndürmedi. Şarkı adını veya YouTube linkini tekrar dene.', error: 'no_results' };
   }
 
   const snap = await stateRef(roomId).get();
@@ -191,6 +192,20 @@ async function runCommand(
   if (cmd.kind === 'play') {
     const { hits, source } = await resolvePlayQuery(cmd.query);
     return enqueueHits(roomId, hits, userId, userName, source);
+  }
+
+  if (cmd.kind === 'random') {
+    const snap = await stateRef(roomId).get();
+    const live = asState(snap.data());
+    const exclude = [live.current?.videoId, ...live.queue.map((t) => t.videoId)].filter(Boolean) as string[];
+    const picked = await pickRandomTrack(cmd.mood, exclude);
+    if (!picked) {
+      return { ok: false, reply: 'Rastgele parça bulunamadı. Biraz sonra veya farklı bir hava ile dene.', error: 'no_results' };
+    }
+    const result = await enqueueHits(roomId, [picked.hit], userId, userName, 'search');
+    if (!result.ok) return result;
+    const tag = picked.label === 'rastgele' ? 'Rastgele' : `Rastgele · ${picked.label}`;
+    return { ...result, reply: result.reply.replace(/^(Çalıyor|Sıraya eklendi)/, `${tag} — $1`) };
   }
 
   if (cmd.kind === 'playIndex') {
