@@ -97,9 +97,13 @@ export function YouTubeAudioPlayer({ state, roomId, unlocked, muted, volume, onE
         videoId,
         playerVars: {
           autoplay: 1,
-          controls: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
           rel: 0,
           modestbranding: 1,
+          iv_load_policy: 3,
+          cc_load_policy: 0,
           playsinline: 1,
           origin: window.location.origin,
           enablejsapi: 1,
@@ -204,5 +208,5 @@ export function YouTubeAudioPlayer({ state, roomId, unlocked, muted, volume, onE
     };
   }, [roomId]);
 
-  return <div ref={hostRef} className="music-yt-host" />;
+  return <div ref={hostRef} className="music-yt-host" aria-hidden tabIndex={-1} />;
 }

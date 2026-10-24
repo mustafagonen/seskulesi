@@ -56,8 +56,8 @@ export function RoomMusicPanel() {
       <div className="music-desk-row">
         {state.current && roomId && (
           <div className="music-now">
-            <div className="music-now-stage">
-              {unlocked ? (
+            <div className={`music-now-stage ${unlocked && !state.paused && !roomMuted ? 'is-live' : ''}`}>
+              {unlocked && (
                 <YouTubeAudioPlayer
                   state={state}
                   roomId={roomId}
@@ -66,17 +66,20 @@ export function RoomMusicPanel() {
                   volume={playerVolume}
                   onEnded={onTrackEnded}
                 />
-              ) : (
-                <>
-                  {state.current.thumbnail && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img className="music-now-poster" src={state.current.thumbnail} alt="" />
-                  )}
-                  <button type="button" className="music-now-play" onClick={unlock}>
-                    <Play size={18} fill="currentColor" />
-                    <span>Dinle</span>
-                  </button>
-                </>
+              )}
+              {state.current.thumbnail && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img className="music-now-poster" src={state.current.thumbnail} alt="" />
+              )}
+              <div className="music-now-glow" aria-hidden />
+              <div className="music-now-eq" aria-hidden>
+                <i /><i /><i /><i /><i />
+              </div>
+              {!unlocked && (
+                <button type="button" className="music-now-play" onClick={unlock}>
+                  <Play size={18} fill="currentColor" />
+                  <span>Dinle</span>
+                </button>
               )}
             </div>
 
@@ -100,8 +103,8 @@ export function RoomMusicPanel() {
               </div>
 
               <div className="music-now-tools">
-                <button type="button" className="music-icon" onClick={() => sendCommand(state.paused ? '!resume' : '!pause')} title={state.paused ? 'Devam' : 'Duraklat'}>
-                  {state.paused ? <Play size={15} /> : <Pause size={15} />}
+                <button type="button" className="music-icon transport" onClick={() => sendCommand(state.paused ? '!resume' : '!pause')} title={state.paused ? 'Devam' : 'Duraklat'}>
+                  {state.paused ? <Play size={17} fill="currentColor" /> : <Pause size={17} fill="currentColor" />}
                 </button>
                 <button type="button" className="music-icon" onClick={() => sendCommand('!skip')} title="Geç">
                   <SkipForward size={15} />
