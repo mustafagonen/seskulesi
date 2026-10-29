@@ -66,6 +66,7 @@ export interface RoomMessage {
   content: string;
   createdAt: Timestamp;
   type: 'text' | 'system';
+  attachments?: MessageAttachment[];
 }
 
 export interface Conversation {
@@ -78,6 +79,17 @@ export interface Conversation {
   createdAt: Timestamp;
 }
 
+export type MessageAttachmentKind = 'image' | 'video' | 'audio' | 'pdf' | 'file';
+
+export interface MessageAttachment {
+  url: string;
+  path: string;
+  name: string;
+  size: number;
+  mime: string;
+  kind: MessageAttachmentKind;
+}
+
 export interface PrivateMessage {
   id: string;
   conversationId: string;
@@ -86,6 +98,7 @@ export interface PrivateMessage {
   content: string;
   createdAt: Timestamp;
   read: boolean;
+  attachments?: MessageAttachment[];
 }
 
 export type UserStatus = 'online' | 'idle' | 'dnd' | 'offline' | 'away' | 'spy';

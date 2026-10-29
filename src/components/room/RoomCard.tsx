@@ -6,6 +6,7 @@ import type { Room, RoomPresence } from '@/types';
 import { useState, useEffect } from 'react';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { isPresenceLive } from '@/hooks/useTowerData';
 
 interface RoomCardProps {
   room: Room;
@@ -24,15 +25,9 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
   useEffect(() => {
     const q = query(collection(db, 'roomPresences'), where('roomId', '==', room.id));
     return onSnapshot(q, (snap) => {
-      const cutoff = Date.now() - 5 * 60 * 1000;
       const active = snap.docs
-        .filter((d) => {
-          const lastSeen = d.data().lastSeen;
-          if (!lastSeen) return false;
-          const ms = lastSeen.toMillis ? lastSeen.toMillis() : Number(lastSeen);
-          return ms >= cutoff;
-        })
-        .map((d) => d.data() as RoomPresence);
+        .map((d) => ({ id: d.id, ...d.data() } as RoomPresence))
+        .filter((p) => isPresenceLive(p));
       setPresences(active);
     });
   }, [room.id]);

@@ -4,13 +4,16 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { AnimatePresence } from 'framer-motion';
-import { Headphones, Lock, Globe, MicOff, Users, Plus, ArrowRight, Monitor } from 'lucide-react';
+import { Headphones, Lock, Globe, MicOff, Users, Plus, ArrowRight, Monitor, MoreHorizontal } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
 import { useTowerModeration } from '@/hooks/useTowerModeration';
 import { getInitials } from '@/lib/utils';
+import { hasPermission, isSuper } from '@/lib/roles';
 import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
+import { RoomContextMenu } from '@/components/room/RoomContextMenu';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
+import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
 import type { Room, RoomPresence, Tower, TowerMember } from '@/types';
 
@@ -48,14 +51,24 @@ export function VoiceRoomsOverview({
     activeRoomId, participants, leaveRoom,
     participantVolumes, setParticipantVolume, steamPresences,
   } = useVoiceGlobal();
-  const { kickParticipant, punish, removeFromTower } = useTowerModeration({ towerId, tower, rooms });
+  const { kickParticipant, punish, removeFromTower, deleteRoom, toggleRoomPublic } = useTowerModeration({ towerId, tower, rooms });
 
   const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: OverviewParticipant } | null>(null);
+  const [roomMenu, setRoomMenu] = useState<{ x: number; y: number; room: Room } | null>(null);
+  const [roomToDelete, setRoomToDelete] = useState<Room | null>(null);
+  const [editRoom, setEditRoom] = useState<Room | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
 
   const myId = session?.user?.id || session?.user?.email;
+  const isOwner = tower?.ownerId === session?.user?.id;
+  const isSuperAdmin = isSuper(session?.user?.email);
+  const canManageRooms = !!(
+    isSuperAdmin
+    || isOwner
+    || hasPermission(userMember?.role || 'cadet', 'manage', session?.user?.email)
+  );
 
   // Menü dışına tıklanınca kapat
   useEffect(() => {
@@ -123,6 +136,16 @@ export function VoiceRoomsOverview({
     setContextMenu({ x: e.clientX, y: e.clientY, participant });
   };
 
+  const openRoomMenu = (e: React.MouseEvent, room: Room) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setRoomMenu({ x: e.clientX, y: e.clientY, room });
+  };
+
+  const canManageThisRoom = (room: Room) => (
+    canManageRooms || !!(myId && room.createdBy === myId)
+  );
+
   if (rooms.length === 0) {
     return (
       <div className="voice-overview-empty animate-fade-in">
@@ -163,6 +186,7 @@ export function VoiceRoomsOverview({
             tabIndex={0}
             aria-label={isConnected ? `${room.name} odasına dön` : `${room.name} odasına katıl`}
             onClick={() => goToRoom(room.id)}
+            onContextMenu={(e) => openRoomMenu(e, room)}
             onKeyDown={(e) => {
               if (e.target !== e.currentTarget) return;
               if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goToRoom(room.id); }
@@ -191,6 +215,16 @@ export function VoiceRoomsOverview({
                 <Users size={12} />
                 {list.length}/{room.maxParticipants}
               </div>
+              {canManageThisRoom(room) && (
+                <button
+                  type="button"
+                  className="voice-room-manage"
+                  title="Oda ayarları"
+                  onClick={(e) => openRoomMenu(e, room)}
+                >
+                  <MoreHorizontal size={16} />
+                </button>
+              )}
             </header>
 
             {list.length > 0 && (
@@ -251,6 +285,54 @@ export function VoiceRoomsOverview({
           />
         )}
       </AnimatePresence>
+
+      <AnimatePresence>
+        {roomMenu && (
+          <RoomContextMenu
+            room={roomMenu.room}
+            type="voice"
+            x={roomMenu.x}
+            y={roomMenu.y}
+            currentUserMember={userMember}
+            currentUserEmail={session?.user?.email}
+            currentUserId={session?.user?.id}
+            isTowerOwner={!!isOwner}
+            isSuperAdmin={isSuperAdmin}
+            onJoin={() => goToRoom(roomMenu.room.id)}
+            onEdit={() => setEditRoom(roomMenu.room)}
+            onDelete={() => setRoomToDelete(roomMenu.room)}
+            onTogglePublic={() => toggleRoomPublic(roomMenu.room)}
+            onClose={() => setRoomMenu(null)}
+          />
+        )}
+      </AnimatePresence>
+
+      {editRoom && session && (
+        <CreateRoomModal
+          onClose={() => setEditRoom(null)}
+          userId={session.user?.id || session.user?.email || ''}
+          userName={session.user?.name || 'Kullanıcı'}
+          towerId={towerId}
+          isTowerPublic={tower?.isPublic ?? true}
+          editRoom={editRoom}
+        />
+      )}
+
+      <ConfirmModal
+        isOpen={!!roomToDelete}
+        onConfirm={async () => {
+          if (!roomToDelete) return;
+          const id = roomToDelete.id;
+          setRoomToDelete(null);
+          if (activeRoomId === id) leaveRoom();
+          await deleteRoom(id);
+        }}
+        onCancel={() => setRoomToDelete(null)}
+        title="Odayı Sil"
+        description={`${roomToDelete?.name || 'Bu oda'} kalıcı olarak silinecek. Emin misin?`}
+        confirmText="Odayı Sil"
+        variant="danger"
+      />
 
       <AnimatePresence>
         {contextMenu && (

@@ -1,26 +1,35 @@
 'use client';
 
-import { useState, useEffect, useRef, Suspense } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   collection, onSnapshot, query, orderBy, addDoc,
   serverTimestamp, where, getDocs, doc, setDoc, limit
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { Conversation, PrivateMessage } from '@/types';
-import { MessageSquare, Send, Search, Plus, ArrowLeft, AlertCircle, ExternalLink } from 'lucide-react';
+import type { Conversation, MessageAttachment, PrivateMessage } from '@/types';
+import { MessageSquare, Send, Plus, Paperclip, X, Loader2 } from 'lucide-react';
 import { getInitials, formatTimestamp } from '@/lib/utils';
+import { toast } from 'sonner';
+import { AttachmentCard } from '@/components/messages/AttachmentCard';
+import {
+  isAllowedAttachment,
+  kindFromMime,
+  lastMessagePreview,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  formatBytes,
+} from '@/lib/messages/attachments';
+import { uploadDirectAttachment } from '@/lib/messages/upload';
 
 export default function MessagesPage() {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
-  const userName = session?.user?.name || 'Kullanıcı';
+  const userName = session?.user?.nickname || session?.user?.name || 'Kullanıcı';
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [showNewDM, setShowNewDM] = useState(false);
-  const [indexError, setIndexError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!userId) return;
@@ -45,22 +54,16 @@ export default function MessagesPage() {
         (snap) => {
           const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Conversation[];
           if (!useOrder) {
-            // Bellekte sıralama yap (İndeks hazır olana kadar)
             data.sort((a, b) => (b.lastMessageAt?.toMillis?.() || 0) - (a.lastMessageAt?.toMillis?.() || 0));
           }
           setConversations(data);
           setLoading(false);
-          setIndexError(null);
         },
-        (error: any) => {
+        (error: { code?: string }) => {
           if (error.code === 'failed-precondition' && useOrder) {
-            console.warn('Firestore İndeksi Eksik. Bellekte sıralamaya geçiliyor...');
-            setIndexError(error.message);
-            // Mevcut (hatalı) dinleyiciyi kapat ve fallback başlat
             if (unsub) unsub();
             fallbackUnsub = startListener(false);
           } else {
-            console.error('Firestore Dinleyici Hatası:', error);
             setLoading(false);
           }
         }
@@ -68,7 +71,6 @@ export default function MessagesPage() {
     };
 
     unsub = startListener(true);
-
     return () => {
       if (unsub) unsub();
       if (fallbackUnsub) fallbackUnsub();
@@ -78,198 +80,69 @@ export default function MessagesPage() {
   const activeConv = conversations.find((c) => c.id === activeConvId);
 
   return (
-    <div style={{ height: '100%', display: 'flex', overflow: 'hidden', background: 'var(--bg-primary)' }}>
-      <div
-        style={{
-          width: 320,
-          borderRight: '1px solid var(--border-subtle)',
-          display: 'flex',
-          flexDirection: 'column',
-          background: 'var(--bg-surface)',
-          flexShrink: 0,
-        }}
-      >
-        <div
-          style={{
-            padding: '24px',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <h2
-            style={{
-              fontFamily: 'Outfit, sans-serif',
-              fontSize: '18px',
-              fontWeight: 900,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 12,
-              margin: 0
-            }}
-          >
-            <div style={{ padding: '6px', background: 'var(--accent-primary-muted)', borderRadius: '10px' }}>
-              <MessageSquare size={18} color="var(--accent-primary)" />
-            </div>
-            MESAJLAR
-          </h2>
-          <button
-            onClick={() => setShowNewDM(true)}
-            style={{ 
-              width: '40px', 
-              height: '40px', 
-              borderRadius: '12px', 
-              background: 'rgba(245, 158, 11, 0.1)', 
-              border: '1px solid rgba(245, 158, 11, 0.2)', 
-              color: 'var(--accent-primary)', 
-              display: 'flex', 
-              alignItems: 'center', 
-              justifyContent: 'center', 
-              cursor: 'pointer',
-              transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-              boxShadow: '0 4px 12px rgba(0,0,0,0.1)'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'rgba(245, 158, 11, 0.15)';
-              e.currentTarget.style.transform = 'scale(1.05)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'rgba(245, 158, 11, 0.1)';
-              e.currentTarget.style.transform = 'scale(1)';
-            }}
-            title="Yeni mesaj"
-          >
-            <Plus size={20} strokeWidth={2.5} />
-          </button>
-        </div>
-
-        {indexError && (
-          <div style={{ padding: '16px', background: 'rgba(239,68,68,0.05)', borderBottom: '1px solid rgba(239,68,68,0.1)' }}>
-             <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start' }}>
-                <AlertCircle size={16} color="#EF4444" style={{ flexShrink: 0, marginTop: '2px' }} />
-                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.6)', lineHeight: '1.4' }}>
-                  <strong>İndeks Hazırlanıyor:</strong> Mesajlar şu an geçici olarak bellekte sıralanıyor. 
-                  {indexError.includes('https://') && (
-                    <a href={indexError.split('https://')[1].split(' ')[0] ? 'https://' + indexError.split('https://')[1].split(' ')[0] : '#'} target="_blank" style={{ color: 'var(--accent-primary)', display: 'block', marginTop: '4px', textDecoration: 'underline' }}>
-                      Buradan oluşturabilirsin <ExternalLink size={10} style={{ display: 'inline' }} />
-                    </a>
-                  )}
-                </div>
-             </div>
+    <div className={`dm-shell ${activeConvId ? 'has-thread' : ''}`}>
+      <aside className="dm-list">
+        <header className="dm-list-head">
+          <div>
+            <h2>Mesajlar</h2>
+            <p>Maç içi ve sonrası paylaşımlar</p>
           </div>
-        )}
+          <button type="button" className="dm-icon-btn" onClick={() => setShowNewDM(true)} title="Yeni sohbet">
+            <Plus size={18} />
+          </button>
+        </header>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: '12px' }}>
-          {loading && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              {[1, 2, 3].map((i) => (
-                <div key={i} style={{ height: '72px', background: 'rgba(255,255,255,0.02)', borderRadius: '16px' }} />
-              ))}
-            </div>
-          )}
-
+        <div className="dm-list-body">
+          {loading && [1, 2, 3].map((i) => <div key={i} className="dm-skel" />)}
           {!loading && conversations.length === 0 && (
-            <div style={{ padding: '64px 20px', textAlign: 'center', opacity: 0.3, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px' }}>
-              <MessageSquare size={48} />
-              <p style={{ fontSize: '14px', fontWeight: 700, margin: 0 }}>Gelen kutusu boş.</p>
+            <div className="dm-empty">
+              <MessageSquare size={28} />
+              <b>Henüz sohbet yok</b>
+              <span>Bir arkadaşınla özel paylaşım başlat.</span>
             </div>
           )}
-
           {conversations.map((conv) => {
             const otherId = conv.participants.find((p) => p !== userId) || '';
             const otherName = conv.participantNames[otherId] || 'Kullanıcı';
             const isActive = conv.id === activeConvId;
-
             return (
               <button
                 key={conv.id}
+                type="button"
+                className={`dm-item ${isActive ? 'active' : ''}`}
                 onClick={() => setActiveConvId(conv.id)}
-                style={{
-                  width: '100%',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 14,
-                  padding: '16px',
-                  borderRadius: '16px',
-                  background: isActive ? 'rgba(245,158,11,0.08)' : 'transparent',
-                  border: isActive ? '1px solid rgba(245,158,11,0.15)' : '1px solid transparent',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  marginBottom: '8px',
-                  transition: 'all 0.2s',
-                }}
               >
-                <div style={{ width: '48px', height: '48px', borderRadius: '14px', background: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '16px', fontWeight: 900, color: 'var(--accent-primary)', flexShrink: 0, border: '1px solid rgba(255,255,255,0.05)' }}>
-                  {getInitials(otherName)}
-                </div>
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <div style={{ fontSize: '15px', fontWeight: 800, color: isActive ? 'var(--accent-primary)' : 'var(--text-primary)', marginBottom: '4px' }}>
-                    {otherName}
-                  </div>
-                  {conv.lastMessage && (
-                    <div style={{ fontSize: '12px', color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {conv.lastMessage}
-                    </div>
-                  )}
-                </div>
+                <span className="dm-avatar">{getInitials(otherName)}</span>
+                <span className="dm-item-text">
+                  <b>{otherName}</b>
+                  {conv.lastMessage && <i>{conv.lastMessage}</i>}
+                </span>
               </button>
             );
           })}
         </div>
-      </div>
+      </aside>
 
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+      <section className="dm-thread">
         {activeConv && activeConvId ? (
           <ConversationView
             conversationId={activeConvId}
             conversation={activeConv}
             userId={userId}
             userName={userName}
+            onBack={() => setActiveConvId(null)}
           />
         ) : (
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '32px', color: 'var(--text-muted)' }}>
-            <div style={{ width: '120px', height: '120px', borderRadius: '40px', background: 'rgba(255,255,255,0.02)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <MessageSquare size={56} style={{ opacity: 0.1 }} />
-            </div>
-            <div style={{ textAlign: 'center' }}>
-               <p style={{ fontSize: '18px', fontWeight: 900, color: 'white', margin: '0 0 8px' }}>Sohbet Başlat</p>
-               <p style={{ fontSize: '14px', margin: 0, opacity: 0.5 }}>Soldaki menüden birini seç veya yeni mesaj oluştur.</p>
-            </div>
-            <button
-               onClick={() => setShowNewDM(true)}
-               style={{ 
-                 height: '56px', 
-                 padding: '0 40px', 
-                 borderRadius: '18px', 
-                 background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)', 
-                 color: '#000', 
-                 fontWeight: 900, 
-                 fontSize: '15px', 
-                 border: 'none', 
-                 cursor: 'pointer', 
-                 boxShadow: '0 12px 24px rgba(245,158,11,0.3), inset 0 2px 4px rgba(255,255,255,0.3)',
-                 display: 'flex',
-                 alignItems: 'center',
-                 gap: '12px',
-                 transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
-                 letterSpacing: '0.05em',
-                 fontFamily: 'Outfit, sans-serif'
-               }}
-               onMouseEnter={(e) => {
-                 e.currentTarget.style.transform = 'translateY(-4px) scale(1.02)';
-                 e.currentTarget.style.boxShadow = '0 15px 30px rgba(245,158,11,0.4), inset 0 2px 4px rgba(255,255,255,0.3)';
-               }}
-               onMouseLeave={(e) => {
-                 e.currentTarget.style.transform = 'translateY(0) scale(1)';
-                 e.currentTarget.style.boxShadow = '0 12px 24px rgba(245,158,11,0.3), inset 0 2px 4px rgba(255,255,255,0.3)';
-               }}
-            >
-              <Plus size={20} strokeWidth={3} /> YENİ MESAJ
+          <div className="dm-idle">
+            <div className="dm-idle-mark"><MessageSquare size={34} /></div>
+            <h3>Kulis masası</h3>
+            <p>Klip, demo, ekran görüntüsü veya ses — 30 MB’a kadar, yerinde oynatılır.</p>
+            <button type="button" className="dm-cta" onClick={() => setShowNewDM(true)}>
+              <Plus size={16} /> Yeni sohbet
             </button>
           </div>
         )}
-      </div>
+      </section>
 
       {showNewDM && (
         <NewDMModal
@@ -286,21 +159,35 @@ export default function MessagesPage() {
   );
 }
 
+interface PendingFile {
+  id: string;
+  file: File;
+  preview?: string;
+}
+
 function ConversationView({
   conversationId,
   conversation,
   userId,
   userName,
+  onBack,
 }: {
   conversationId: string;
   conversation: Conversation;
   userId: string;
   userName: string;
+  onBack: () => void;
 }) {
   const [messages, setMessages] = useState<PrivateMessage[]>([]);
   const [input, setInput] = useState('');
+  const [pending, setPending] = useState<PendingFile[]>([]);
   const [sending, setSending] = useState(false);
+  const [upload, setUpload] = useState<{ name: string; kind: string; preview?: string; index: number; total: number; pct: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pendingRef = useRef<PendingFile[]>([]);
+  pendingRef.current = pending;
 
   const otherId = conversation.participants.find((p) => p !== userId) || '';
   const otherName = conversation.participantNames[otherId] || 'Kullanıcı';
@@ -311,68 +198,153 @@ function ConversationView({
       orderBy('createdAt', 'asc'),
       limit(200)
     );
-
     const unsub = onSnapshot(q, (snap) => {
-      const msgs = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as PrivateMessage[];
-      setMessages(msgs);
+      setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as PrivateMessage[]);
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
     });
-
     return () => unsub();
   }, [conversationId]);
 
+  useEffect(() => () => {
+    pendingRef.current.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
+  }, []);
+
+  const addFiles = (list: FileList | File[]) => {
+    const incoming = Array.from(list);
+    const next = [...pending];
+    for (const file of incoming) {
+      if (next.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
+        toast.error(`En fazla ${MAX_ATTACHMENTS_PER_MESSAGE} dosya.`);
+        break;
+      }
+      const err = isAllowedAttachment(file);
+      if (err) {
+        toast.error(`${file.name}: ${err}`);
+        continue;
+      }
+      const kind = kindFromMime(file.type, file.name);
+      next.push({
+        id: `${file.name}-${file.size}-${file.lastModified}`,
+        file,
+        preview: kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : undefined,
+      });
+    }
+    setPending(next);
+  };
+
+  const removePending = (id: string) => {
+    setPending((prev) => {
+      const hit = prev.find((p) => p.id === id);
+      if (hit?.preview) URL.revokeObjectURL(hit.preview);
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
   const sendMessage = async () => {
     const content = input.trim();
-    if (!content || sending) return;
+    if ((!content && pending.length === 0) || sending) return;
     setSending(true);
-    setInput('');
 
     try {
-      await addDoc(collection(db, 'conversations', conversationId, 'messages'), {
-        conversationId,
-        senderId: userId,
-        senderName: userName,
-        content,
-        createdAt: serverTimestamp(),
-        read: false,
-      });
+      const attachments: MessageAttachment[] = [];
+      for (let i = 0; i < pending.length; i++) {
+        const item = pending[i];
+        const kind = kindFromMime(item.file.type, item.file.name) || 'file';
+        setUpload({
+          name: item.file.name,
+          kind,
+          preview: item.preview,
+          index: i + 1,
+          total: pending.length,
+          pct: 4,
+        });
+        attachments.push(await uploadDirectAttachment({ conversationId }, item.file, (pct) => {
+          setUpload((prev) => prev ? { ...prev, pct } : prev);
+        }));
+      }
+      if (attachments.length) setUpload((prev) => prev ? { ...prev, pct: 100, name: 'Sohbete ekleniyor…' } : prev);
+
+      if (attachments.length) {
+        const posted = await fetch('/api/messages/post', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            conversationId,
+            content,
+            attachments,
+            senderName: userName,
+          }),
+        });
+        const postedBody = await posted.json().catch(() => ({}));
+        if (!posted.ok) throw new Error(postedBody.error || 'Mesaj kaydedilemedi.');
+      } else {
+        await addDoc(collection(db, 'conversations', conversationId, 'messages'), {
+          conversationId,
+          senderId: userId,
+          senderName: userName,
+          content,
+          createdAt: serverTimestamp(),
+          read: false,
+        });
+      }
 
       await setDoc(
         doc(db, 'conversations', conversationId),
-        { lastMessage: content, lastMessageAt: serverTimestamp() },
+        { lastMessage: lastMessagePreview(content, attachments), lastMessageAt: serverTimestamp() },
         { merge: true }
       );
+
+      setInput('');
+      pending.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
+      setPending([]);
     } catch (e) {
-      console.error('Mesaj gönderilemedi:', e);
+      toast.error(e instanceof Error ? e.message : 'Mesaj gönderilemedi.');
     } finally {
+      setUpload(null);
       setSending(false);
     }
   };
 
-  return (
-    <>
-      <div style={{ padding: '20px 24px', borderBottom: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '14px', fontWeight: 900, color: 'var(--accent-primary)', border: '1px solid rgba(255,255,255,0.05)' }}>
-            {getInitials(otherName)}
-          </div>
-          <div>
-             <h3 style={{ fontSize: '16px', fontWeight: 900, margin: 0, color: 'white' }}>{otherName}</h3>
-             <div style={{ fontSize: '10px', color: '#10B981', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', marginTop: '2px' }}>AKTİF BAĞLANTI</div>
-          </div>
-        </div>
-      </div>
+  const canSend = (input.trim() || pending.length > 0) && !sending;
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '32px 24px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+  return (
+    <div
+      className={`dm-thread-inner ${dragOver ? 'is-drop' : ''} ${upload ? 'is-uploading' : ''}`}
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
+      }}
+    >
+      <header className="dm-thread-head">
+        <button type="button" className="dm-back" onClick={onBack}>Geri</button>
+        <span className="dm-avatar sm">{getInitials(otherName)}</span>
+        <div>
+          <h3>{otherName}</h3>
+          <p>Özel paylaşım · 30 MB</p>
+        </div>
+      </header>
+
+      <div className="dm-scroll">
+        {messages.length === 0 && (
+          <div className="dm-thread-empty">
+            Görüntü, video, ses veya PDF bırak — sohbette oynatılır.
+          </div>
+        )}
         {messages.map((msg) => {
           const isOwn = msg.senderId === userId;
           return (
-            <div key={msg.id} style={{ display: 'flex', justifyContent: isOwn ? 'flex-end' : 'flex-start' }}>
-              <div style={{ maxWidth: '65%', padding: '14px 18px', borderRadius: isOwn ? '20px 20px 4px 20px' : '20px 20px 20px 4px', background: isOwn ? 'var(--accent-primary)' : 'rgba(255,255,255,0.05)', color: isOwn ? 'black' : 'white', boxShadow: isOwn ? '0 8px 24px rgba(245,158,11,0.2)' : 'none' }}>
-                <p style={{ margin: 0, fontSize: '14px', fontWeight: 500, lineHeight: '1.6' }}>{msg.content}</p>
-                <div style={{ fontSize: '10px', marginTop: '6px', opacity: 0.5, textAlign: 'right', fontWeight: 700 }}>
+            <div key={msg.id} className={`dm-row ${isOwn ? 'own' : ''}`}>
+              <div className={`dm-bubble ${isOwn ? 'own' : ''}`}>
+                {msg.attachments?.map((file) => (
+                  <AttachmentCard key={file.path || file.url} file={file} own={isOwn} />
+                ))}
+                {msg.content ? <p>{msg.content}</p> : null}
+                <time>
                   {msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}
-                </div>
+                </time>
               </div>
             </div>
           );
@@ -380,27 +352,88 @@ function ConversationView({
         <div ref={bottomRef} />
       </div>
 
-      <div style={{ padding: '24px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-surface)' }}>
-        <div style={{ display: 'flex', gap: '12px', background: 'rgba(255,255,255,0.03)', padding: '8px', borderRadius: '20px', border: '1px solid rgba(255,255,255,0.05)' }}>
-          <input
-            type="text"
-            placeholder={`${otherName} ile mesajlaş...`}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && sendMessage()}
-            style={{ flex: 1, background: 'transparent', border: 'none', color: 'white', padding: '0 16px', outline: 'none', fontSize: '14px' }}
-            maxLength={1000}
-          />
-          <button
-            onClick={sendMessage}
-            disabled={!input.trim() || sending}
-            style={{ width: '44px', height: '44px', borderRadius: '14px', background: 'var(--accent-primary)', color: 'black', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: !input.trim() || sending ? 0.3 : 1 }}
-          >
-            <Send size={18} />
-          </button>
+      {pending.length > 0 && (
+        <div className="dm-pending">
+          {pending.map((item) => (
+            <div key={item.id} className="dm-chip">
+              {item.preview ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={item.preview} alt="" />
+              ) : (
+                <b>{item.file.name.slice(0, 18)}</b>
+              )}
+              <span>{formatBytes(item.file.size)}</span>
+              <button type="button" onClick={() => removePending(item.id)} aria-label="Kaldır">
+                <X size={12} />
+              </button>
+            </div>
+          ))}
         </div>
+      )}
+
+      <div className="dm-composer">
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          hidden
+          accept="image/*,video/*,audio/*,.pdf,.zip,.txt"
+          onChange={(e) => {
+            if (e.target.files) addFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <button type="button" className="dm-icon-btn" disabled={sending} onClick={() => fileRef.current?.click()} title="Dosya ekle">
+          <Paperclip size={18} />
+        </button>
+        <textarea
+          rows={1}
+          disabled={sending}
+          placeholder={sending ? 'Dosya gönderiliyor…' : `${otherName} — yaz veya dosya bırak`}
+          value={input}
+          maxLength={2000}
+          onChange={(e) => setInput(e.target.value)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files || []);
+            if (files.length) {
+              e.preventDefault();
+              addFiles(files);
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault();
+              sendMessage();
+            }
+          }}
+        />
+        <button type="button" className="dm-send" disabled={!canSend} onClick={sendMessage}>
+          <Send size={16} />
+        </button>
       </div>
-    </>
+      {dragOver && !sending && <div className="dm-drop-hint">Dosyayı bırak · en fazla 30 MB</div>}
+      {upload && (
+        <div className="room-chat-upload" role="status" aria-live="polite">
+          <div className="room-chat-upload-card">
+            <div className="room-chat-upload-media">
+              {upload.preview && upload.kind === 'image' ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={upload.preview} alt="" />
+              ) : upload.preview && upload.kind === 'video' ? (
+                <video src={upload.preview} muted playsInline />
+              ) : (
+                <Loader2 size={22} className="room-chat-spin" />
+              )}
+              <span className="room-chat-upload-spin"><Loader2 size={16} /></span>
+            </div>
+            <b>{upload.kind === 'video' ? 'Video yükleniyor' : upload.kind === 'image' ? 'Görsel yükleniyor' : 'Dosya yükleniyor'}</b>
+            <span>{upload.name}</span>
+            <div className="room-chat-upload-bar"><i style={{ width: `${upload.pct}%` }} /></div>
+            <em>{upload.pct}% · {upload.index}/{upload.total}</em>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -423,7 +456,7 @@ function NewDMModal({
     const email = recipientEmail.trim().toLowerCase();
     if (!email) return;
     if (email === userId.toLowerCase()) {
-      setError('Kendinize mesaj gönderemezsiniz.');
+      setError('Kendine mesaj gönderemezsin.');
       return;
     }
 
@@ -431,88 +464,57 @@ function NewDMModal({
     setError('');
 
     try {
-      // 1. Önce bu e-posta ile mevcut bir konuşma var mı kontrol et (Tekil sorgu)
       const q = query(
         collection(db, 'conversations'),
         where('participants', 'array-contains', userId)
       );
-      
       const snap = await getDocs(q);
-      const existingConv = snap.docs.find(doc => {
-        const participants = doc.data().participants as string[];
+      const existingConv = snap.docs.find((d) => {
+        const participants = d.data().participants as string[];
         return participants.includes(email);
       });
-
       if (existingConv) {
         onConversationCreated(existingConv.id);
         return;
       }
 
-      // 2. Mevcut konuşma yoksa yeni oluştur
       const convRef = await addDoc(collection(db, 'conversations'), {
         participants: [userId, email],
-        participantNames: { 
-          [userId]: userName, 
-          [email]: email.split('@')[0] // Varsayılan isim olarak mail başını kullan
+        participantNames: {
+          [userId]: userName,
+          [email]: email.split('@')[0],
         },
         participantPhotos: {},
         createdAt: serverTimestamp(),
         lastMessageAt: serverTimestamp(),
-        lastMessage: 'Konuşma başlatıldı.'
+        lastMessage: 'Sohbet başladı.',
       });
-
       onConversationCreated(convRef.id);
-    } catch (e: any) {
-      console.error('Konuşma başlatma hatası:', e);
-      setError('İşlem tamamlanamadı. Lütfen e-postayı kontrol edip tekrar deneyin.');
+    } catch {
+      setError('İşlem tamamlanamadı. E-postayı kontrol edip tekrar dene.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div
-      style={{ position: 'fixed', inset: 0, zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24, background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(12px)' }}
-      onClick={(e) => e.target === e.currentTarget && onClose()}
-    >
-      <div style={{ width: '100%', maxWidth: 400, borderRadius: '32px', padding: '40px', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', boxShadow: '0 32px 64px rgba(0,0,0,0.5)' }}>
-        <h2 style={{ fontSize: '24px', fontWeight: 900, color: 'white', margin: '0 0 8px' }}>Yeni Mesaj</h2>
-        <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '32px' }}>Kullanıcının e-posta adresini girerek sohbete başla.</p>
-
+    <div className="dm-modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dm-modal-card">
+        <h2>Yeni sohbet</h2>
+        <p>Karşı tarafın e-postasını yaz.</p>
         <input
           type="email"
           placeholder="ornek@gmail.com"
           value={recipientEmail}
+          autoFocus
           onChange={(e) => { setRecipientEmail(e.target.value); setError(''); }}
           onKeyDown={(e) => e.key === 'Enter' && handleStart()}
-          style={{ width: '100%', padding: '16px 20px', borderRadius: '16px', background: 'rgba(0,0,0,0.3)', border: '1px solid rgba(255,255,255,0.05)', color: 'white', outline: 'none', fontSize: '15px', boxSizing: 'border-box' }}
-          autoFocus
         />
-
-        {error && (
-          <p style={{ fontSize: '12px', color: '#EF4444', marginTop: '12px', fontWeight: 600 }}>{error}</p>
-        )}
-
-        <div style={{ display: 'flex', gap: '12px', marginTop: '40px' }}>
-          <button onClick={onClose} style={{ flex: 1, height: '56px', borderRadius: '16px', background: 'transparent', border: 'none', color: 'var(--text-muted)', fontWeight: 700, cursor: 'pointer' }}>İPTAL</button>
-          <button
-            onClick={handleStart}
-            disabled={!recipientEmail.trim() || loading}
-            style={{ 
-              flex: 2, 
-              height: '56px', 
-              borderRadius: '18px', 
-              background: 'linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%)', 
-              border: 'none', 
-              color: '#000', 
-              fontWeight: 900, 
-              cursor: 'pointer', 
-              opacity: !recipientEmail.trim() || loading ? 0.3 : 1,
-              transition: 'all 0.2s',
-              boxShadow: !recipientEmail.trim() || loading ? 'none' : '0 12px 24px rgba(245,158,11,0.25)'
-            }}
-          >
-            {loading ? 'YÜKLENİYOR...' : 'MESAJ BAŞLAT'}
+        {error && <strong>{error}</strong>}
+        <div className="dm-modal-actions">
+          <button type="button" onClick={onClose}>Vazgeç</button>
+          <button type="button" disabled={!recipientEmail.trim() || loading} onClick={handleStart}>
+            {loading ? 'Açılıyor…' : 'Başlat'}
           </button>
         </div>
       </div>

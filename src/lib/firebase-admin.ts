@@ -72,3 +72,50 @@ function getAdminApp() {
 const app = getAdminApp();
 export const adminDb = (app ? app.firestore() : null) as admin.firestore.Firestore;
 export const adminAuth = (app ? app.auth() : null) as admin.auth.Auth;
+
+/** Firebase JS config uses *.firebasestorage.app; GCS bucket is still *.appspot.com. */
+export function resolveGcsBucketName(): string | null {
+  const raw = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET?.trim();
+  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim();
+  if (raw?.endsWith('.firebasestorage.app')) {
+    return raw.replace(/\.firebasestorage\.app$/, '.appspot.com');
+  }
+  if (raw) return raw;
+  if (projectId) return `${projectId}.appspot.com`;
+  return null;
+}
+
+export function getAdminBucket() {
+  const name = resolveGcsBucketName();
+  if (!app || !name) return null;
+  return admin.storage().bucket(name);
+}
+
+let existingBucket: Promise<ReturnType<ReturnType<typeof admin.storage>['bucket']> | null> | null = null;
+
+export function getExistingAdminBucket() {
+  if (!existingBucket) {
+    existingBucket = (async () => {
+      if (!app) return null;
+      const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim();
+      const names = Array.from(new Set([
+        resolveGcsBucketName(),
+        process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET?.trim(),
+        projectId ? `${projectId}.appspot.com` : '',
+        projectId ? `${projectId}.firebasestorage.app` : '',
+      ].filter(Boolean)));
+
+      for (const name of names) {
+        try {
+          const bucket = admin.storage().bucket(name);
+          const [exists] = await bucket.exists();
+          if (exists) return bucket;
+        } catch {
+          // sonraki adayı dene
+        }
+      }
+      return null;
+    })();
+  }
+  return existingBucket;
+}

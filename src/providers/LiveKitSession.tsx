@@ -228,55 +228,82 @@ function VoiceSync({
     return () => clearInterval(interval);
   }, [liveSteamId, liveShowSteam, session?.user?.id, session?.user?.email, localParticipant?.identity, activeRoomId, activeTowerId, setSteamPresences]);
 
-  // Presence Sync to Firestore — Doküman oluştur ve odadan ayrılınca sil
+  // Presence: nabız at; Strict Mode / yeniden bağlanma silme yarışını yeme.
+  const presenceIdRef = useRef<string | null>(null);
+  const presenceGenRef = useRef(0);
+  const muteRef = useRef(isMicMuted);
+  const deafenRef = useRef(isDeafened);
+  muteRef.current = isMicMuted;
+  deafenRef.current = isDeafened;
+
   useEffect(() => {
-    if (!activeRoomId || !activeTowerId || !session?.user) return;
+    const userId = session?.user?.id || session?.user?.email || '';
+    const nextId = activeRoomId && activeTowerId && session?.user && userId
+      ? `${activeTowerId}_${activeRoomId}_${userId}`
+      : null;
 
-    const userId = session.user.id || session.user.email || '';
-    const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
-    const presenceRef = doc(db, 'roomPresences', presenceId);
-
-    const initialData: Record<string, unknown> = {
-      id: presenceId,
-      towerId: activeTowerId,
-      roomId: activeRoomId,
-      userId,
-      name: session.user.nickname || session.user.name || 'Kullanıcı',
-      photoURL: session.user.image || '',
-      isMuted: isMicMuted,
-      isDeafened,
-      lastSeen: serverTimestamp(),
-    };
-    if (localSteamPresenceRef.current) {
-      initialData.steamPresence = localSteamPresenceRef.current;
+    const prevId = presenceIdRef.current;
+    if (prevId && prevId !== nextId) {
+      deleteDoc(doc(db, 'roomPresences', prevId)).catch(() => {});
     }
+    presenceIdRef.current = nextId;
+    if (!nextId || !activeRoomId || !activeTowerId || !session?.user) return;
 
-    setDoc(presenceRef, initialData, { merge: true }).catch(console.error);
+    const presenceRef = doc(db, 'roomPresences', nextId);
+    const write = () => {
+      const payload: Record<string, unknown> = {
+        id: nextId,
+        towerId: activeTowerId,
+        roomId: activeRoomId,
+        userId,
+        name: session.user.nickname || session.user.name || 'Kullanıcı',
+        photoURL: session.user.image || '',
+        isMuted: muteRef.current,
+        isDeafened: deafenRef.current,
+        lastSeen: serverTimestamp(),
+      };
+      if (localSteamPresenceRef.current) payload.steamPresence = localSteamPresenceRef.current;
+      return setDoc(presenceRef, payload, { merge: true });
+    };
+
+    const gen = ++presenceGenRef.current;
+    write().catch(console.error);
+
+    const heartbeat = window.setInterval(() => {
+      updateDoc(presenceRef, { lastSeen: serverTimestamp() }).catch(() => {
+        write().catch(() => {});
+      });
+    }, 20_000);
+
+    const flush = () => {
+      deleteDoc(doc(db, 'roomPresences', nextId)).catch(() => {});
+    };
+    window.addEventListener('pagehide', flush);
 
     return () => {
-      deleteDoc(presenceRef).catch(() => {});
+      window.clearInterval(heartbeat);
+      window.removeEventListener('pagehide', flush);
+      const leavingId = nextId;
+      window.setTimeout(() => {
+        if (presenceGenRef.current !== gen) return;
+        if (presenceIdRef.current === leavingId) {
+          deleteDoc(doc(db, 'roomPresences', leavingId)).catch(() => {});
+        }
+      }, 700);
     };
-  }, [activeRoomId, activeTowerId, session?.user?.id, session?.user?.email]);
+  }, [activeRoomId, activeTowerId, session?.user?.id, session?.user?.email, session?.user?.nickname, session?.user?.name, session?.user?.image]);
 
-  // Sadece isMicMuted veya isDeafened değiştiğinde Firestore presence dokümanını güncelle
   useEffect(() => {
-    if (!activeRoomId || !activeTowerId || !session?.user) return;
-
-    const userId = session.user.id || session.user.email || '';
-    const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
-    const presenceRef = doc(db, 'roomPresences', presenceId);
-
+    const presenceId = presenceIdRef.current;
+    if (!presenceId) return;
     const patch: Record<string, unknown> = {
       isMuted: isMicMuted,
       isDeafened,
       lastSeen: serverTimestamp(),
     };
-    if (localSteamPresenceRef.current) {
-      patch.steamPresence = localSteamPresenceRef.current;
-    }
-
-    updateDoc(presenceRef, patch).catch(() => {});
-  }, [activeRoomId, activeTowerId, session?.user?.id, isMicMuted, isDeafened]);
+    if (localSteamPresenceRef.current) patch.steamPresence = localSteamPresenceRef.current;
+    updateDoc(doc(db, 'roomPresences', presenceId), patch).catch(() => {});
+  }, [isMicMuted, isDeafened]);
 
   // Mikrofonu sadece gerçek mute durumuna göre aç/kapat — deafen etkilememeli
   useEffect(() => {

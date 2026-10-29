@@ -15,7 +15,7 @@ import {
   getDoc, updateDoc, deleteDoc, getDocs, increment, setDoc, writeBatch
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { RoomMessage, TowerMember } from '@/types';
+import type { MessageAttachment, RoomMessage, TowerMember } from '@/types';
 import { toast } from 'sonner';
 import {
   Mic, MicOff, PhoneOff,
@@ -41,6 +41,8 @@ import {
   X,
   Send,
   Monitor,
+  Paperclip,
+  Loader2,
 } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
@@ -54,7 +56,7 @@ import { useMusic } from '@/providers/MusicProvider';
 import { parseMusicCommand } from '@/lib/music/parse-command';
 import { MUSIC_BOT_ID } from '@/lib/music/types';
 import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
-import { getInitials, formatTimestamp } from '@/lib/utils';
+import { getInitials } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
 import Tooltip from '@/components/ui/Tooltip';
 import { CustomSelect } from '@/components/ui/CustomSelect';
@@ -65,6 +67,15 @@ import type { TowerRole } from '@/types';
 import { RoomBannedState } from '@/components/room/RoomBannedState';
 import { MicPermissionBanner } from '@/components/room/MicPermissionBanner';
 import { useRoomChat } from '@/providers/RoomChatProvider';
+import { AttachmentCard } from '@/components/messages/AttachmentCard';
+import {
+  attachmentKindLabel,
+  formatBytes,
+  isAllowedAttachment,
+  kindFromMime,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+} from '@/lib/messages/attachments';
+import { purgeAttachments, uploadDirectAttachment } from '@/lib/messages/upload';
 
 export default function RoomPage() {
   const params = useParams();
@@ -499,7 +510,7 @@ function RoomInner({
           <MusicCommandHint />
         </div>
         {showChat && (
-          <div style={{ width: 320, borderLeft: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)', flexShrink: 0 }}>
+          <div className="room-chat-panel">
             <RoomChat
               roomId={roomId}
               participantName={participantName}
@@ -786,6 +797,43 @@ function formatChatContent(content: string) {
   });
 }
 
+function sameCalendarDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function messageDate(createdAt: RoomMessage['createdAt']): Date | null {
+  return createdAt?.toDate ? createdAt.toDate() : null;
+}
+
+function messageClock(createdAt: RoomMessage['createdAt']): string {
+  const date = messageDate(createdAt);
+  return date ? date.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+function messageDayKey(createdAt: RoomMessage['createdAt']): string {
+  const date = messageDate(createdAt);
+  return date ? `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}` : '';
+}
+
+function messageDayLabel(createdAt: RoomMessage['createdAt']): string {
+  const date = messageDate(createdAt);
+  if (!date) return '';
+  const today = new Date();
+  const yesterday = new Date();
+  yesterday.setDate(today.getDate() - 1);
+  if (sameCalendarDay(date, today)) return 'Bugün';
+  if (sameCalendarDay(date, yesterday)) return 'Dün';
+  return date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+}
+
+function isGroupedWith(prev: RoomMessage | undefined, msg: RoomMessage) {
+  if (!prev) return false;
+  if (prev.senderId !== msg.senderId || prev.senderName !== msg.senderName) return false;
+  const a = messageDate(prev.createdAt)?.getTime() || 0;
+  const b = messageDate(msg.createdAt)?.getTime() || 0;
+  return Math.abs(b - a) < 5 * 60 * 1000;
+}
+
 function RoomChat({
   roomId,
   participantName,
@@ -802,7 +850,13 @@ function RoomChat({
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [upload, setUpload] = useState<{ name: string; kind: string; preview?: string; index: number; total: number; pct: number } | null>(null);
+  const [pending, setPending] = useState<{ id: string; file: File; preview?: string }[]>([]);
+  const [dragOver, setDragOver] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pendingRef = useRef(pending);
+  pendingRef.current = pending;
   const { sendCommand } = useMusic();
 
   // Silme & Çoklu Seçim Durumu
@@ -820,32 +874,108 @@ function RoomChat({
     });
   }, [roomId]);
 
+  useEffect(() => () => {
+    pendingRef.current.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
+  }, []);
+
+  const addFiles = (list: FileList | File[]) => {
+    const incoming = Array.from(list);
+    const next = [...pending];
+    for (const file of incoming) {
+      if (next.length >= MAX_ATTACHMENTS_PER_MESSAGE) {
+        toast.error(`En fazla ${MAX_ATTACHMENTS_PER_MESSAGE} dosya.`);
+        break;
+      }
+      const err = isAllowedAttachment(file);
+      if (err) {
+        toast.error(`${file.name}: ${err}`);
+        continue;
+      }
+      const kind = kindFromMime(file.type, file.name);
+      next.push({
+        id: `${file.name}-${file.size}-${file.lastModified}`,
+        file,
+        preview: kind === 'image' || kind === 'video' ? URL.createObjectURL(file) : undefined,
+      });
+    }
+    setPending(next);
+  };
+
+  const removePending = (id: string) => {
+    setPending((prev) => {
+      const hit = prev.find((p) => p.id === id);
+      if (hit?.preview) URL.revokeObjectURL(hit.preview);
+      return prev.filter((p) => p.id !== id);
+    });
+  };
+
   const sendMessage = async () => {
-    if (!input.trim() || sending) return;
     const text = input.trim();
+    if ((!text && pending.length === 0) || sending) return;
     setSending(true);
     try {
-      await addDoc(collection(db, 'rooms', roomId, 'messages'), {
-        roomId,
-        senderId: userId || '',
-        senderEmail: userEmail || '',
-        senderName: participantName,
-        content: text,
-        createdAt: serverTimestamp(),
-        type: 'text'
-      });
+      const attachments: MessageAttachment[] = [];
+      for (let i = 0; i < pending.length; i++) {
+        const item = pending[i];
+        const kind = kindFromMime(item.file.type, item.file.name) || 'file';
+        setUpload({
+          name: item.file.name,
+          kind,
+          preview: item.preview,
+          index: i + 1,
+          total: pending.length,
+          pct: 4,
+        });
+        attachments.push(await uploadDirectAttachment({ roomId }, item.file, (pct) => {
+          setUpload((prev) => prev ? { ...prev, pct } : prev);
+        }));
+      }
+      if (attachments.length) setUpload((prev) => prev ? { ...prev, pct: 100, name: 'Sohbete ekleniyor…' } : prev);
+      if (attachments.length) {
+        const posted = await fetch('/api/messages/post', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            roomId,
+            content: text,
+            attachments,
+            senderName: participantName,
+          }),
+        });
+        const postedBody = await posted.json().catch(() => ({}));
+        if (!posted.ok) throw new Error(postedBody.error || 'Mesaj kaydedilemedi.');
+      } else {
+        await addDoc(collection(db, 'rooms', roomId, 'messages'), {
+          roomId,
+          senderId: userId || '',
+          senderEmail: userEmail || '',
+          senderName: participantName,
+          content: text,
+          createdAt: serverTimestamp(),
+          type: 'text',
+        });
+      }
       setInput('');
-      if (parseMusicCommand(text)) {
+      pending.forEach((p) => p.preview && URL.revokeObjectURL(p.preview));
+      setPending([]);
+      if (text && parseMusicCommand(text)) {
         const result = await sendCommand(text);
         if (!result.ok && result.error) toast.error(result.error);
       }
-    } finally { setSending(false); }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Mesaj gönderilemedi.');
+    } finally {
+      setUpload(null);
+      setSending(false);
+    }
   };
 
   // Tekli Mesaj Silme
   const handleDeleteSingle = async (msgId: string) => {
     try {
+      const msg = messages.find((item) => item.id === msgId);
       await deleteDoc(doc(db, 'rooms', roomId, 'messages', msgId));
+      if (msg?.attachments?.length) await purgeAttachments({ roomId }, msg.attachments);
       toast.success('Mesaj silindi.');
     } catch (err) {
       console.error('Mesaj silinemedi:', err);
@@ -858,11 +988,15 @@ function RoomChat({
     if (selectedMsgIds.length === 0 || deleting) return;
     setDeleting(true);
     try {
+      const files = messages
+        .filter((msg) => selectedMsgIds.includes(msg.id))
+        .flatMap((msg) => msg.attachments || []);
       const batch = writeBatch(db);
       selectedMsgIds.forEach((id) => {
         batch.delete(doc(db, 'rooms', roomId, 'messages', id));
       });
       await batch.commit();
+      if (files.length) await purgeAttachments({ roomId }, files);
       toast.success(`${selectedMsgIds.length} mesaj silindi.`);
       setSelectedMsgIds([]);
       setSelectionMode(false);
@@ -888,20 +1022,26 @@ function RoomChat({
     }
   };
 
+  const canSend = (input.trim() || pending.length > 0) && !sending;
+
   return (
-    <>
-      <div style={{
-        padding: '12px 14px',
-        borderBottom: '1px solid var(--border-subtle)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        flexShrink: 0
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+    <div
+      className={`room-chat ${dragOver ? 'is-drop' : ''}`}
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
+      }}
+    >
+      <div className="room-chat-head">
+        <div className="room-chat-head-title">
           <MessageSquare size={15} color="var(--accent-primary)" />
-          <span style={{ fontSize: 13, fontWeight: 600 }}>Sohbet</span>
-          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>({messages.length})</span>
+          <div>
+            <strong>Sohbet</strong>
+            <span>{messages.length} mesaj · görüntü, video, PDF · 30 MB</span>
+          </div>
         </div>
 
         {canDeleteAny && (
@@ -963,123 +1103,171 @@ function RoomChat({
         </div>
       )}
 
-      <div style={{ flex: 1, overflowY: 'auto', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        {messages.map(msg => {
+      <div className="room-chat-scroll">
+        {messages.map((msg, i) => {
+          const prev = messages[i - 1];
           const isBot = msg.senderId === MUSIC_BOT_ID || msg.type === 'system';
           const isMe = !isBot && (msg.senderId === userId || msg.senderName === participantName);
           const isSelected = selectedMsgIds.includes(msg.id);
           const canDeleteThis = canDeleteAny || isMe;
+          const grouped = !isBot && isGroupedWith(prev, msg);
+          const day = messageDayKey(msg.createdAt);
+          const showDay = Boolean(day && day !== messageDayKey(prev?.createdAt));
 
           return (
-            <div
-              key={msg.id}
-              style={{
-                display: 'flex',
-                alignItems: 'flex-start',
-                gap: 8,
-                padding: selectionMode ? '4px 6px' : '0',
-                borderRadius: 8,
-                background: isSelected ? 'rgba(239, 68, 68, 0.08)' : 'transparent',
-                cursor: selectionMode ? 'pointer' : 'default',
-                transition: 'background 0.15s ease'
-              }}
-              onClick={() => {
-                if (selectionMode) toggleSelect(msg.id);
-              }}
-            >
-              {/* Checkbox */}
-              {selectionMode && (
-                <div style={{ alignSelf: 'center', flexShrink: 0 }}>
-                  <div style={{
-                    width: 15,
-                    height: 15,
-                    borderRadius: 4,
-                    border: isSelected ? '2px solid #EF4444' : '2px solid var(--border-subtle)',
-                    background: isSelected ? '#EF4444' : 'transparent',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: '#fff',
-                    fontSize: 8
-                  }}>
+            <React.Fragment key={msg.id}>
+              {showDay && <div className="room-chat-day">{messageDayLabel(msg.createdAt)}</div>}
+              <article
+                className={`room-msg ${isMe ? 'own' : ''} ${isBot ? 'bot' : ''} ${grouped ? 'grouped' : ''} ${isSelected ? 'selected' : ''} ${selectionMode ? 'picking' : ''}`}
+                onClick={() => { if (selectionMode) toggleSelect(msg.id); }}
+              >
+                {selectionMode && (
+                  <span className={`room-msg-check ${isSelected ? 'on' : ''}`}>
                     {isSelected && <Check size={10} strokeWidth={3} />}
+                  </span>
+                )}
+                <span className={`room-msg-ava ${isBot ? 'bot' : ''} ${grouped ? 'ghost' : ''}`}>
+                  {grouped ? '' : isBot ? '♪' : getInitials(msg.senderName || '?')}
+                </span>
+                <div className="room-msg-main">
+                  {!grouped && (
+                    <header className="room-msg-meta">
+                      <b>{isBot ? 'Müzik botu' : msg.senderName}</b>
+                      {isMe && <em>sen</em>}
+                      {isBot && <em>sistem</em>}
+                      <time>{messageClock(msg.createdAt)}</time>
+                      {!selectionMode && canDeleteThis && (
+                        <button
+                          type="button"
+                          className="room-msg-del"
+                          title="Mesajı sil"
+                          onClick={(e) => { e.stopPropagation(); handleDeleteSingle(msg.id); }}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      )}
+                    </header>
+                  )}
+                  <div className="room-msg-bubble">
+                    {msg.attachments?.length ? (
+                      <div className="room-chat-files">
+                        {msg.attachments.map((file) => (
+                          <AttachmentCard key={file.path || file.url} file={file} own={isMe} detailed />
+                        ))}
+                      </div>
+                    ) : null}
+                    {msg.content ? (
+                      <p>{formatChatContent(msg.content)}</p>
+                    ) : null}
                   </div>
                 </div>
-              )}
-
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, marginBottom: 2 }}>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: isBot ? 'var(--accent-primary)' : isMe ? 'var(--accent-primary)' : 'var(--text-secondary)' }}>
-                    {msg.senderName}
-                  </span>
-                  {!selectionMode && canDeleteThis && (
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleDeleteSingle(msg.id);
-                      }}
-                      title="Mesajı Sil"
-                      className="btn btn-icon btn-ghost"
-                      style={{
-                        width: 20,
-                        height: 20,
-                        borderRadius: 4,
-                        color: '#EF4444',
-                        background: 'rgba(239, 68, 68, 0.08)',
-                        opacity: 0.6,
-                        transition: 'opacity 0.15s',
-                        padding: 0
-                      }}
-                      onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
-                      onMouseLeave={(e) => (e.currentTarget.style.opacity = '0.6')}
-                    >
-                      <Trash2 size={11} />
-                    </button>
-                  )}
-                </div>
-                <p style={{ fontSize: 13, color: 'var(--text-primary)', margin: 0, wordBreak: 'break-word', lineHeight: 1.4, whiteSpace: 'pre-wrap' }}>
-                  {formatChatContent(msg.content)}
-                </p>
-              </div>
-            </div>
+              </article>
+            </React.Fragment>
           );
         })}
         {messages.length === 0 && (
-          <div style={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', opacity: 0.3, gap: 8 }}>
-            <MessageSquare size={24} />
-            <span style={{ fontSize: 12 }}>Henüz mesaj yok</span>
+          <div className="room-chat-empty">
+            <MessageSquare size={26} />
+            <b>Sohbet boş</b>
+            <span>Ekran görüntüsü, klip veya PDF bırak — burada oynatılır.</span>
           </div>
         )}
         <div ref={bottomRef} />
       </div>
 
-      <div style={{ padding: '10px 14px', borderTop: '1px solid var(--border-subtle)', display: 'flex', gap: 8 }}>
+      {pending.length > 0 && (
+        <div className="room-chat-pending">
+          <p>{pending.length} dosya hazır · gönderince herkes görür</p>
+          {pending.map((item) => {
+            const kind = kindFromMime(item.file.type, item.file.name);
+            return (
+              <div key={item.id} className="room-chat-chip">
+              {item.preview && kind === 'image' ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={item.preview} alt="" />
+              ) : item.preview && kind === 'video' ? (
+                <video src={item.preview} muted playsInline />
+              ) : (
+                <b>{item.file.name.slice(0, 18)}</b>
+              )}
+                <span>{attachmentKindLabel(kind)} · {formatBytes(item.file.size)}</span>
+                <button type="button" onClick={() => removePending(item.id)} aria-label="Kaldır">
+                  <X size={11} />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      <div className="room-chat-composer">
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          hidden
+          accept="image/*,video/*,audio/*,.pdf,.zip,.txt"
+          onChange={(e) => {
+            if (e.target.files) addFiles(e.target.files);
+            e.target.value = '';
+          }}
+        />
+        <button
+          type="button"
+          className="room-chat-attach-btn"
+          title="Dosya ekle · 30 MB"
+          disabled={sending}
+          onClick={() => fileRef.current?.click()}
+        >
+          <Paperclip size={15} />
+        </button>
         <input
           type="text"
           value={input}
           onChange={e => setInput(e.target.value)}
-          onKeyDown={e => e.key === 'Enter' && sendMessage()}
-          placeholder="Mesaj yaz...  ·  !play şarkı"
-          style={{
-            flex: 1,
-            background: 'var(--bg-elevated)',
-            border: 'none',
-            borderRadius: 8,
-            padding: '8px 12px',
-            fontSize: 13,
-            color: 'var(--text-primary)',
-            outline: 'none'
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files || []);
+            if (files.length) {
+              e.preventDefault();
+              addFiles(files);
+            }
           }}
+          onKeyDown={e => e.key === 'Enter' && sendMessage()}
+          disabled={sending}
+          placeholder={sending ? 'Dosya gönderiliyor…' : 'Yaz, yapıştır veya dosya bırak'}
         />
         <button
+          type="button"
           onClick={sendMessage}
-          disabled={!input.trim() || sending}
+          disabled={!canSend}
           className="btn btn-primary btn-sm"
-          style={{ padding: '0 12px', borderRadius: 8 }}
+          style={{ padding: '0 12px', borderRadius: 8, height: 34 }}
         >
-          <Send size={13} />
+          {sending ? '…' : <Send size={13} />}
         </button>
       </div>
-    </>
+      {dragOver && !sending && <div className="room-chat-drop">Dosyayı bırak · en fazla 30 MB</div>}
+      {upload && (
+        <div className="room-chat-upload" role="status" aria-live="polite">
+          <div className="room-chat-upload-card">
+            <div className="room-chat-upload-media">
+              {upload.preview && upload.kind === 'image' ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={upload.preview} alt="" />
+              ) : upload.preview && upload.kind === 'video' ? (
+                <video src={upload.preview} muted playsInline />
+              ) : (
+                <Loader2 size={22} className="room-chat-spin" />
+              )}
+              <span className="room-chat-upload-spin"><Loader2 size={16} /></span>
+            </div>
+            <b>{upload.kind === 'video' ? 'Video yükleniyor' : upload.kind === 'image' ? 'Görsel yükleniyor' : 'Dosya yükleniyor'}</b>
+            <span>{upload.name}</span>
+            <div className="room-chat-upload-bar"><i style={{ width: `${upload.pct}%` }} /></div>
+            <em>{upload.pct}% · {upload.index}/{upload.total}</em>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

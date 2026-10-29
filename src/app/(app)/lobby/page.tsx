@@ -19,6 +19,8 @@ import { useTower } from '@/providers/TowerProvider';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { isSuper } from '@/lib/roles';
+import { isPresenceLive } from '@/hooks/useTowerData';
+import type { RoomPresence } from '@/types';
 
 export default function LobbyPage() {
   const { data: session } = useSession();
@@ -304,13 +306,7 @@ function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: numbe
   useEffect(() => {
     const q = query(collection(db, 'roomPresences'), where('towerId', '==', tower.id));
     return onSnapshot(q, (snap) => {
-      const cutoff = Date.now() - 5 * 60 * 1000;
-      const active = snap.docs.filter((d) => {
-        const lastSeen = d.data().lastSeen;
-        if (!lastSeen) return false;
-        const ms = lastSeen.toMillis ? lastSeen.toMillis() : Number(lastSeen);
-        return ms >= cutoff;
-      });
+      const active = snap.docs.filter((d) => isPresenceLive({ id: d.id, ...d.data() } as RoomPresence));
       setVoiceCount(active.length);
     });
   }, [tower.id]);
