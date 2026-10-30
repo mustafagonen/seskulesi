@@ -19,6 +19,7 @@ import { TowerManageModal } from '@/components/tower/TowerManageModal';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
 import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
 import { UserPanel } from '@/components/layout/UserPanel';
+import { Kule101RailButton } from '@/components/games/Kule101RailButton';
 import type { Tower } from '@/types';
 
 interface AppSidebarProps {
@@ -173,6 +174,13 @@ export function AppSidebar({ variant = 'rail', onNavigate }: AppSidebarProps) {
             onClick={onNavigate}
             sub
           />
+        </>
+      )}
+
+      {activeRoomId && (
+        <>
+          <div className="rail-splitter" />
+          <Kule101RailButton variant={variant} onNavigate={onNavigate} />
         </>
       )}
 

@@ -1,10 +1,11 @@
 'use client';
 
 import React from 'react';
-import { Users, Link2, MessageSquare } from 'lucide-react';
+import { Users, Link2, MessageSquare, Dice5 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useRoomChat } from '@/providers/RoomChatProvider';
+import { useRoomGameUi } from '@/providers/RoomGameProvider';
 import Tooltip from '@/components/ui/Tooltip';
 import { NowPlayingCard } from '@/components/room/NowPlayingCard';
 
@@ -19,6 +20,7 @@ interface RoomTopBarToolsProps {
 export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
   const { activeRoomId, participants, steamPresences } = useVoiceGlobal();
   const { showChat, toggleChat } = useRoomChat();
+  const { showGame, toggleGame } = useRoomGameUi();
 
   // Yalnızca gerçekten bağlı olduğumuz oda için canlı bilgileri göster
   const connected = activeRoomId === roomId;
@@ -47,6 +49,20 @@ export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
           <span className="hide-on-mobile">Paylaş</span>
         </button>
       </Tooltip>
+
+      {connected && (
+        <Tooltip content={showGame ? 'Kule101 masasını gizle' : 'Kule101 oyna'} position="bottom">
+          <button
+            onClick={toggleGame}
+            className={`room-topbar-btn ${showGame ? 'active' : ''}`}
+            aria-label="Kule101"
+            aria-pressed={showGame}
+          >
+            <Dice5 size={15} />
+            <span className="hide-on-mobile">Kule101</span>
+          </button>
+        </Tooltip>
+      )}
 
       <Tooltip content={showChat ? 'Sohbeti gizle' : 'Sohbeti göster'} position="bottom">
         <button

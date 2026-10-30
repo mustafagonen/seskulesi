@@ -8,6 +8,7 @@ import { MobileHeader } from '@/components/layout/MobileHeader';
 import { RoomTabsStrip } from '@/components/tower/RoomTabsStrip';
 import { RoomTopBarTools } from '@/components/room/RoomTopBarTools';
 import { RoomChatProvider } from '@/providers/RoomChatProvider';
+import { RoomGameProvider } from '@/providers/RoomGameProvider';
 import SetNicknameModal from '@/components/auth/SetNicknameModal';
 import { useSession } from 'next-auth/react';
 import { useTheme } from 'next-themes';
@@ -45,6 +46,7 @@ export function AppLayoutClient({ children }: { children: React.ReactNode }) {
 
   return (
     <RoomChatProvider>
+    <RoomGameProvider>
     <div className="app-layout" style={{ display: 'flex', height: '100vh', overflow: 'hidden' }}>
       {/* Moderatörler & Komutanlar için Canlı Ban Affı Bildirimleri */}
       <AmnestyNotification />
@@ -92,6 +94,7 @@ export function AppLayoutClient({ children }: { children: React.ReactNode }) {
         <MobileBottomNav />
       </div>
     </div>
+    </RoomGameProvider>
     </RoomChatProvider>
   );
 }

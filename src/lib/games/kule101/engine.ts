@@ -1,0 +1,554 @@
+import { canOpen, classifyMeld, findAutoMelds, groupsPoints, isValidMeld, meldPoints } from './melds';
+import { buildDeck, isWild, okeyFace, shuffle, tileValue, type Tile } from './tiles';
+import type { Kule101Action, Kule101State, Meld, SeatPlayer } from './types';
+
+const HANDS = 11;
+export const HUMAN_TURN_MS = 30_000;
+export const BOT_TURN_MS = 2_000;
+
+export function releaseTakenDiscard(state: Kule101State): Kule101State {
+  const seat = state.turn;
+  if (!state.drewFromDiscard || !state.lastDrawnId || state.opened[seat]) return state;
+  const pulled = take(state.hands[seat], state.lastDrawnId);
+  if (!pulled) return state;
+  const hands = cloneHands(state.hands);
+  hands[seat] = pulled.next;
+  return {
+    ...state,
+    hands,
+    discard: [...state.discard, pulled.tile],
+    mustDiscard: false,
+    drewFromDiscard: false,
+    lastDrawnId: null,
+    lastText: `${state.seats[seat].name} atılan taşı geri bıraktı.`,
+    version: state.version + 1,
+  };
+}
+
+export function deadlineFor(seat?: { type: string }) {
+  return Date.now() + (seat?.type === 'bot' ? BOT_TURN_MS : HUMAN_TURN_MS);
+}
+
+export function emptyLobby(hostId: string, seats: SeatPlayer[]): Kule101State {
+  return {
+    phase: 'lobby',
+    hostId,
+    seats,
+    dealer: 0,
+    turn: 0,
+    mustDiscard: false,
+    drewFromDiscard: false,
+    indicator: null,
+    pile: [],
+    discard: [],
+    hands: [[], [], [], []],
+    opened: [false, false, false, false],
+    openMode: [null, null, null, null],
+    table: [[], [], [], []],
+    totals: [0, 0, 0, 0],
+    handNo: 0,
+    turnDeadline: 0,
+    lastDrawnId: null,
+    lastText: 'Masa kuruldu. Başlatınca botlar boş koltuklara oturur.',
+    version: 1,
+  };
+}
+
+export function waitingTable(hostId: string, name: string): Kule101State {
+  const seats: SeatPlayer[] = [0, 1, 2, 3].map((seat) => (
+    seat === 0
+      ? { seat, type: 'human', userId: hostId, name }
+      : { seat, type: 'open', userId: '', name: 'Boş' }
+  ));
+  return {
+    ...emptyLobby(hostId, seats),
+    lastText: 'Oyuncular bekleniyor. İstersen botla doldurup başlat.',
+  };
+}
+
+export function fillBots(seats: SeatPlayer[], names = ['Kule Bot', 'Nöbetçi', 'Mızrak', 'Kale']): SeatPlayer[] {
+  const next = [0, 1, 2, 3].map((seat) => seats.find((s) => s.seat === seat) || seats[seat]);
+  let i = 0;
+  return next.map((seat, index) => {
+    if (seat && seat.type === 'human' && seat.userId) return { ...seat, seat: index };
+    return {
+      seat: index,
+      type: 'bot' as const,
+      userId: `bot_${index}`,
+      name: names[i++ % names.length],
+    };
+  });
+}
+
+export function dealHand(state: Kule101State): Kule101State {
+  const deck = shuffle(buildDeck());
+  const buried: Tile[] = [];
+  let indicator = deck.pop()!;
+  while (indicator.fake && deck.length) {
+    buried.push(indicator);
+    indicator = deck.pop()!;
+  }
+  deck.push(...buried);
+  const starter = state.dealer % 4;
+  const hands: Tile[][] = [[], [], [], []];
+  for (let s = 0; s < 4; s++) {
+    const count = s === starter ? 22 : 21;
+    hands[s] = deck.splice(0, count);
+  }
+  return {
+    ...state,
+    phase: 'playing',
+    turn: starter,
+    mustDiscard: true,
+    drewFromDiscard: false,
+    indicator,
+    pile: deck,
+    discard: [],
+    hands,
+    opened: [false, false, false, false],
+    openMode: [null, null, null, null],
+    table: [[], [], [], []],
+    lastDrawnId: null,
+    turnDeadline: deadlineFor(state.seats[starter]),
+    lastText: `${state.seats[starter].name} eli başlatır.`,
+    version: state.version + 1,
+  };
+}
+
+function rushTurn(state: Kule101State): Kule101State {
+  const acting = state.turn;
+  const actor = state.seats[acting];
+  if (!actor || state.phase !== 'playing') return state;
+  if (!state.mustDiscard) {
+    if (!state.pile.length) return finishHand(state, null);
+    return applyAction(state, { type: 'drawPile' }, actor.userId);
+  }
+  const tileId = state.hands[acting][state.hands[acting].length - 1]?.id;
+  if (!tileId) return finishHand(state, acting);
+  const pulled = take(state.hands[acting], tileId);
+  if (!pulled) return state;
+  const hands = cloneHands(state.hands);
+  hands[acting] = pulled.next;
+  const discard = [...state.discard, pulled.tile];
+  const lastText = `${actor.name} süresi doldu, ${labelTile(pulled.tile, state.indicator)} attı.`;
+  if (!hands[acting].length) return finishHand({ ...state, hands, discard, lastText }, acting);
+  const nextSeat = (acting + 3) % 4;
+  return {
+    ...state,
+    hands,
+    discard,
+    turn: nextSeat,
+    mustDiscard: false,
+    drewFromDiscard: false,
+    lastDrawnId: null,
+    turnDeadline: deadlineFor(state.seats[nextSeat]),
+    lastText,
+    version: state.version + 1,
+  };
+}
+
+function take(hand: Tile[], id: string) {
+  const i = hand.findIndex((t) => t.id === id);
+  if (i < 0) return null;
+  const tile = hand[i];
+  const next = [...hand];
+  next.splice(i, 1);
+  return { tile, next };
+}
+
+export function uniqueTileIds(state: Kule101State): Kule101State {
+  const seen = new Set<string>();
+  let changed = false;
+  const fix = (tile: Tile): Tile => {
+    if (!seen.has(tile.id)) {
+      seen.add(tile.id);
+      return tile;
+    }
+    changed = true;
+    const stem = tile.fake ? `${tile.color}-j` : `${tile.color}-${tile.n}`;
+    let n = 2;
+    let id = `${stem}-${n}`;
+    while (seen.has(id)) {
+      n += 1;
+      id = `${stem}-${n}`;
+    }
+    seen.add(id);
+    return { ...tile, id };
+  };
+  const hands = state.hands.map((hand) => hand.map(fix));
+  const pile = state.pile.map(fix);
+  const discard = state.discard.map(fix);
+  const indicator = state.indicator ? fix(state.indicator) : null;
+  const table = state.table.map((melds) => melds.map((meld) => ({
+    ...meld,
+    tiles: meld.tiles.map(fix),
+  })));
+  if (!changed) return state;
+  return { ...state, hands, pile, discard, indicator, table };
+}
+
+export function applyAction(state: Kule101State, action: Kule101Action, actorId: string): Kule101State {
+  state = uniqueTileIds(state);
+  if (action.type === 'start') {
+    if (state.hostId !== actorId && !state.seats.some((s) => s.userId === actorId)) {
+      throw new Error('Masayı sen kurmuyorsun.');
+    }
+    return dealHand({ ...state, seats: fillBots(state.seats), handNo: state.handNo + (state.phase === 'finished' ? 0 : 0) || 1 });
+  }
+  if (action.type === 'nextHand') {
+    if (state.phase !== 'finished') throw new Error('El bitmedi.');
+    if (state.handNo >= HANDS) throw new Error('Oyun bitti.');
+    return dealHand({
+      ...state,
+      dealer: (state.dealer + 3) % 4,
+      handNo: state.handNo + 1,
+    });
+  }
+  if (action.type === 'leave') {
+    return { ...state, lastText: 'Oyuncu masadan kalktı.', version: state.version + 1 };
+  }
+  if (action.type === 'join') {
+    if (state.phase !== 'lobby') throw new Error('Bu masa başlamış. Açık koltuk yoksa bir botun yerine otur.');
+    if (state.seats.some((s) => s.userId === actorId)) return state;
+    const open = state.seats.findIndex((s) => s.type === 'open');
+    if (open < 0) throw new Error('Masa dolu.');
+    const seats = state.seats.map((s, i) => (
+      i === open ? { ...s, type: 'human' as const, userId: actorId, name: action.name || 'Oyuncu' } : s
+    ));
+    return {
+      ...state,
+      seats,
+      lastText: `${action.name || 'Oyuncu'} masaya oturdu. ${seats.filter((s) => s.type === 'human').length}/4`,
+      version: state.version + 1,
+    };
+  }
+  if (action.type === 'vacate') {
+    if (state.phase !== 'lobby') throw new Error('Oyun başladıktan sonra koltuk böyle boşalmaz.');
+    const seats = state.seats.map((s) => (
+      s.userId === actorId ? { ...s, type: 'open' as const, userId: '', name: 'Boş' } : s
+    ));
+    const nextHost = seats.find((s) => s.type === 'human');
+    return {
+      ...state,
+      seats,
+      hostId: state.hostId === actorId ? (nextHost?.userId || state.hostId) : state.hostId,
+      lastText: 'Bir oyuncu masadan kalktı.',
+      version: state.version + 1,
+    };
+  }
+  if (action.type === 'begin') {
+    if (state.phase !== 'lobby') throw new Error('Masa zaten başladı.');
+    if (state.hostId !== actorId) throw new Error('Masayı kuran başlatır.');
+    const humans = state.seats.filter((s) => s.type === 'human').length;
+    if (!humans) throw new Error('Masada oyuncu yok.');
+    if (!action.fillBots && humans < 4) throw new Error('Dört oyuncu yok. Botla doldurarak başlatabilirsin.');
+    const seats = action.fillBots ? fillBots(state.seats) : state.seats;
+    if (seats.some((s) => s.type === 'open')) throw new Error('Önce dört oyuncu gelsin ya da botla doldur.');
+    return dealHand({ ...state, seats, handNo: 1 });
+  }
+  if (action.type === 'endMatch') {
+    if (!state.seats.some((s) => s.userId === actorId)) throw new Error('Bu masada değilsin.');
+    if (state.phase === 'lobby') throw new Error('Oyun daha başlamadı.');
+    const who = state.seats.find((s) => s.userId === actorId);
+    const done = state.phase === 'playing' ? finishHand(state, null) : state;
+    return {
+      ...done,
+      phase: 'finished',
+      handNo: HANDS,
+      turnDeadline: 0,
+      lastText: `${who?.name || 'Oyuncu'} oyunu bitirdi.`,
+    };
+  }
+  if (action.type === 'hurry') {
+    if (state.phase !== 'playing' || !state.indicator) return state;
+    if ((state.turnDeadline || 0) - Date.now() > 500) throw new Error('Süre dolmadı.');
+    return rushTurn(state);
+  }
+  if (action.type === 'sit') {
+    if (state.phase === 'lobby') throw new Error('Önce masa kurulsun.');
+    if (state.seats.some((s) => s.userId === actorId)) return state;
+    const bot = state.seats.findIndex((s) => s.type === 'bot');
+    if (bot < 0) throw new Error('Boş koltuk yok.');
+    const seats = state.seats.map((s, i) => (
+      i === bot ? { ...s, type: 'human' as const, userId: actorId, name: action.name || 'Oyuncu' } : s
+    ));
+    return {
+      ...state,
+      seats,
+      lastText: `${action.name || 'Oyuncu'} ${state.seats[bot].name} yerine oturdu.`,
+      version: state.version + 1,
+    };
+  }
+
+  if (state.phase !== 'playing' || !state.indicator) throw new Error('Oyun başlamadı.');
+  const seat = state.seats.findIndex((s) => s.userId === actorId);
+  if (seat < 0) throw new Error('Bu masada yerin yok.');
+  if (seat !== state.turn && state.seats[state.turn].type !== 'bot') throw new Error('Sıra sende değil.');
+  const acting = action.type === 'discard' || action.type === 'drawPile' || action.type === 'takeDiscard' || action.type === 'open' || action.type === 'attach'
+    ? (state.seats[state.turn].type === 'bot' ? state.turn : seat)
+    : seat;
+  if (acting !== state.turn) throw new Error('Sıra sende değil.');
+
+  if (action.type === 'drawPile') {
+    if (state.mustDiscard) throw new Error('Önce taş at.');
+    if (!state.pile.length) return finishHand(state, null);
+    const [tile, ...pile] = state.pile;
+    const hands = cloneHands(state.hands);
+    hands[acting] = [...hands[acting], tile];
+    return {
+      ...state,
+      pile,
+      hands,
+      mustDiscard: true,
+      drewFromDiscard: false,
+      lastDrawnId: tile.id,
+      lastText: `${state.seats[acting].name} yerden çekti.`,
+      version: state.version + 1,
+    };
+  }
+
+  if (action.type === 'takeDiscard') {
+    if (state.mustDiscard) throw new Error('Önce taş at.');
+    if (state.opened[acting]) throw new Error('Açtıktan sonra atılan taş alınmaz.');
+    const top = state.discard[state.discard.length - 1];
+    if (!top) throw new Error('Ortada atılan taş yok.');
+    const trial = [...state.hands[acting], top];
+    const series = findAutoMelds(trial, state.indicator, 'series');
+    const pairs = findAutoMelds(trial, state.indicator, 'pairs');
+    if (!canOpen(series, state.indicator, 'series') && !canOpen(pairs, state.indicator, 'pairs')) {
+      throw new Error('Bu taşla açılamaz.');
+    }
+    const hands = cloneHands(state.hands);
+    hands[acting] = trial;
+    return {
+      ...state,
+      discard: state.discard.slice(0, -1),
+      hands,
+      mustDiscard: true,
+      drewFromDiscard: true,
+      lastDrawnId: top.id,
+      lastText: `${state.seats[acting].name} atılan taşı aldı.`,
+      version: state.version + 1,
+    };
+  }
+
+  if (action.type === 'open') {
+    if (!state.mustDiscard) throw new Error('Önce taş çek.');
+    if (state.opened[acting]) throw new Error('Zaten açtın.');
+    const mode = action.groups[0]?.length === 2 ? 'pairs' : 'series';
+    if (!canOpen(action.groups, state.indicator, mode)) {
+      throw new Error(mode === 'pairs' ? 'En az 5 çift gerekir.' : 'Açmak için 101 puan gerekir.');
+    }
+    const ids = action.groups.flat().map((t) => t.id);
+    if (ids.some((id) => !state.hands[acting].some((t) => t.id === id))) throw new Error('Taş elinde değil.');
+    if (state.drewFromDiscard && state.lastDrawnId && !ids.includes(state.lastDrawnId)) {
+      throw new Error('Aldığın taşı açılışa katmalısın.');
+    }
+    const hands = cloneHands(state.hands);
+    hands[acting] = hands[acting].filter((t) => !ids.includes(t.id));
+    const table = state.table.map((row) => [...row]);
+    table[acting] = action.groups.map((tiles, i) => ({
+      id: `m${acting}-${state.version}-${i}`,
+      type: classifyMeld(tiles, state.indicator) || (mode === 'pairs' ? 'pair' : 'run'),
+      tiles,
+    }));
+    const opened = [...state.opened];
+    opened[acting] = true;
+    const openMode = [...state.openMode];
+    openMode[acting] = mode;
+    const pts = mode === 'pairs' ? action.groups.length * 20 : groupsPoints(action.groups, state.indicator);
+    const lastText = mode === 'pairs'
+      ? `${state.seats[acting].name} ${action.groups.length} çift ile açtı.`
+      : `${state.seats[acting].name} ${pts} puan ile açtı.`;
+    const openedState = {
+      ...state,
+      hands,
+      table,
+      opened,
+      openMode,
+      lastText,
+      version: state.version + 1,
+    };
+    if (!hands[acting].length) return finishHand(openedState, acting);
+    return openedState;
+  }
+
+  if (action.type === 'attach') {
+    if (!state.opened[acting]) throw new Error('Önce elini aç.');
+    if (!state.mustDiscard) throw new Error('Önce taş çek.');
+    const pulled = take(state.hands[acting], action.tileId);
+    if (!pulled) throw new Error('Taş elinde değil.');
+    const table = state.table.map((row) => row.map((m) => ({ ...m, tiles: [...m.tiles] })));
+    const meld = table[action.meldOwner]?.find((m) => m.id === action.meldId);
+    if (!meld) throw new Error('Per bulunamadı.');
+    if (state.openMode[acting] === 'pairs' && meld.type !== 'pair' && action.edge) {
+      /* çift açan başkasının serisine işleyebilir */
+    }
+    const prefer = meld.type === 'pair' ? 'pair' : undefined;
+    const right = [...meld.tiles, pulled.tile];
+    const left = [pulled.tile, ...meld.tiles];
+    const options = action.edge === 'left' ? [left] : action.edge === 'right' ? [right] : [right, left];
+    const nextTiles = options.find((tiles) => isValidMeld(tiles, state.indicator, prefer));
+    if (!nextTiles) throw new Error('Bu taşa işlemez.');
+    meld.tiles = nextTiles;
+    const hands = cloneHands(state.hands);
+    hands[acting] = pulled.next;
+    const worked = { ...state, hands, table, lastText: `${state.seats[acting].name} işledi.`, version: state.version + 1 };
+    if (!hands[acting].length) return finishHand(worked, acting);
+    return worked;
+  }
+
+  if (action.type === 'autoAttach') {
+    let next = state;
+    let moved = 0;
+    for (let i = 0; i < 24; i++) {
+      const hit = findAttach(next, acting);
+      if (!hit) break;
+      next = applyAction(next, hit, actorId);
+      moved += 1;
+    }
+    if (!moved) throw new Error('İşlenecek taş yok.');
+    return next;
+  }
+
+  if (action.type === 'discard') {
+    if (!state.mustDiscard) throw new Error('Önce taş çek.');
+    const pulled = take(state.hands[acting], action.tileId);
+    if (!pulled) throw new Error('Taş elinde değil.');
+    if (state.drewFromDiscard && !state.opened[acting]) {
+      throw new Error('Aldığın taşla açman gerekir.');
+    }
+    const hands = cloneHands(state.hands);
+    hands[acting] = pulled.next;
+    const discard = [...state.discard, pulled.tile];
+    let lastText = `${state.seats[acting].name} ${labelTile(pulled.tile, state.indicator)} attı.`;
+    if (hands[acting].length === 0) {
+      return finishHand({ ...state, hands, discard, lastText }, acting);
+    }
+    return {
+      ...state,
+      hands,
+      discard,
+      turn: (acting + 3) % 4,
+      mustDiscard: false,
+      drewFromDiscard: false,
+      lastDrawnId: null,
+      turnDeadline: deadlineFor(state.seats[(acting + 3) % 4]),
+      lastText,
+      version: state.version + 1,
+    };
+  }
+
+  return state;
+}
+
+function finishHand(state: Kule101State, winner: number | null): Kule101State {
+  const okey = state.indicator ? okeyFace(state.indicator) : { color: 'yellow' as const, n: 1 };
+  const add = [0, 0, 0, 0];
+  const anyoneOpened = state.opened.some(Boolean);
+  if (winner !== null) {
+    add[winner] = -101;
+    for (let i = 0; i < 4; i++) {
+      if (i === winner) continue;
+      if (!state.opened[i]) add[i] = 202;
+      else {
+        const rest = state.hands[i].reduce((s, t) => s + tileValue(t, okey), 0);
+        add[i] = state.openMode[i] === 'pairs' ? rest * 2 : rest;
+      }
+    }
+  } else if (anyoneOpened) {
+    for (let i = 0; i < 4; i++) {
+      add[i] = state.opened[i]
+        ? state.hands[i].reduce((s, t) => s + tileValue(t, okey), 0)
+        : 202;
+    }
+  }
+  const totals = state.totals.map((n, i) => n + add[i]);
+  return {
+    ...state,
+    phase: 'finished',
+    totals,
+    lastDrawnId: null,
+    lastText: winner !== null
+      ? `${state.seats[winner].name} bitirdi. ${add.map((n, i) => `${state.seats[i].name} ${n > 0 ? '+' : ''}${n}`).join(' · ')}`
+      : 'Istaka bitti, boş el.',
+    mustDiscard: false,
+    version: state.version + 1,
+  };
+}
+
+function cloneHands(hands: Tile[][]) {
+  return hands.map((h) => [...h]);
+}
+
+export function labelTile(tile: Tile, indicator: Tile | null) {
+  if (!indicator) return 'taş';
+  if (isWild(tile, okeyFace(indicator))) return 'OKEY';
+  if (tile.fake) return 'Sahte okey';
+  const names = { yellow: 'Sarı', red: 'Kırmızı', black: 'Siyah', blue: 'Mavi' };
+  return `${names[tile.color]} ${tile.n}`;
+}
+
+export function seatOf(state: Kule101State, userId: string) {
+  return state.seats.findIndex((s) => s.userId === userId);
+}
+
+export function publicView(state: Kule101State, userId: string): Kule101State {
+  const mine = seatOf(state, userId);
+  return {
+    ...state,
+    hands: state.hands.map((hand, i) => {
+      if (i === mine) return hand;
+      return hand.map((t) => ({ ...t, n: 0, color: t.color, id: t.id, fake: false }));
+    }),
+    pile: state.pile.map((t, i) => ({ ...t, id: `p${i}`, n: 0, fake: false, color: 'black' as const })),
+  };
+}
+
+export function autoOpenGroups(state: Kule101State, seat: number, prefer?: 'series' | 'pairs') {
+  if (!state.indicator) return { mode: 'series' as const, groups: [] as Tile[][] };
+  if (prefer === 'pairs') {
+    return { mode: 'pairs' as const, groups: findAutoMelds(state.hands[seat], state.indicator, 'pairs') };
+  }
+  if (prefer === 'series') {
+    return { mode: 'series' as const, groups: findAutoMelds(state.hands[seat], state.indicator, 'series') };
+  }
+  const series = findAutoMelds(state.hands[seat], state.indicator, 'series');
+  if (canOpen(series, state.indicator, 'series')) return { mode: 'series' as const, groups: series };
+  const pairs = findAutoMelds(state.hands[seat], state.indicator, 'pairs');
+  if (canOpen(pairs, state.indicator, 'pairs')) return { mode: 'pairs' as const, groups: pairs };
+  return { mode: 'series' as const, groups: series };
+}
+
+export function matchOver(state: Kule101State) {
+  return state.phase === 'finished' && state.handNo >= HANDS;
+}
+
+export function findAttach(state: Kule101State, seat: number): Extract<Kule101Action, { type: 'attach' }> | null {
+  if (!state.indicator) return null;
+  const actor = state.seats[seat]?.userId;
+  if (!actor) return null;
+  for (const tile of state.hands[seat]) {
+    for (let owner = 0; owner < 4; owner++) {
+      for (const meld of state.table[owner]) {
+        for (const edge of ['left', 'right'] as const) {
+          try {
+            applyAction(state, { type: 'attach', meldOwner: owner, meldId: meld.id, tileId: tile.id, edge }, actor);
+            return { type: 'attach', meldOwner: owner, meldId: meld.id, tileId: tile.id, edge };
+          } catch {
+            /* sıradaki */
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function handMeldScore(state: Kule101State, seat: number) {
+  if (!state.indicator) return 0;
+  const series = findAutoMelds(state.hands[seat], state.indicator, 'series');
+  return groupsPoints(series, state.indicator);
+}
+
+export { meldPoints, HANDS };
