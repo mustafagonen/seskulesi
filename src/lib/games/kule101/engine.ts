@@ -335,8 +335,10 @@ export function applyAction(state: Kule101State, action: Kule101Action, actorId:
   if (action.type === 'open') {
     if (!state.mustDiscard) throw new Error('Önce taş çek.');
     if (state.opened[acting]) throw new Error('Zaten açtın.');
+    if (!state.indicator) throw new Error('Gösterge yok.');
+    const indicator = state.indicator;
     const mode = action.groups[0]?.length === 2 ? 'pairs' : 'series';
-    if (!canOpen(action.groups, state.indicator, mode)) {
+    if (!canOpen(action.groups, indicator, mode)) {
       throw new Error(mode === 'pairs' ? 'En az 5 çift gerekir.' : 'Açmak için 101 puan gerekir.');
     }
     const ids = action.groups.flat().map((t) => t.id);
@@ -349,14 +351,14 @@ export function applyAction(state: Kule101State, action: Kule101Action, actorId:
     const table = state.table.map((row) => [...row]);
     table[acting] = action.groups.map((tiles, i) => ({
       id: `m${acting}-${state.version}-${i}`,
-      type: classifyMeld(tiles, state.indicator) || (mode === 'pairs' ? 'pair' : 'run'),
+      type: classifyMeld(tiles, indicator) || (mode === 'pairs' ? 'pair' : 'run'),
       tiles,
     }));
     const opened = [...state.opened];
     opened[acting] = true;
     const openMode = [...state.openMode];
     openMode[acting] = mode;
-    const pts = mode === 'pairs' ? action.groups.length * 20 : groupsPoints(action.groups, state.indicator);
+    const pts = mode === 'pairs' ? action.groups.length * 20 : groupsPoints(action.groups, indicator);
     const lastText = mode === 'pairs'
       ? `${state.seats[acting].name} ${action.groups.length} çift ile açtı.`
       : `${state.seats[acting].name} ${pts} puan ile açtı.`;
@@ -376,6 +378,8 @@ export function applyAction(state: Kule101State, action: Kule101Action, actorId:
   if (action.type === 'attach') {
     if (!state.opened[acting]) throw new Error('Önce elini aç.');
     if (!state.mustDiscard) throw new Error('Önce taş çek.');
+    if (!state.indicator) throw new Error('Gösterge yok.');
+    const indicator = state.indicator;
     const pulled = take(state.hands[acting], action.tileId);
     if (!pulled) throw new Error('Taş elinde değil.');
     const table = state.table.map((row) => row.map((m) => ({ ...m, tiles: [...m.tiles] })));
@@ -388,7 +392,7 @@ export function applyAction(state: Kule101State, action: Kule101Action, actorId:
     const right = [...meld.tiles, pulled.tile];
     const left = [pulled.tile, ...meld.tiles];
     const options = action.edge === 'left' ? [left] : action.edge === 'right' ? [right] : [right, left];
-    const nextTiles = options.find((tiles) => isValidMeld(tiles, state.indicator, prefer));
+    const nextTiles = options.find((tiles) => isValidMeld(tiles, indicator, prefer));
     if (!nextTiles) throw new Error('Bu taşa işlemez.');
     meld.tiles = nextTiles;
     const hands = cloneHands(state.hands);

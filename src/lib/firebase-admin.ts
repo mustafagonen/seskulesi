@@ -101,9 +101,9 @@ export function getExistingAdminBucket() {
       const names = Array.from(new Set([
         resolveGcsBucketName(),
         process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET?.trim(),
-        projectId ? `${projectId}.appspot.com` : '',
-        projectId ? `${projectId}.firebasestorage.app` : '',
-      ].filter(Boolean)));
+        projectId ? `${projectId}.appspot.com` : undefined,
+        projectId ? `${projectId}.firebasestorage.app` : undefined,
+      ].filter((name): name is string => Boolean(name))));
 
       for (const name of names) {
         try {
