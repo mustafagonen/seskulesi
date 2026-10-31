@@ -11,8 +11,8 @@ export interface GameInfo {
 export const GAMES: GameInfo[] = [
   {
     id: 'kule101',
-    name: 'Kule101',
-    short: '101 Plus masası',
+    name: '101Kule',
+    short: '101Kule masası',
     seats: 4,
     fillBots: true,
   },

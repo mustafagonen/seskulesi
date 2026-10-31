@@ -67,8 +67,8 @@ import type { TowerRole } from '@/types';
 import { RoomBannedState } from '@/components/room/RoomBannedState';
 import { MicPermissionBanner } from '@/components/room/MicPermissionBanner';
 import { useRoomChat } from '@/providers/RoomChatProvider';
-import { useRoomGameUi } from '@/providers/RoomGameProvider';
-import { RoomGameLayer } from '@/components/games/RoomGameLayer';
+import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
+import { OkeyPlusGameLayer } from '@/components/games/OkeyPlusGameLayer';
 import { AttachmentCard } from '@/components/messages/AttachmentCard';
 import {
   attachmentKindLabel,
@@ -292,7 +292,6 @@ function RoomInner({
   const [showDeviceSettings, setShowDeviceSettings] = useState(false);
   const [showConfirmLeave, setShowConfirmLeave] = useState(false);
   const { showChat } = useRoomChat();
-  const { showGame, setShowGame } = useRoomGameUi();
   const deviceSettingsRef = useRef<HTMLDivElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const prevParticipantsRef = useRef<string[]>([]);
@@ -511,7 +510,7 @@ function RoomInner({
           </div>
           </div>
           <MusicCommandHint />
-          <RoomGameLayer roomId={roomId} open={showGame} onClose={() => setShowGame(false)} />
+          <OkeyPlusGameLayerWrapper roomId={roomId} />
         </div>
         {showChat && (
           <div className="room-chat-panel">
@@ -1274,4 +1273,9 @@ function RoomChat({
       )}
     </div>
   );
+}
+
+function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
+  const { showGame, setShowGame } = useOkeyPlusUi();
+  return <OkeyPlusGameLayer roomId={roomId} open={showGame} onClose={() => setShowGame(false)} />;
 }

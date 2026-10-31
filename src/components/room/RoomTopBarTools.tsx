@@ -1,11 +1,11 @@
 'use client';
 
 import React from 'react';
-import { Users, Link2, MessageSquare, Dice5 } from 'lucide-react';
+import { Users, Link2, MessageSquare, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useRoomChat } from '@/providers/RoomChatProvider';
-import { useRoomGameUi } from '@/providers/RoomGameProvider';
+import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
 import Tooltip from '@/components/ui/Tooltip';
 import { NowPlayingCard } from '@/components/room/NowPlayingCard';
 
@@ -20,7 +20,7 @@ interface RoomTopBarToolsProps {
 export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
   const { activeRoomId, participants, steamPresences } = useVoiceGlobal();
   const { showChat, toggleChat } = useRoomChat();
-  const { showGame, toggleGame } = useRoomGameUi();
+  const { showGame: showOkeyPlus, toggleGame: toggleOkeyPlus } = useOkeyPlusUi();
 
   // Yalnızca gerçekten bağlı olduğumuz oda için canlı bilgileri göster
   const connected = activeRoomId === roomId;
@@ -51,15 +51,15 @@ export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
       </Tooltip>
 
       {connected && (
-        <Tooltip content={showGame ? 'Kule101 masasını gizle' : 'Kule101 oyna'} position="bottom">
+        <Tooltip content={showOkeyPlus ? '101Kule masasını gizle' : '101Kule oyna'} position="bottom">
           <button
-            onClick={toggleGame}
-            className={`room-topbar-btn ${showGame ? 'active' : ''}`}
-            aria-label="Kule101"
-            aria-pressed={showGame}
+            onClick={toggleOkeyPlus}
+            className={`room-topbar-btn ${showOkeyPlus ? 'active' : ''}`}
+            aria-label="101Kule"
+            aria-pressed={showOkeyPlus}
           >
-            <Dice5 size={15} />
-            <span className="hide-on-mobile">Kule101</span>
+            <Sparkles size={15} />
+            <span className="hide-on-mobile">101Kule</span>
           </button>
         </Tooltip>
       )}
