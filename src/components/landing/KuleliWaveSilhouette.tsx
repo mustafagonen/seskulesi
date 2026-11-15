@@ -11,7 +11,7 @@ interface KuleliWaveSilhouetteProps {
 
 export function KuleliWaveSilhouette({ 
   color = 'var(--accent-primary)',
-  shadowColor = 'rgba(245, 158, 11, 0.25)',
+  shadowColor = 'rgba(249, 21, 21, 0.25)',
   height = '280px',
   opacityMultiplier = 1
 }: KuleliWaveSilhouetteProps) {

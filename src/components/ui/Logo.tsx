@@ -33,7 +33,7 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
           {/* Amber glow filtresi */}
           <filter id="logoGlow" x="-20%" y="-20%" width="140%" height="140%">
             <feGaussianBlur stdDeviation="1.5" result="blur" />
-            <feFlood floodColor="#f59e0b" floodOpacity="0.6" result="color" />
+            <feFlood floodColor="#f91515" floodOpacity="0.6" result="color" />
             <feComposite in="color" in2="blur" operator="in" result="glow" />
             <feMerge>
               <feMergeNode in="glow" />
@@ -42,20 +42,20 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
           </filter>
           {/* Gradient tanımları */}
           <linearGradient id="bodyGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fbbf24" />
-            <stop offset="100%" stopColor="#b45309" />
+            <stop offset="0%" stopColor="#ff5c5c" />
+            <stop offset="100%" stopColor="#9b0c0c" />
           </linearGradient>
           <linearGradient id="towerGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#fcd34d" />
-            <stop offset="100%" stopColor="#92400e" />
+            <stop offset="0%" stopColor="#ff8a8a" />
+            <stop offset="100%" stopColor="#7a0909" />
           </linearGradient>
           <linearGradient id="windowGlow" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stopColor="#fff8dc" />
             <stop offset="100%" stopColor="#fde68a" />
           </linearGradient>
           <radialGradient id="baseGlow" cx="50%" cy="100%" r="50%">
-            <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.4" />
-            <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+            <stop offset="0%" stopColor="#f91515" stopOpacity="0.4" />
+            <stop offset="100%" stopColor="#f91515" stopOpacity="0" />
           </radialGradient>
         </defs>
 
@@ -66,9 +66,9 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
         {/* Sol kule gövdesi */}
         <rect x="6" y="30" width="11" height="26" rx="1" fill="url(#towerGrad)" opacity="0.85" />
         {/* Sol kule mazgalları */}
-        <rect x="7.5" y="26" width="2.5" height="6" rx="1" fill="#fcd34d" opacity="0.9" />
-        <rect x="11" y="26" width="2.5" height="6" rx="1" fill="#fcd34d" opacity="0.9" />
-        <rect x="14.5" y="26" width="2" height="6" rx="1" fill="#fcd34d" opacity="0.9" />
+        <rect x="7.5" y="26" width="2.5" height="6" rx="1" fill="#ff8a8a" opacity="0.9" />
+        <rect x="11" y="26" width="2.5" height="6" rx="1" fill="#ff8a8a" opacity="0.9" />
+        <rect x="14.5" y="26" width="2" height="6" rx="1" fill="#ff8a8a" opacity="0.9" />
         {/* Sol kule pencere */}
         <rect x="9" y="36" width="5" height="6" rx="1" fill="url(#windowGlow)" opacity="0.85" />
         {/* Pencere ışığı yansıması */}
@@ -78,9 +78,9 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
         {/* Sağ kule gövdesi */}
         <rect x="47" y="30" width="11" height="26" rx="1" fill="url(#towerGrad)" opacity="0.85" />
         {/* Sağ kule mazgalları */}
-        <rect x="47.5" y="26" width="2" height="6" rx="1" fill="#fcd34d" opacity="0.9" />
-        <rect x="51" y="26" width="2.5" height="6" rx="1" fill="#fcd34d" opacity="0.9" />
-        <rect x="54.5" y="26" width="2.5" height="6" rx="1" fill="#fcd34d" opacity="0.9" />
+        <rect x="47.5" y="26" width="2" height="6" rx="1" fill="#ff8a8a" opacity="0.9" />
+        <rect x="51" y="26" width="2.5" height="6" rx="1" fill="#ff8a8a" opacity="0.9" />
+        <rect x="54.5" y="26" width="2.5" height="6" rx="1" fill="#ff8a8a" opacity="0.9" />
         {/* Sağ kule pencere */}
         <rect x="50" y="36" width="5" height="6" rx="1" fill="url(#windowGlow)" opacity="0.85" />
         {/* Pencere ışığı yansıması */}
@@ -97,10 +97,10 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
         <rect x="22" y="12" width="20" height="44" rx="1.5" fill="url(#bodyGrad)" filter="url(#logoGlow)" />
 
         {/* Merkez kule mazgalları — Daha detaylı */}
-        <rect x="23" y="6" width="3" height="8" rx="1" fill="#fbbf24" />
-        <rect x="27.5" y="6" width="3" height="8" rx="1" fill="#fbbf24" />
-        <rect x="32" y="6" width="3" height="8" rx="1" fill="#fbbf24" />
-        <rect x="36.5" y="6" width="3" height="8" rx="1" fill="#fbbf24" />
+        <rect x="23" y="6" width="3" height="8" rx="1" fill="#ff5c5c" />
+        <rect x="27.5" y="6" width="3" height="8" rx="1" fill="#ff5c5c" />
+        <rect x="32" y="6" width="3" height="8" rx="1" fill="#ff5c5c" />
+        <rect x="36.5" y="6" width="3" height="8" rx="1" fill="#ff5c5c" />
 
         {/* Merkez kule 1. pencere sırası */}
         <rect x="26" y="20" width="5" height="7" rx="1.5" fill="url(#windowGlow)" opacity="0.95" />
@@ -116,23 +116,23 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
         <rect x="33.5" y="32.5" width="2" height="2.5" rx="0.5" fill="#fff" opacity="0.6" />
 
         {/* Merkez kapı girişi — Üstten yuvarlatılmış (Path ile düzeltildi) */}
-        <path d="M 28.5 56 V 47.5 A 3.5 3.5 0 0 1 35.5 47.5 V 56 Z" fill="#78350f" opacity="0.9" />
+        <path d="M 28.5 56 V 47.5 A 3.5 3.5 0 0 1 35.5 47.5 V 56 Z" fill="#5c0707" opacity="0.9" />
         <rect x="31" y="47" width="2" height="5" rx="1" fill="#0c0a09" opacity="0.4" />
 
         {/* === SES DALGALARI (Kule'nin sol tarafında) === */}
-        <path d="M2 28 Q1 24 2 20" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.5" />
-        <path d="M4.5 32 Q2 24 4.5 16" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.3" />
+        <path d="M2 28 Q1 24 2 20" stroke="#f91515" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.5" />
+        <path d="M4.5 32 Q2 24 4.5 16" stroke="#f91515" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.3" />
 
         {/* === SES DALGALARI (Kule'nin sağ tarafında) === */}
-        <path d="M62 28 Q63 24 62 20" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.5" />
-        <path d="M59.5 32 Q62 24 59.5 16" stroke="#f59e0b" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.3" />
+        <path d="M62 28 Q63 24 62 20" stroke="#f91515" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.5" />
+        <path d="M59.5 32 Q62 24 59.5 16" stroke="#f91515" strokeWidth="1.5" strokeLinecap="round" fill="none" opacity="0.3" />
 
         {/* === ZEMIN ŞERİDİ === */}
-        <rect x="4" y="55" width="56" height="2.5" rx="1.25" fill="#92400e" opacity="0.6" />
-        <rect x="8" y="57.5" width="48" height="1.5" rx="0.75" fill="#78350f" opacity="0.4" />
+        <rect x="4" y="55" width="56" height="2.5" rx="1.25" fill="#7a0909" opacity="0.6" />
+        <rect x="8" y="57.5" width="48" height="1.5" rx="0.75" fill="#5c0707" opacity="0.4" />
 
         {/* === SAÇAK / ÇATI DETAYI (Merkez kule üstü) === */}
-        <rect x="19" y="11" width="26" height="2.5" rx="1" fill="#fcd34d" opacity="0.6" />
+        <rect x="19" y="11" width="26" height="2.5" rx="1" fill="#ff8a8a" opacity="0.6" />
       </svg>
 
       {!iconOnly && showText && (
@@ -141,7 +141,7 @@ export function Logo({ size = 'md', showText = true, className, iconOnly = false
             className={cn('font-black tracking-tight', text)}
             style={{
               fontFamily: 'Outfit, sans-serif',
-              background: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 50%, #f97316 100%)',
+              background: 'linear-gradient(135deg, #f91515 0%, #ff5c5c 50%, #d10e0e 100%)',
               WebkitBackgroundClip: 'text',
               WebkitTextFillColor: 'transparent',
               backgroundClip: 'text',

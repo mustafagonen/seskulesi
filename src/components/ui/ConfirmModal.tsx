@@ -49,8 +49,8 @@ export function ConfirmModal({
         position: 'fixed',
         inset: 0,
         backgroundColor: 'rgba(0, 0, 0, 0.75)',
-        backdropFilter: 'blur(6px)',
-        WebkitBackdropFilter: 'blur(6px)',
+
+
         zIndex: 9999,
         display: 'flex',
         alignItems: 'center',
@@ -78,7 +78,7 @@ export function ConfirmModal({
           textAlign: 'center',
           position: 'relative',
           overflow: 'hidden',
-          willChange: 'transform, opacity',
+
           transform: 'translateZ(0)',
         }}
         onClick={e => e.stopPropagation()}

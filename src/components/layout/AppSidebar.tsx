@@ -74,7 +74,7 @@ export function AppSidebar({ variant = 'rail', onNavigate }: AppSidebarProps) {
   const isText = !!towerBase && (pathname === `${towerBase}/gardens` || pathname.startsWith(`${towerBase}/garden/`));
   const isMessages = pathname.startsWith('/messages');
 
-  const towerColor = tower?.bannerColor || 'var(--accent-primary)';
+  const towerColor = 'var(--accent-primary)';
   const towerInitials = tower ? (tower.shortName || tower.name).substring(0, 3).toUpperCase() : '';
 
   const openTowerMenu = (e: React.MouseEvent) => {
@@ -105,7 +105,7 @@ export function AppSidebar({ variant = 'rail', onNavigate }: AppSidebarProps) {
           <div className="drawer-tower-list no-scrollbar">
             {joinedTowers.map(t => {
               const active = t.id === activeTowerId;
-              const color = t.bannerColor || 'var(--accent-primary)';
+              const color = 'var(--accent-primary)';
               return (
                 <Link
                   key={t.id}

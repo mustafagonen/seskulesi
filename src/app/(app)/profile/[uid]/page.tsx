@@ -11,7 +11,8 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { getInitials, formatTimestamp } from '@/lib/utils';
+import { formatTimestamp } from '@/lib/utils';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { getRoleColor, getRoleLabel } from '@/lib/roles';
 
 export default function PublicProfilePage({ params }: { params: Promise<{ uid: string }> }) {
@@ -114,7 +115,7 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
                   background: 'linear-gradient(to bottom, transparent, rgba(245,158,11,0.2), transparent)',
                   animation: 'scan-line 3s linear infinite'
                 }} />
-                {getInitials(displayName)}
+                <UserAvatar seed={uid || displayName} size={140} />
               </div>
               <div style={{ 
                 position: 'absolute', bottom: -10, right: -10, 

@@ -62,6 +62,7 @@ export type OkeyPlusAction =
   | { type: 'sit'; name: string }
   | { type: 'drawPile' }
   | { type: 'takeDiscard' }
+  | { type: 'returnDiscard' }
   | { type: 'discard'; tileId: string }
   | { type: 'open'; groups: Tile[][] }
   | { type: 'attach'; meldOwner: number; meldId: string; tileId: string; edge?: 'left' | 'right' }

@@ -74,8 +74,13 @@ function formatQueue(state: MusicState): string {
   return `**Kuyruk** (${state.queue.length}/${MAX_QUEUE})\n${lines.join('\n')}`;
 }
 
+function statePayload(next: MusicState) {
+  // serverNow, istemcilerin kendi saat kaymasını düşmesi için. Konum hesabı buna göre yapılır.
+  return { ...next, serverNow: Date.now(), updatedAt: FieldValue.serverTimestamp() };
+}
+
 async function writeState(roomId: string, next: MusicState): Promise<void> {
-  await stateRef(roomId).set({ ...next, updatedAt: FieldValue.serverTimestamp() });
+  await stateRef(roomId).set(statePayload(next));
 }
 
 async function postReply(roomId: string, content: string): Promise<void> {
@@ -315,27 +320,31 @@ async function runCommand(
   return { ok: false, reply: MUSIC_HELP, error: 'unknown' };
 }
 
-/** İstemci parça bitince çağırır; yalnızca eşleşen sürümü ilerletir. */
+/** İstemci parça bitince çağırır; yalnızca eşleşen sürümü, tek yazımla ilerletir. */
 export async function advanceIfCurrent(roomId: string, videoId: string, version: number): Promise<MusicState | null> {
   if (!adminDb) return null;
-  const snap = await stateRef(roomId).get();
-  const state = asState(snap.data());
-  if (!state.current || state.current.videoId !== videoId || state.version !== version) {
-    return state;
+  const ref = stateRef(roomId);
+  const outcome = await adminDb.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const state = asState(snap.data());
+    if (!state.current || state.current.videoId !== videoId || state.version !== version) {
+      return { state, advanced: false };
+    }
+    const [next, ...rest] = state.queue;
+    const following = next
+      ? startTrack({ ...state, queue: rest }, next)
+      : {
+          ...emptyMusicState(),
+          lastSearch: state.lastSearch,
+          mutedForAll: state.mutedForAll,
+          mutedForAllBy: state.mutedForAllBy,
+          version: state.version + 1,
+        };
+    tx.set(ref, statePayload(following));
+    return { state: following, advanced: true };
+  });
+  if (outcome.advanced && outcome.state.current) {
+    await postReply(roomId, `Sıradaki: **${outcome.state.current.title}**`);
   }
-  const [next, ...rest] = state.queue;
-  const following = next
-    ? startTrack({ ...state, queue: rest }, next)
-    : {
-        ...emptyMusicState(),
-        lastSearch: state.lastSearch,
-        mutedForAll: state.mutedForAll,
-        mutedForAllBy: state.mutedForAllBy,
-        version: state.version + 1,
-      };
-  await writeState(roomId, following);
-  if (following.current) {
-    await postReply(roomId, `Sıradaki: **${following.current.title}**`);
-  }
-  return following;
+  return outcome.state;
 }

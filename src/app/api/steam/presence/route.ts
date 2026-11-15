@@ -92,6 +92,7 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
       l !== gameExtraInfo
     );
     const stateMessage = detailLines.length > 0 ? detailLines.join(' - ') : undefined;
+    const scoreLine = detailLines.find((line) => /\d+\s*[-–:]\s*\d+/.test(line) || /\bK\/?D\b/i.test(line));
 
     // Extract App ID from gameLink (e.g. https://store.steampowered.com/app/730)
     let gameId: string | undefined;
@@ -119,7 +120,9 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
       serverIp: serverIp || undefined,
       personaName: personaName || undefined,
       profileUrl,
+      steamId64: steamID64 || undefined,
       stateMessage,
+      score: scoreLine,
       lastUpdated: Date.now(),
     };
 
@@ -133,6 +136,27 @@ async function fetchSteamPresence(input: string): Promise<SteamGamePresence> {
     };
     presenceCache.set(cacheKey, { data: fallback, expires: Date.now() + 10000 });
     return fallback;
+  }
+}
+
+async function fetchRecentGames(presence: SteamGamePresence) {
+  const id64 = presence.steamId64;
+  if (!id64) return [];
+  try {
+    const res = await fetch(`https://steamcommunity.com/profiles/${id64}/games?tab=recent&xml=1`, {
+      headers: { 'User-Agent': 'Mozilla/5.0' },
+      cache: 'no-store',
+    });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    return xml.split('<game>').slice(1, 7).map((block) => ({
+      appId: extractTagValue(block, 'appID') || '',
+      name: extractTagValue(block, 'name') || 'Oyun',
+      hoursTwoWeeks: extractTagValue(block, 'hoursLast2Weeks') || undefined,
+      hoursTotal: extractTagValue(block, 'hoursOnRecord') || undefined,
+    })).filter((game) => game.appId);
+  } catch {
+    return [];
   }
 }
 
@@ -160,6 +184,9 @@ export async function POST(req: NextRequest) {
     }
 
     const presence = await fetchSteamPresence(steamId);
+    if (body.recent) {
+      presence.recentGames = await fetchRecentGames(presence);
+    }
     return NextResponse.json(presence);
   } catch (err: any) {
     console.error('Steam API error:', err);

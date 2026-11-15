@@ -127,7 +127,7 @@ export function CustomSelect({
               right: 0,
               zIndex: 1000,
               background: 'var(--bg-surface)',
-              backdropFilter: 'blur(16px) saturate(180%)',
+
               border: '1px solid var(--border-subtle)',
               borderRadius: 16,
               padding: 6,

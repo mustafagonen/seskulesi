@@ -1,0 +1,196 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { motion } from 'framer-motion';
+import { useSession } from 'next-auth/react';
+import { X } from 'lucide-react';
+import { toast } from 'sonner';
+import { db } from '@/lib/firebase';
+import { getSteamPresence } from '@/lib/steam';
+import { readSteamLink, saveSteamLink, type SteamLink } from '@/lib/steam-links';
+import type { RoomVisit } from '@/lib/history/types';
+import type { SteamGamePresence } from '@/types';
+
+interface Person {
+  userId: string;
+  name: string;
+}
+
+export function SteamRosterDialog({ roomId, onClose }: { roomId: string; onClose: () => void }) {
+  const { data: session } = useSession();
+  const [people, setPeople] = useState<Person[]>([]);
+  const [links, setLinks] = useState<Record<string, SteamLink>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [live, setLive] = useState<Record<string, SteamGamePresence | null>>({});
+  const [saving, setSaving] = useState<string | null>(null);
+  const [queryText, setQueryText] = useState('');
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  useEffect(() => {
+    return onSnapshot(
+      query(collection(db, 'roomVisits'), where('roomId', '==', roomId)),
+      async (snap) => {
+        const byId = new Map<string, Person>();
+        snap.docs.forEach((d) => {
+          const visit = d.data() as RoomVisit;
+          if (!visit.userId || visit.userId.startsWith('guest_')) return;
+          const prev = byId.get(visit.userId);
+          if (!prev || visit.joinedAt > 0) byId.set(visit.userId, { userId: visit.userId, name: visit.name || prev?.name || 'Oyuncu' });
+        });
+        const list = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+        setPeople(list);
+        const found = await Promise.all(list.map(async (person) => [person.userId, await readSteamLink(person.userId)] as const));
+        const next: Record<string, SteamLink> = {};
+        const seeds: Record<string, string> = {};
+        for (const [id, link] of found) {
+          if (!link) continue;
+          next[id] = link;
+          seeds[id] = link.steamId;
+        }
+        setLinks(next);
+        setDrafts((prev) => ({ ...seeds, ...prev }));
+      },
+    );
+  }, [roomId]);
+
+  const shown = useMemo(() => {
+    const q = queryText.trim().toLocaleLowerCase('tr');
+    if (!q) return people;
+    return people.filter((person) => person.name.toLocaleLowerCase('tr').includes(q) || (links[person.userId]?.personaName || '').toLocaleLowerCase('tr').includes(q));
+  }, [people, queryText, links]);
+
+  const save = async (person: Person) => {
+    const steamId = (drafts[person.userId] || '').trim();
+    if (!steamId) {
+      toast.error('Steam adresi ya da ID yaz.');
+      return;
+    }
+    setSaving(person.userId);
+    try {
+      const presence = await getSteamPresence(steamId, true);
+      if (!presence?.personaName && !presence?.profileUrl) {
+        toast.error('Bu Steam profili bulunamadı. Profil herkese açık olmalı.');
+        return;
+      }
+      const link: SteamLink = {
+        userId: person.userId,
+        name: person.name,
+        steamId,
+        personaName: presence.personaName,
+        profileUrl: presence.profileUrl,
+        linkedBy: session?.user?.id || session?.user?.email || '',
+        linkedByName: session?.user?.nickname || session?.user?.name || 'Komutan',
+        updatedAt: Date.now(),
+      };
+      await saveSteamLink(link);
+      setLinks((prev) => ({ ...prev, [person.userId]: link }));
+      setLive((prev) => ({ ...prev, [person.userId]: presence }));
+      toast.success(`${presence.personaName || person.name} bağlandı.`);
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const dialog = (
+    <motion.div
+      className="steam-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Steam profilleri"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      onClick={onClose}
+    >
+      <motion.section
+        className="steam-sheet"
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="steam-head">
+          <div>
+            <p>Komutan</p>
+            <h2>Steam profilleri</h2>
+          </div>
+          <button type="button" className="hist-x" onClick={onClose} aria-label="Kapat">
+            <X size={16} />
+          </button>
+        </header>
+        <p className="steam-lead">
+          Odaya girmiş kişilerin profilini sen bağla. Canlı oyun, skor ve son iki haftanın oyunları buradan çekilir.
+        </p>
+        <input
+          className="steam-search"
+          value={queryText}
+          onChange={(e) => setQueryText(e.target.value)}
+          placeholder="İsim ara"
+        />
+        <div className="steam-scroll">
+          {people.length === 0 && <p className="hist-empty">Bu odaya henüz kayıtlı bir giriş yok.</p>}
+          {shown.map((person) => {
+            const link = links[person.userId];
+            const presence = live[person.userId];
+            return (
+              <article key={person.userId} className="steam-row">
+                <div className="steam-row-top">
+                  <b>{person.name}</b>
+                  {link?.personaName && <span>{link.personaName}</span>}
+                </div>
+                <div className="steam-bind">
+                  <input
+                    value={drafts[person.userId] ?? link?.steamId ?? ''}
+                    onChange={(e) => setDrafts((prev) => ({ ...prev, [person.userId]: e.target.value }))}
+                    placeholder="steamcommunity.com/id/… veya Steam64"
+                  />
+                  <button type="button" disabled={saving === person.userId} onClick={() => save(person)}>
+                    {saving === person.userId ? '…' : 'Kaydet'}
+                  </button>
+                </div>
+                {presence && <LiveBits presence={presence} />}
+              </article>
+            );
+          })}
+        </div>
+      </motion.section>
+    </motion.div>
+  );
+
+  if (typeof document === 'undefined') return null;
+  return createPortal(dialog, document.body);
+}
+
+function LiveBits({ presence }: { presence: SteamGamePresence }) {
+  return (
+    <div className="steam-live">
+      <p>
+        {presence.isPlaying
+          ? `${presence.gameName || 'Oyunda'}${presence.score ? ` · ${presence.score}` : ''}`
+          : 'Şu an oyunda değil'}
+      </p>
+      {presence.stateMessage && !presence.score && <p>{presence.stateMessage}</p>}
+      {!!presence.recentGames?.length && (
+        <ul>
+          {presence.recentGames.map((game) => (
+            <li key={game.appId}>
+              <b>{game.name}</b>
+              <span>
+                {game.hoursTwoWeeks ? `son 2 hafta ${game.hoursTwoWeeks} sa` : ''}
+                {game.hoursTotal ? ` · toplam ${game.hoursTotal} sa` : ''}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

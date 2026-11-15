@@ -4,17 +4,18 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { AnimatePresence } from 'framer-motion';
-import { Headphones, Lock, Globe, MicOff, Users, Plus, ArrowRight, Monitor, MoreHorizontal } from 'lucide-react';
+import { Headphones, Lock, MicOff, Plus, ArrowRight, Monitor, MoreHorizontal } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
 import { useTowerModeration } from '@/hooks/useTowerModeration';
-import { getInitials } from '@/lib/utils';
 import { hasPermission, isSuper } from '@/lib/roles';
 import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
 import { RoomContextMenu } from '@/components/room/RoomContextMenu';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
+import { csMapById } from '@/lib/cs-maps';
+import { UserAvatar, avatarById, ensureVisitAvatar } from '@/components/ui/UserAvatar';
 import type { Room, RoomPresence, Tower, TowerMember } from '@/types';
 
 interface OverviewParticipant {
@@ -25,6 +26,7 @@ interface OverviewParticipant {
   isLocal: boolean;
   isScreenSharing?: boolean;
   roomId: string;
+  avatarId?: string;
 }
 
 interface VoiceRoomsOverviewProps {
@@ -94,6 +96,7 @@ export function VoiceRoomsOverview({
           isLocal: p.isLocal,
           isScreenSharing: p.isScreenShareEnabled,
           roomId: room.id,
+          avatarId: p.isLocal && myId ? ensureVisitAvatar(room.id, myId) : roomPresences.find(r => r.roomId === room.id && r.userId === p.identity)?.avatarId,
         }));
       } else {
         map[room.id] = roomPresences
@@ -105,6 +108,7 @@ export function VoiceRoomsOverview({
             isMuted: p.isMuted,
             isLocal: p.userId === myId,
             roomId: room.id,
+            avatarId: p.userId === myId && activeRoomId === room.id ? ensureVisitAvatar(room.id, myId) : p.avatarId,
           }));
       }
     }
@@ -170,15 +174,14 @@ export function VoiceRoomsOverview({
     );
   }
 
-  const towerColor = tower?.bannerColor || 'var(--accent-primary)';
-
   return (
-    <div className="voice-overview" style={{ ['--tower-color' as string]: towerColor }}>
+    <div className="voice-overview">
       {rooms.map((room, i) => {
         const list = participantsByRoom[room.id] || [];
         const isConnected = activeRoomId === room.id;
         const isFull = room.maxParticipants > 0 && list.length >= room.maxParticipants;
         const stateClass = isConnected ? 'connected' : isFull ? 'full' : list.length > 0 ? 'live' : '';
+        const map = csMapById(room.mapTheme);
         return (
           <section
             key={room.id}
@@ -194,25 +197,27 @@ export function VoiceRoomsOverview({
             className={`voice-room-panel animate-fade-in-up ${stateClass}`}
             style={{ animationDelay: `${i * 0.04}s` }}
           >
+            <div className="voice-room-photo" style={{ backgroundImage: `url('${map.image}')` }} aria-hidden />
+            <div className="voice-room-shade" aria-hidden />
+            <div className="voice-room-main">
             <header className="voice-room-panel-header">
-              <div className={`voice-room-panel-icon ${!room.isPublic ? 'private' : ''}`}>
-                {!room.isPublic ? <Lock size={20} /> : <Headphones size={20} />}
+              <div className="voice-room-panel-icon">
+                {!room.isPublic ? <Lock size={16} /> : <Headphones size={16} />}
               </div>
               <div className="voice-room-panel-text">
                 <div className="voice-room-panel-title">
                   <h3>{room.name}</h3>
                   <span className={`voice-room-badge ${room.isPublic ? 'open' : 'private'}`}>
-                    {room.isPublic ? <><Globe size={8} /> AÇIK</> : <><Lock size={8} /> ÖZEL</>}
+                    {room.isPublic ? 'Açık' : 'Özel'}
                   </span>
                 </div>
                 <p>
                   {room.description
                     ? room.description
-                    : isConnected ? 'Şu an bu odadasın' : list.length > 0 ? `${list.length} kişi sohbet ediyor` : 'Boş — ilk katılan sen ol'}
+                    : isConnected ? 'Şu an bu odadasın' : list.length > 0 ? `${list.length} kişi içeride` : 'İlk sesi sen bırak'}
                 </p>
               </div>
               <div className={`voice-room-panel-count ${list.length > 0 ? 'active' : ''}`}>
-                <Users size={12} />
                 {list.length}/{room.maxParticipants}
               </div>
               {canManageThisRoom(room) && (
@@ -239,7 +244,7 @@ export function VoiceRoomsOverview({
                       className={`voice-participant ${p.isSpeaking ? 'speaking' : ''}`}
                     >
                       <span className={`voice-participant-avatar ${p.isLocal ? 'local' : ''}`}>
-                        {getInitials(p.name)}
+                        <UserAvatar seed={p.identity || p.name} portrait={p.avatarId ? avatarById(p.avatarId) : undefined} />
                         {p.isMuted && <span className="voice-participant-muted"><MicOff size={8} /></span>}
                         {p.isScreenSharing && <span className="voice-participant-share"><Monitor size={8} /></span>}
                       </span>
@@ -261,16 +266,12 @@ export function VoiceRoomsOverview({
 
             <footer className="voice-room-panel-footer">
               <span className="voice-room-join">
-                {isConnected ? (
-                  <><span className="voice-room-join-dot" /> Bağlısın · Odaya Dön</>
-                ) : isFull ? (
-                  <>Oda Dolu</>
-                ) : (
-                  <><Headphones size={14} /> Odaya Katıl</>
-                )}
-                <ArrowRight size={15} className="voice-room-join-arrow" />
+                {isConnected ? 'Odaya dön' : isFull ? 'Oda dolu' : 'Sese katıl'}
+                {!isFull && <ArrowRight size={15} className="voice-room-join-arrow" />}
               </span>
+              <span className="voice-room-map">{map.name}</span>
             </footer>
+            </div>
           </section>
         );
       })}
@@ -344,6 +345,7 @@ export function VoiceRoomsOverview({
             targetMember={towerMembers.find(m => m.userId === contextMenu.participant.identity) || null}
             currentUserMember={userMember}
             currentUserEmail={session?.user?.email}
+            portrait={contextMenu.participant.avatarId ? avatarById(contextMenu.participant.avatarId) : undefined}
             currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
             steamPresence={steamPresences[contextMenu.participant.identity] || null}
             onVolumeChange={(vol) => setParticipantVolume(contextMenu.participant.identity, vol)}

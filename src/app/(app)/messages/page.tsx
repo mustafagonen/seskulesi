@@ -9,7 +9,8 @@ import {
 import { db } from '@/lib/firebase';
 import type { Conversation, MessageAttachment, PrivateMessage } from '@/types';
 import { MessageSquare, Send, Plus, Paperclip, X, Loader2 } from 'lucide-react';
-import { getInitials, formatTimestamp } from '@/lib/utils';
+import { formatTimestamp } from '@/lib/utils';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { toast } from 'sonner';
 import { AttachmentCard } from '@/components/messages/AttachmentCard';
 import {
@@ -112,7 +113,7 @@ export default function MessagesPage() {
                 className={`dm-item ${isActive ? 'active' : ''}`}
                 onClick={() => setActiveConvId(conv.id)}
               >
-                <span className="dm-avatar">{getInitials(otherName)}</span>
+                <span className="dm-avatar"><UserAvatar seed={otherId || otherName} /></span>
                 <span className="dm-item-text">
                   <b>{otherName}</b>
                   {conv.lastMessage && <i>{conv.lastMessage}</i>}
@@ -320,7 +321,7 @@ function ConversationView({
     >
       <header className="dm-thread-head">
         <button type="button" className="dm-back" onClick={onBack}>Geri</button>
-        <span className="dm-avatar sm">{getInitials(otherName)}</span>
+        <span className="dm-avatar sm"><UserAvatar seed={otherId || otherName} /></span>
         <div>
           <h3>{otherName}</h3>
           <p>Özel paylaşım · 30 MB</p>

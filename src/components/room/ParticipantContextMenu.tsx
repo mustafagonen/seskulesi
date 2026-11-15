@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import type { TowerMember, TowerRole, SteamGamePresence } from '@/types';
 import { isSuper, hasPermission, canManage, getRoleLabel, getRoleColor } from '@/lib/roles';
-import { getInitials } from '@/lib/utils';
+import { UserAvatar, type AvatarPortrait } from '@/components/ui/UserAvatar';
 
 export interface ParticipantContextMenuProps {
   menuRef?: React.RefObject<HTMLDivElement | null>;
@@ -25,6 +25,7 @@ export interface ParticipantContextMenuProps {
   currentUserMember: any;
   currentUserEmail?: string | null;
   currentVolume: number;
+  portrait?: AvatarPortrait;
   steamPresence?: SteamGamePresence | null;
   onVolumeChange: (vol: number) => void;
   onKick?: () => void;
@@ -42,6 +43,7 @@ export function ParticipantContextMenu({
   currentUserMember,
   currentUserEmail,
   currentVolume,
+  portrait,
   steamPresence,
   onVolumeChange,
   onKick,
@@ -101,9 +103,9 @@ export function ParticipantContextMenu({
         borderRadius: 18,
         padding: '10px 0',
         boxShadow: '0 24px 48px rgba(0,0,0,0.7)',
-        backdropFilter: 'blur(10px)',
-        WebkitBackdropFilter: 'blur(10px)',
-        willChange: 'transform, opacity',
+
+
+
         transform: 'translateZ(0)',
       }}
       onMouseDown={e => e.stopPropagation()}
@@ -171,13 +173,8 @@ export function ParticipantContextMenu({
           {/* Kullanıcı Başlık Bilgisi */}
           <div style={{ padding: '8px 16px 12px', borderBottom: '1px solid var(--border-subtle)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{
-                width: 34, height: 34, borderRadius: '50%',
-                background: isLocal ? 'var(--accent-warm)' : 'var(--accent-primary)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: '0.9rem', fontWeight: 800, color: '#0c0a09', flexShrink: 0
-              }}>
-                {getInitials(participant.name || participant.identity || '?')}
+              <div style={{ width: 34, height: 34, borderRadius: '50%', overflow: 'hidden', flexShrink: 0 }}>
+                <UserAvatar seed={participant.identity || participant.name || '?'} portrait={portrait} size={34} />
               </div>
               <div style={{ overflow: 'hidden', flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -226,7 +223,7 @@ export function ParticipantContextMenu({
                     padding: '2px 6px',
                     borderRadius: 4,
                     background: 'rgba(0,0,0,0.75)',
-                    backdropFilter: 'blur(4px)',
+
                     color: '#10B981',
                     fontSize: 10,
                     fontWeight: 800,

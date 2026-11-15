@@ -218,7 +218,7 @@ export function MicPermissionBanner({
             justifyContent: 'center',
             padding: 20,
             background: 'rgba(0,0,0,0.75)',
-            backdropFilter: 'blur(10px)',
+
           }}>
             <motion.div
               initial={{ opacity: 0, scale: 0.95, y: 16 }}

@@ -34,6 +34,9 @@ interface VoiceContextProps {
   // Kişi bazlı ses seviyeleri
   participantVolumes: Record<string, number>;
   setParticipantVolume: (identity: string, volume: number) => void;
+  /** Odadaki herkes için ortak çarpan. 100 = kişisel sesler olduğu gibi. */
+  roomGain: number;
+  setRoomGain: (vol: number) => void;
   // Ses seviyeleri
   outputVolume: number;
   setOutputVolume: (vol: number) => void;
@@ -73,6 +76,8 @@ const VoiceContext = createContext<VoiceContextProps>({
   requestMicPermission: async () => false,
   participantVolumes: {},
   setParticipantVolume: () => {},
+  roomGain: 100,
+  setRoomGain: () => {},
   outputVolume: 100,
   setOutputVolume: () => {},
   inputVolume: 100,
@@ -100,12 +105,18 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [roomToken, setRoomToken] = useState<string | null>(null);
   const [liveKitUrl, setLiveKitUrl] = useState('');
   const [participants, setParticipants] = useState<Participant[]>([]);
+  const participantsRef = useRef<Participant[]>([]);
+  useEffect(() => { participantsRef.current = participants; }, [participants]);
+  /** Ortak ses bir kez oynatıldıysa, bireysel kayıtlar ezilir. Sonraki tekil ayarlar burada durur. */
+  const gainLockRef = useRef(false);
+  const sinceGainRef = useRef<Record<string, number>>({});
   const [isMuted, setIsMuted] = useState(false);
   const [isDeafened, setIsDeafened] = useState(false);
   const [audioInputs, setAudioInputs] = useState<MediaDeviceInfo[]>([]);
   const [audioOutputs, setAudioOutputs] = useState<MediaDeviceInfo[]>([]);
   const [micPermission, setMicPermission] = useState<MicPermissionState>('unknown');
   const [participantVolumes, setParticipantVolumes] = useState<Record<string, number>>({});
+  const [roomGain, setRoomGainState] = useState(100);
   const [outputVolume, setOutputVolumeState] = useState(100);
   const [inputVolume, setInputVolumeState] = useState(100);
   const [selectedInputId, setSelectedInputIdState] = useState('');
@@ -159,6 +170,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (userSettings && !settingsInitialized.current) {
       settingsInitialized.current = true;
       if (userSettings.outputVolume !== undefined) setOutputVolumeState(Math.min(100, Math.max(0, userSettings.outputVolume)));
+      if (userSettings.roomGain !== undefined) setRoomGainState(Math.min(100, Math.max(0, userSettings.roomGain)));
       if (userSettings.inputVolume !== undefined) setInputVolumeState(Math.min(100, Math.max(0, userSettings.inputVolume)));
       if (userSettings.preferredInputId) setSelectedInputIdState(userSettings.preferredInputId);
       if (userSettings.preferredOutputId) setSelectedOutputIdState(userSettings.preferredOutputId);
@@ -182,6 +194,27 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     saveSettingsTimeout.current = setTimeout(() => {
       updateUserSettings(uid, patch).catch(console.error);
     }, 800);
+  }, [session?.user]);
+
+  const setRoomGain = useCallback((vol: number) => {
+    const clamped = Math.min(100, Math.max(0, Math.round(vol)));
+    gainLockRef.current = true;
+    sinceGainRef.current = {};
+    setRoomGainState(clamped);
+    setParticipantVolumes(prev => {
+      const updated = { ...prev };
+      for (const p of participantsRef.current) {
+        if (!p.isLocal) updated[p.identity] = clamped;
+      }
+      const uid = (session?.user as any)?.id || session?.user?.email || '';
+      if (uid) {
+        if (saveSettingsTimeout.current) clearTimeout(saveSettingsTimeout.current);
+        saveSettingsTimeout.current = setTimeout(() => {
+          updateUserSettings(uid, { roomGain: clamped, participantVolumes: updated }).catch(console.error);
+        }, 400);
+      }
+      return updated;
+    });
   }, [session?.user]);
 
   const setOutputVolume = useCallback((vol: number) => {
@@ -214,6 +247,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   // Kişi bazlı ses seviyesi — Firestore'a kaydet
   const setParticipantVolume = useCallback((identity: string, volume: number) => {
     const clamped = Math.min(100, Math.max(0, Math.round(volume)));
+    if (gainLockRef.current) sinceGainRef.current[identity] = clamped;
     setParticipantVolumes(prev => {
       const updated = { ...prev, [identity]: clamped };
       const uid = (session?.user as any)?.id || session?.user?.email || '';
@@ -226,6 +260,33 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       return updated;
     });
   }, [session?.user]);
+
+  // Ortak ses açıkken odaya sonradan giren de aynı seviyeden gelir.
+  useEffect(() => {
+    if (!gainLockRef.current) return;
+    setParticipantVolumes(prev => {
+      const next = { ...prev };
+      let changed = false;
+      for (const p of participants) {
+        if (p.isLocal) continue;
+        const pinned = sinceGainRef.current[p.identity];
+        const target = pinned !== undefined ? pinned : roomGain;
+        if (next[p.identity] !== target) {
+          next[p.identity] = target;
+          changed = true;
+        }
+      }
+      if (!changed) return prev;
+      const uid = (session?.user as any)?.id || session?.user?.email || '';
+      if (uid) {
+        if (saveSettingsTimeout.current) clearTimeout(saveSettingsTimeout.current);
+        saveSettingsTimeout.current = setTimeout(() => {
+          updateUserSettings(uid, { participantVolumes: next }).catch(console.error);
+        }, 400);
+      }
+      return next;
+    });
+  }, [participants, roomGain, session?.user]);
 
   // Az önce terk edilen oda: hâlâ açık olan eski oda sayfasının aynı odaya
   // anında yeniden bağlanmasını engeller. Yalnızca AYNI oda ve kısa bir süre
@@ -423,6 +484,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         requestMicPermission,
         participantVolumes,
         setParticipantVolume,
+        roomGain,
+        setRoomGain,
         outputVolume,
         setOutputVolume,
         inputVolume,
@@ -450,6 +513,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           selectedInputId={selectedInputId}
           isDeafened={isDeafened}
           outputVolume={outputVolume}
+          roomGain={roomGain}
           onDisconnected={leaveRoom}
           setParticipants={setParticipants}
           isMicMuted={isMuted}

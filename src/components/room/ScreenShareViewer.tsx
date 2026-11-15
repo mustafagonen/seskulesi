@@ -81,7 +81,7 @@ export function ScreenShareViewer({ onStopSharing, isLocalSharing }: ScreenShare
           style={{
             position: 'fixed', inset: 0, zIndex: 8000,
             display: 'flex', flexDirection: 'column',
-            background: 'rgba(0,0,0,0.94)', backdropFilter: 'blur(10px)',
+            background: 'rgba(0,0,0,0.94)',
           }}
         >
           {/* Üst bar */}
@@ -97,7 +97,7 @@ export function ScreenShareViewer({ onStopSharing, isLocalSharing }: ScreenShare
                 background: 'rgba(0,0,0,0.55)', border: '1px solid rgba(255,255,255,0.12)',
                 borderRadius: 24, padding: '5px 14px',
                 display: 'flex', alignItems: 'center', gap: 8,
-                fontSize: 13, color: '#fff', fontWeight: 600, backdropFilter: 'blur(6px)',
+                fontSize: 13, color: '#fff', fontWeight: 600,
               }}>
                 <Monitor size={13} color="#f59e0b" />
                 <ParticipantLabel trackRef={activeTrackRef} localParticipant={localParticipant} />
@@ -173,7 +173,7 @@ export function ScreenShareViewer({ onStopSharing, isLocalSharing }: ScreenShare
               position: 'absolute', bottom: 20, left: '50%', transform: 'translateX(-50%)',
               display: 'flex', gap: 8, padding: '10px 14px',
               background: 'rgba(10,8,7,0.85)', borderRadius: 16,
-              border: '1px solid rgba(255,255,255,0.1)', backdropFilter: 'blur(12px)',
+              border: '1px solid rgba(255,255,255,0.1)',
               zIndex: 10, maxWidth: '80vw', overflowX: 'auto',
             }}>
               {screenTracks.map((ref, i) => (
@@ -250,7 +250,7 @@ function CtrlBtn({ icon, onClick, title, danger }: {
       background: danger ? 'rgba(239,68,68,0.2)' : 'rgba(255,255,255,0.1)',
       color: danger ? '#ef4444' : '#fff',
       display: 'flex', alignItems: 'center', justifyContent: 'center',
-      cursor: 'pointer', backdropFilter: 'blur(4px)',
+      cursor: 'pointer',
     }}>
       {icon}
     </button>

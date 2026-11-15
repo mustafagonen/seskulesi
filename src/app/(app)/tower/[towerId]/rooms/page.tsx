@@ -63,7 +63,7 @@ export default function TowerVoiceRoomsPage({ params }: { params: Promise<{ towe
       <KuleliWaveSilhouette />
       <div className="tower-subpage-inner">
         <header className="tower-subpage-head">
-          <div className="tower-subpage-head-icon" style={{ ['--tower-color' as string]: tower?.bannerColor || 'var(--accent-primary)' }}>
+          <div className="tower-subpage-head-icon" style={{ ['--tower-color' as string]: 'var(--accent-primary)' }}>
             <Headphones size={22} />
           </div>
           <div>

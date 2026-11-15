@@ -67,8 +67,7 @@ export function AppLayoutClient({ children }: { children: React.ReactNode }) {
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(0,0,0,0.5)',
-            backdropFilter: 'blur(4px)',
+            background: 'rgba(0,0,0,0.55)',
             zIndex: 1001, // Alt gezinme çubuğunu da örtsün, çekmecenin altında kalsın
           }}
           className="show-on-mobile"

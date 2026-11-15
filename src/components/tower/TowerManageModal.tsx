@@ -224,7 +224,7 @@ export function TowerManageModal({
         position: 'fixed', inset: 0, zIndex: 200,
         display: 'flex', alignItems: 'center', justifyContent: 'center',
         padding: 24, background: 'rgba(0,0,0,0.75)',
-        backdropFilter: 'blur(8px)',
+
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className="animate-fade-in"
@@ -247,12 +247,12 @@ export function TowerManageModal({
           padding: '20px 24px',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex', alignItems: 'center', gap: 12,
-          background: `linear-gradient(to right, ${tower.bannerColor || 'var(--accent-primary)'}22, transparent)`,
+          background: 'linear-gradient(to right, color-mix(in srgb, var(--accent-primary) 13%, transparent), transparent)',
         }}>
           {/* Kule logosu */}
           <div style={{
             width: 44, height: 44, borderRadius: 14,
-            background: tower.bannerColor || 'var(--accent-primary)',
+            background: 'var(--accent-primary)',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             color: '#fff', fontSize: 16, fontWeight: 900,
             fontFamily: 'Outfit, sans-serif', flexShrink: 0,
@@ -349,13 +349,13 @@ export function TowerManageModal({
                         display: 'flex', alignItems: 'center', gap: 12,
                         padding: '10px 12px', borderRadius: 12,
                         background: isThisMe ? 'var(--accent-primary-muted)' : 'var(--bg-elevated)',
-                        border: `1px solid ${isThisMe ? 'rgba(245,158,11,0.2)' : 'var(--border-subtle)'}`,
+                        border: `1px solid ${isThisMe ? 'rgba(249, 21, 21, 0.2)' : 'var(--border-subtle)'}`,
                       }}
                     >
                       {/* Avatar */}
                       <div style={{
                         width: 36, height: 36, borderRadius: '50%',
-                        background: member.role === 'founder' ? (tower.bannerColor || 'var(--accent-primary)') : 'var(--bg-hover)',
+                        background: member.role === 'founder' ? 'var(--accent-primary)' : 'var(--bg-hover)',
                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                         flexShrink: 0, fontSize: 14, fontWeight: 800,
                         color: member.role === 'founder' ? '#fff' : 'var(--text-secondary)',

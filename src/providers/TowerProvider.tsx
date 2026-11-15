@@ -51,7 +51,7 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
         joinedAt: d.data().joinedAt?.toMillis?.() || 0 
       }));
       
-      const sortedMemberDocs = memberDocs.sort((a, b) => b.joinedAt - a.joinedAt);
+      const sortedMemberDocs = memberDocs.sort((a, b) => a.joinedAt - b.joinedAt);
       const towerIds = sortedMemberDocs.map(d => d.towerId);
       
       if (unsubTowers) unsubTowers();

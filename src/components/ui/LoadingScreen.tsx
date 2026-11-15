@@ -50,12 +50,12 @@ export function LoadingScreen({ isVisible, message = 'Yükleniyor...' }: Loading
                   <motion.rect
                     animate={{ opacity: [0.35, 1, 0.35] }}
                     transition={{ duration: 1.4, repeat: Infinity }}
-                    x="26" y="18" width="5" height="7" rx="1.5" fill="#d97706"
+                    x="26" y="18" width="5" height="7" rx="1.5" fill="#f91515"
                   />
                   <motion.rect
                     animate={{ opacity: [0.35, 1, 0.35] }}
                     transition={{ duration: 1.4, repeat: Infinity, delay: 0.35 }}
-                    x="33" y="18" width="5" height="7" rx="1.5" fill="#d97706"
+                    x="33" y="18" width="5" height="7" rx="1.5" fill="#f91515"
                   />
                 </svg>
               </span>

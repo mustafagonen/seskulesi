@@ -11,7 +11,7 @@ const NO_STORE = { 'Cache-Control': 'no-store' };
 interface Body {
   roomId?: string;
   text?: string;
-  action?: 'command' | 'advance';
+  action?: 'command' | 'advance' | 'time';
   videoId?: string;
   version?: number;
 }
@@ -32,6 +32,10 @@ export async function POST(request: NextRequest) {
   const roomId = (body.roomId || '').trim();
   if (!roomId || roomId.length > 80) {
     return NextResponse.json({ error: 'Geçersiz oda.' }, { status: 400, headers: NO_STORE });
+  }
+
+  if (body.action === 'time') {
+    return NextResponse.json({ ok: true, serverNow: Date.now() }, { headers: NO_STORE });
   }
 
   if (body.action === 'advance') {

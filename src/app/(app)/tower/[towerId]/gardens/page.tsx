@@ -54,10 +54,10 @@ export default function TowerTextRoomsPage({ params }: { params: Promise<{ tower
 
   return (
     <div className="tower-subpage">
-      <KuleliWaveSilhouette color="#10B981" shadowColor="rgba(16, 185, 129, 0.25)" />
+      <KuleliWaveSilhouette />
       <div className="tower-subpage-inner">
         <header className="tower-subpage-head">
-          <div className="tower-subpage-head-icon" style={{ ['--tower-color' as string]: '#10B981' }}>
+          <div className="tower-subpage-head-icon" style={{ ['--tower-color' as string]: 'var(--accent-primary)' }}>
             <MessagesSquare size={22} />
           </div>
           <div>

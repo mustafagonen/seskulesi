@@ -1,12 +1,12 @@
 import type { SteamGamePresence } from '@/types';
 
-export async function getSteamPresence(steamId: string): Promise<SteamGamePresence | null> {
+export async function getSteamPresence(steamId: string, recent = false): Promise<SteamGamePresence | null> {
   if (!steamId || !steamId.trim()) return null;
   try {
     const res = await fetch('/api/steam/presence', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ steamId: steamId.trim() }),
+      body: JSON.stringify({ steamId: steamId.trim(), recent }),
     });
     if (!res.ok) return null;
     return await res.json();

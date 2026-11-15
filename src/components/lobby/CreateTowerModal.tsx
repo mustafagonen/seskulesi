@@ -22,7 +22,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
   const [shortName, setShortName] = useState('');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
-  const [bannerColor, setBannerColor] = useState('#F59E0B');
+  const [bannerColor, setBannerColor] = useState('#f91515');
   const [isPublic, setIsPublic] = useState(true);
   const [creating, setCreating] = useState(false);
   const [towerCount, setTowerCount] = useState(0);
@@ -50,6 +50,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
   }, [userId]);
 
   const colors = [
+    { name: 'Kırmızı', value: '#f91515' },
     { name: 'Amber', value: '#F59E0B' },
     { name: 'Zümrüt', value: '#10B981' },
     { name: 'Safir', value: '#3B82F6' },
@@ -135,8 +136,8 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
         justifyContent: 'center',
         padding: 24,
         background: 'rgba(0,0,0,0.65)',
-        backdropFilter: 'blur(6px)',
-        WebkitBackdropFilter: 'blur(6px)',
+
+
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
@@ -155,7 +156,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
           overflow: 'hidden',
           background: 'var(--bg-surface)',
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
-          willChange: 'transform, opacity',
+
           transform: 'translateZ(0)',
         }}
         role="dialog"

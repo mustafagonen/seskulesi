@@ -7,6 +7,7 @@ import { applyAction, waitingTable } from '@/lib/games/okeyplus/engine';
 import { playBotTurn } from '@/lib/games/okeyplus/bot';
 import { fromDoc, toDoc } from '@/lib/games/okeyplus/persist';
 import type { OkeyPlusAction, OkeyPlusState } from '@/lib/games/okeyplus/types';
+import { notePlay } from '@/lib/history/record';
 
 export interface OkeyTable {
   id: string;
@@ -44,11 +45,19 @@ export function useOkeyPlusGame(roomId: string, userId: string) {
       });
       next.sort((a, b) => (a.state.phase === 'lobby' ? 0 : 1) - (b.state.phase === 'lobby' ? 0 : 1));
       setTables(next);
+      for (const row of next) {
+        if (row.state.phase === 'lobby') continue;
+        const humans = row.state.seats.filter((s) => s.type === 'human');
+        const host = row.state.seats.find((s) => s.userId === row.state.hostId);
+        notePlay({
+          roomId,
+          tableId: row.id,
+          phase: row.state.phase,
+          hostName: host?.name || humans[0]?.name || 'Masa',
+          players: humans.map((s) => ({ userId: s.userId, name: s.name })),
+        }).catch(() => {});
+      }
     });
-  }, [roomId]);
-
-  const write = useCallback(async (id: string, next: OkeyPlusState) => {
-    await setDoc(refOf(roomId, id), toDoc(next));
   }, [roomId]);
 
   const selectTable = useCallback((id: string | null) => {
@@ -58,18 +67,27 @@ export function useOkeyPlusGame(roomId: string, userId: string) {
 
   const dispatch = useCallback(async (action: OkeyPlusAction) => {
     const id = tableIdRef.current;
-    const current = tablesRef.current.find((t) => t.id === id)?.state ?? null;
-    if (!id || !current) throw new Error('Masa seçili değil.');
-    const next = applyAction(current, action, userId);
-    const humans = next.seats.filter((s) => s.type === 'human').length;
-    if (next.phase === 'lobby' && humans === 0) {
-      await deleteDoc(refOf(roomId, id));
-      selectTable(null);
-      return next;
-    }
-    await write(id, next);
-    return next;
-  }, [roomId, selectTable, userId, write]);
+    if (!db || !id) throw new Error('Masa seçili değil.');
+    const ref = refOf(roomId, id);
+    let emptied = false;
+    let result: OkeyPlusState | null = null;
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const current = snap.exists() ? fromDoc(snap.data() as Record<string, unknown>) : null;
+      if (!current) throw new Error('Masa yok.');
+      const next = applyAction(current, action, userId);
+      const humans = next.seats.filter((s) => s.type === 'human').length;
+      if (next.phase === 'lobby' && humans === 0) {
+        tx.delete(ref);
+        emptied = true;
+      } else {
+        tx.set(ref, toDoc(next));
+      }
+      result = next;
+    });
+    if (emptied) selectTable(null);
+    return result;
+  }, [roomId, selectTable, userId]);
 
   const createTable = useCallback(async (name: string) => {
     const existing = mineTable(tablesRef.current, userId);

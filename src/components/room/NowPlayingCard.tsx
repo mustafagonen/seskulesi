@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Gamepad2 } from 'lucide-react';
 import type { Participant } from 'livekit-client';
 import type { SteamGamePresence } from '@/types';
-import { getInitials } from '@/lib/utils';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 
 interface NowPlayingCardProps {
   participants: Participant[];
@@ -85,7 +85,7 @@ export function NowPlayingCard({ participants, steamPresences }: NowPlayingCardP
           <span className="now-playing-players" aria-label={`${game.players.length} oyuncu`}>
             {game.players.slice(0, 3).map(p => (
               <span key={p.identity} className="now-playing-player" title={p.name}>
-                {getInitials(p.name)}
+                <UserAvatar seed={p.identity || p.name} />
               </span>
             ))}
             {game.players.length > 3 && (

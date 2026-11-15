@@ -121,7 +121,7 @@ export function RoomContextMenu({
         left: clampedX,
         width: menuWidth,
         background: 'rgba(23, 23, 23, 0.96)',
-        backdropFilter: 'blur(16px)',
+
         border: '1px solid rgba(255, 255, 255, 0.1)',
         borderRadius: 18,
         padding: '8px',
@@ -129,7 +129,7 @@ export function RoomContextMenu({
         zIndex: 9999,
         color: '#fff',
         userSelect: 'none',
-        willChange: 'transform, opacity',
+
         transform: 'translateZ(0)',
       }}
       onClick={(e) => e.stopPropagation()}

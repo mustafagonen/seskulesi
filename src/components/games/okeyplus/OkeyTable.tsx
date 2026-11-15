@@ -3,8 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { autoOpenGroups, handMeldScore, matchOver, seatOf } from '@/lib/games/okeyplus/engine';
-import { moveOnRack, packRack, RACK_SLOTS, ROW_SLOTS, syncRack } from '@/lib/games/okeyplus/rack';
-import { okeyFace, type Tile } from '@/lib/games/okeyplus/tiles';
+import { canOpen } from '@/lib/games/okeyplus/melds';
+import { moveOnRack, packRack, rackGroups, RACK_SLOTS, ROW_SLOTS, syncRack } from '@/lib/games/okeyplus/rack';
+import { COLOR_TR, okeyFace, type Tile } from '@/lib/games/okeyplus/tiles';
 import type { OkeyPlusAction, OkeyPlusState } from '@/lib/games/okeyplus/types';
 import { OkeyTile } from './OkeyTile';
 
@@ -166,7 +167,7 @@ export function OkeyTable({
 
   // 26 Slotluk Istaka (13 Üst, 13 Alt)
   const [slots, setSlots] = useState<(string | null)[]>(() => {
-    if (state.phase === 'playing' && state.indicator && hand.length >= 21) {
+    if (state.phase === 'playing' && state.indicator && hand.length > 0) {
       return packRack(hand, state.indicator, 'series');
     }
     return Array(RACK_SLOTS).fill(null);
@@ -175,24 +176,20 @@ export function OkeyTable({
   const [dragOverSlot, setDragOverSlot] = useState<number | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [scoreBoard, setScoreBoard] = useState(false);
-  const dragRef = useRef<Drag | null>(null);
-  dragRef.current = drag;
 
   const handKey = hand.map((t) => t.id).sort().join(',');
   const dealKey = `${state.handNo}-${state.phase === 'playing'}`;
-  const dealRef = useRef<string | null>(state.phase === 'playing' && hand.length >= 21 ? dealKey : null);
+  const dealRef = useRef<string | null>(null);
 
-  // Taşlar dağıtıldığı an veya yeni el başladığında direkt SERİ DİZ yapılmış başla!
+  // Yeni el başlayınca istakayı seri diz. Çekilen taş sona, atılan taş raftan düşer.
   useEffect(() => {
-    if (state.phase === 'playing' && state.indicator && hand.length >= 21) {
-      if (dealRef.current !== dealKey) {
-        dealRef.current = dealKey;
-        setSlots(packRack(hand, state.indicator, 'series'));
-        return;
-      }
+    if (state.phase === 'playing' && state.indicator && hand.length > 0 && dealRef.current !== dealKey) {
+      dealRef.current = dealKey;
+      setSlots(packRack(hand, state.indicator, 'series'));
+      return;
     }
     setSlots((prev) => syncRack(prev, hand, state.indicator));
-  }, [handKey, dealKey, state.indicator, state.phase]);
+  }, [handKey, dealKey, hand, state.indicator, state.phase]);
 
   // Oyun / el bittiğinde takılı kalmayı önleyen otomatik sonraki ele geçme (8 saniye)
   useEffect(() => {
@@ -204,9 +201,6 @@ export function OkeyTable({
   }, [state.phase, state.handNo, onAction]);
 
   const okey = state.indicator ? okeyFace(state.indicator) : null;
-  const okeyTile = okey && state.indicator
-    ? { id: 'okey-indicator-display', fake: false, color: okey.color, n: okey.n }
-    : null;
   const over = matchOver(state);
 
   const leftSeatIdx = (my + 1) % 4;
@@ -219,8 +213,13 @@ export function OkeyTable({
   const mePlayer = state.seats[my];
 
   const score = state.indicator ? handMeldScore(state, my) : 0;
-  const canOpenSeries = myTurn && state.mustDiscard && !state.opened[my] && score >= 101;
-  const canOpenPairs = myTurn && state.mustDiscard && !state.opened[my] && autoOpenGroups(state, my, 'pairs').groups.length >= 5;
+  const arrangedSeries = state.indicator ? rackGroups(slots, hand).filter((g) => g.length >= 3) : [];
+  const arrangedPairs = state.indicator ? rackGroups(slots, hand).filter((g) => g.length === 2) : [];
+  const rackCanSeries = !!state.indicator && canOpen(arrangedSeries, state.indicator, 'series');
+  const rackCanPairs = !!state.indicator && canOpen(arrangedPairs, state.indicator, 'pairs');
+  const canOpenSeries = myTurn && state.mustDiscard && !state.opened[my] && (score >= 101 || rackCanSeries);
+  const canOpenPairs = myTurn && state.mustDiscard && !state.opened[my] && (autoOpenGroups(state, my, 'pairs').groups.length >= 5 || rackCanPairs);
+  const mustOpenTaken = myTurn && state.mustDiscard && state.drewFromDiscard && !state.opened[my];
 
   const thrown = state.discard[state.discard.length - 1];
 
@@ -253,77 +252,89 @@ export function OkeyTable({
     }
   };
 
-  /* ── Drag & Drop ── */
-  const startDrag = (tileId: string, from: Drag['from'], e: React.PointerEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+  /* ── Sürükleme ancak parmak yer değiştirince başlar; düz tıklama seçer ── */
+  const armRef = useRef<(Drag & { sx: number; sy: number; moved: boolean }) | null>(null);
+  const actionRef = useRef(onAction);
+  actionRef.current = onAction;
+  const turnRef = useRef({ myTurn, mustDiscard: state.mustDiscard });
+  turnRef.current = { myTurn, mustDiscard: state.mustDiscard };
+
+  const armDrag = (tileId: string, from: Drag['from'], e: React.PointerEvent) => {
+    if (e.button !== 0) return;
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-    setDrag({
+    armRef.current = {
       tileId, from,
       x: e.clientX, y: e.clientY,
       ox: e.clientX - rect.left, oy: e.clientY - rect.top,
       w: rect.width, h: rect.height,
-    });
+      sx: e.clientX, sy: e.clientY, moved: false,
+    };
   };
 
   useEffect(() => {
-    if (!drag) return;
     const move = (e: PointerEvent) => {
-      setDrag((d) => (d ? { ...d, x: e.clientX, y: e.clientY } : d));
+      const arm = armRef.current;
+      if (!arm) return;
+      const dx = e.clientX - arm.sx;
+      const dy = e.clientY - arm.sy;
+      if (!arm.moved && dx * dx + dy * dy < 36) return;
+      arm.moved = true;
+      setDrag({
+        tileId: arm.tileId, from: arm.from,
+        x: e.clientX, y: e.clientY,
+        ox: arm.ox, oy: arm.oy, w: arm.w, h: arm.h,
+      });
       const ghost = document.elementFromPoint(e.clientX, e.clientY);
       const zone = ghost?.closest?.('[data-drop="slot"]') as HTMLElement | null;
       const s = zone?.dataset?.slot;
       setDragOverSlot(s !== undefined ? Number(s) : null);
     };
     const up = (e: PointerEvent) => {
+      const arm = armRef.current;
+      armRef.current = null;
       setDragOverSlot(null);
-      const cur = dragRef.current;
       setDrag(null);
-      if (!cur) return;
+      if (!arm?.moved) return;
       const ghost = document.elementFromPoint(e.clientX, e.clientY);
       const zone = ghost?.closest?.('[data-drop]') as HTMLElement | null;
       if (!zone) return;
       const kind = zone.dataset.drop;
+      const turn = turnRef.current;
 
       if (kind === 'slot') {
         const to = Number(zone.dataset.slot);
-        if (cur.from === 'discard') {
-          if (myTurn && !state.mustDiscard) onAction({ type: 'takeDiscard' });
+        if (arm.from === 'discard') {
+          if (turn.myTurn && !turn.mustDiscard) actionRef.current({ type: 'takeDiscard' });
           return;
         }
-        if (Number.isFinite(to)) {
-          setSlots((prev) => moveOnRack(prev, cur.from as number, to));
-        }
+        if (Number.isFinite(to)) setSlots((prev) => moveOnRack(prev, arm.from as number, to));
         return;
       }
 
       if (kind === 'my-discard') {
-        if (cur.from === 'discard') return;
-        throwTile(cur.tileId);
+        if (arm.from === 'discard' || !turn.myTurn || !turn.mustDiscard) return;
+        actionRef.current({ type: 'discard', tileId: arm.tileId });
+        setPicked(null);
         return;
       }
 
       if (kind === 'meld') {
-        if (cur.from === 'discard') return;
-        onAction({
+        if (arm.from === 'discard' || !turn.myTurn || !turn.mustDiscard) return;
+        actionRef.current({
           type: 'attach',
           meldOwner: Number(zone.dataset.owner),
           meldId: zone.dataset.meld || '',
-          tileId: cur.tileId,
+          tileId: arm.tileId,
         });
-        return;
       }
     };
-
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
     return () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drag, myTurn, state.mustDiscard]);
+  }, []);
 
   const throwTile = (tileId: string) => {
     if (!myTurn || !state.mustDiscard) return;
@@ -332,6 +343,12 @@ export function OkeyTable({
   };
 
   const openMode = (mode: 'series' | 'pairs') => {
+    if (!state.indicator) return;
+    const arranged = mode === 'pairs' ? arrangedPairs : arrangedSeries;
+    if (canOpen(arranged, state.indicator, mode)) {
+      onAction({ type: 'open', groups: arranged });
+      return;
+    }
     const plan = autoOpenGroups(state, my, mode);
     onAction({ type: 'open', groups: plan.groups });
   };
@@ -562,13 +579,16 @@ export function OkeyTable({
 
         {/* ── 3D Masa Üstü Taş Çekme Destesi & Gösterge (Görseldeki Sağ Yan Duruş) ── */}
         <div className="op-3d-table-deck-station">
-          {/* Gösterge Taşı */}
+          {/* Gösterge gerçek çevrilen taştır. Okey bir sonraki sayıdır. */}
           <div className="op-indicator-box">
             <span className="op-indicator-title">GÖSTERGE</span>
-            {okeyTile && (
+            {state.indicator && (
               <div className="op-indicator-tile-frame">
-                <OkeyTile tile={okeyTile} indicator={state.indicator} small decorative />
+                <OkeyTile tile={state.indicator} indicator={state.indicator} small decorative />
               </div>
+            )}
+            {okey && (
+              <span className="op-okey-caption">Okey {COLOR_TR[okey.color]} {okey.n}</span>
             )}
           </div>
 
@@ -578,7 +598,7 @@ export function OkeyTable({
             className={`op-deck-tile-button ${myTurn && !state.mustDiscard && state.pile.length > 0 ? 'is-drawable' : ''}`}
             disabled={!myTurn || state.mustDiscard || state.pile.length === 0}
             onClick={() => onAction({ type: 'drawPile' })}
-            title={myTurn && !state.mustDiscard ? 'Desteden taş çekmek için tıkla' : undefined}
+            title={myTurn && !state.mustDiscard ? 'Desteden taş çek' : myTurn ? 'Önce bir taş at' : undefined}
           >
             <div className="op-deck-3d-stack-layers">
               <span className="op-deck-stack-slab s3" />
@@ -612,7 +632,7 @@ export function OkeyTable({
               <div
                 className="op-felt-pile-top"
                 onPointerDown={(e) => {
-                  if (myTurn && !state.mustDiscard) startDrag(thrown.id, 'discard', e);
+                  if (myTurn && !state.mustDiscard) armDrag(thrown.id, 'discard', e);
                 }}
               >
                 <OkeyTile
@@ -675,10 +695,17 @@ export function OkeyTable({
             {state.phase !== 'playing'
               ? state.lastText
               : myTurn
-                ? state.mustDiscard
-                  ? '⚡ Sıra Sende: Bir taşa tıkla ve sağdaki alana at!'
-                  : '⚡ Sıra Sende: Desteden çek veya soldan al!'
+                ? mustOpenTaken
+                  ? 'Aldığın taşla açmalısın.'
+                  : state.mustDiscard
+                    ? (picked ? 'Seçili taşı tekrar tıkla ya da sağa at.' : 'Bir taş seç, sonra sağa at.')
+                    : 'Desteden çek ya da soldaki taşı al.'
                 : `${state.seats[state.turn]?.name || 'Oyuncu'} oynuyor…`}
+            {mustOpenTaken && (
+              <button type="button" className="op-return-discard" onClick={() => onAction({ type: 'returnDiscard' })}>
+                Taşı geri bırak
+              </button>
+            )}
           </div>
         </div>
 
@@ -724,10 +751,7 @@ export function OkeyTable({
                       data-drop="slot"
                       data-slot={idx}
                       onClick={() => handleSlotClick(idx)}
-                      onDoubleClick={() => {
-                        if (tile && myTurn && state.mustDiscard) throwTile(tile.id);
-                      }}
-                      title={tile ? 'Seçmek veya yer değiştirmek için tıkla' : 'Taşı buraya koymak için tıkla'}
+                      title={tile ? 'Seç, yer değiştir veya ikinci tıklamada at' : 'Taşı buraya koy'}
                     >
                       {tile ? (
                         <OkeyTile
@@ -735,8 +759,7 @@ export function OkeyTable({
                           indicator={state.indicator}
                           selected={isElevated}
                           dim={drag?.from === idx}
-                          onPointerDown={(e) => startDrag(tile.id, idx, e)}
-                          onClick={() => handleSlotClick(idx)}
+                          onPointerDown={(e) => armDrag(tile.id, idx, e)}
                         />
                       ) : (
                         <div className="op-rack-empty-guide" />
@@ -763,10 +786,7 @@ export function OkeyTable({
                       data-drop="slot"
                       data-slot={absIdx}
                       onClick={() => handleSlotClick(absIdx)}
-                      onDoubleClick={() => {
-                        if (tile && myTurn && state.mustDiscard) throwTile(tile.id);
-                      }}
-                      title={tile ? 'Seçmek veya yer değiştirmek için tıkla' : 'Taşı buraya koymak için tıkla'}
+                      title={tile ? 'Seç, yer değiştir veya ikinci tıklamada at' : 'Taşı buraya koy'}
                     >
                       {tile ? (
                         <OkeyTile
@@ -774,8 +794,7 @@ export function OkeyTable({
                           indicator={state.indicator}
                           selected={isElevated}
                           dim={drag?.from === absIdx}
-                          onPointerDown={(e) => startDrag(tile.id, absIdx, e)}
-                          onClick={() => handleSlotClick(absIdx)}
+                          onPointerDown={(e) => armDrag(tile.id, absIdx, e)}
                         />
                       ) : (
                         <div className="op-rack-empty-guide" />

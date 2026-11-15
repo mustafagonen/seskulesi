@@ -6,11 +6,13 @@ import type { LocalParticipant, Participant, RemoteParticipant, TrackPublication
 import { Track } from 'livekit-client';
 import { useSession } from 'next-auth/react';
 import { db } from '@/lib/firebase';
-import { doc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, query, where, onSnapshot } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, query, where, onSnapshot, getDocs, getDoc } from 'firebase/firestore';
 import { useTower } from '@/providers/TowerProvider';
-import { getSteamPresence } from '@/lib/steam';
+import { getBatchSteamPresence, getSteamPresence } from '@/lib/steam';
 import type { SteamGamePresence } from '@/types';
 import { ScreenShareViewer } from '@/components/room/ScreenShareViewer';
+import { closeVisit, openVisit, touchVisit } from '@/lib/history/record';
+import { clearVisitAvatar, ensureVisitAvatar } from '@/components/ui/UserAvatar';
 
 /**
  * LiveKit bağlantısını ve oda içi senkronizasyonu (katılımcılar, presence,
@@ -25,6 +27,7 @@ export interface LiveKitSessionProps {
   selectedInputId: string;
   isDeafened: boolean;
   outputVolume: number;
+  roomGain: number;
   onDisconnected: () => void;
   // VoiceSync
   setParticipants: (p: Participant[]) => void;
@@ -48,6 +51,7 @@ export default function LiveKitSession({
   selectedInputId,
   isDeafened,
   outputVolume,
+  roomGain,
   onDisconnected,
   ...syncProps
 }: LiveKitSessionProps) {
@@ -67,8 +71,8 @@ export default function LiveKitSession({
       style={{ display: 'none' }}
     >
       {/* Deafen: ses çıkışını sıfırla, mute: mikrofonu kapat — ikisi bağımsız */}
-      <RoomAudioRenderer volume={isDeafened ? 0 : Math.min(1, Math.max(0, (outputVolume || 0) / 100))} />
-      <VoiceSync isDeafened={isDeafened} {...syncProps} />
+      <RoomAudioRenderer volume={isDeafened ? 0 : 1} />
+      <VoiceSync isDeafened={isDeafened} outputVolume={outputVolume} roomGain={roomGain} {...syncProps} />
     </LiveKitRoom>
   );
 }
@@ -77,6 +81,8 @@ function VoiceSync({
   setParticipants,
   isMicMuted,
   isDeafened,
+  outputVolume,
+  roomGain,
   participantVolumes,
   activeRoomId,
   setSteamPresences,
@@ -89,6 +95,8 @@ function VoiceSync({
   setParticipants: (p: Participant[]) => void;
   isMicMuted: boolean;
   isDeafened: boolean;
+  outputVolume: number;
+  roomGain: number;
   participantVolumes: Record<string, number>;
   activeRoomId: string | null;
   setSteamPresences: React.Dispatch<React.SetStateAction<Record<string, SteamGamePresence>>>;
@@ -139,18 +147,20 @@ function VoiceSync({
   useEffect(() => {
     participants.forEach(p => {
       if (p.isLocal) return;
-      const vol = participantVolumes[p.identity];
-      if (vol !== undefined && lastAppliedVolumesRef.current[p.identity] !== vol) {
+      const personal = participantVolumes[p.identity] ?? roomGain;
+      const applied = isDeafened
+        ? 0
+        : Math.min(100, Math.max(0, Math.round(personal * ((outputVolume || 0) / 100))));
+      if (lastAppliedVolumesRef.current[p.identity] !== applied) {
         try {
-          const clamped = Math.min(1, Math.max(0, Number(vol) / 100));
-          (p as RemoteParticipant).setVolume(clamped);
-          lastAppliedVolumesRef.current[p.identity] = vol;
+          (p as RemoteParticipant).setVolume(applied / 100);
+          lastAppliedVolumesRef.current[p.identity] = applied;
         } catch (err) {
           console.warn('[VoiceSync] Failed to set participant volume:', err);
         }
       }
     });
-  }, [participants, participantVolumes]);
+  }, [participants, participantVolumes, roomGain, outputVolume, isDeafened]);
 
   // Kuledeki roomPresences'ları dinle ve steamPresences haritasını anlık güncelle
   useEffect(() => {
@@ -167,6 +177,42 @@ function VoiceSync({
       setSteamPresences(prev => ({ ...prev, ...presences }));
     });
     return () => unsub();
+  }, [activeTowerId, setSteamPresences]);
+
+  // Komutanın bağladığı Steam profilleri: kullanıcı kendi profilini yazmasa da canlı oyun çekilir.
+  useEffect(() => {
+    if (!activeTowerId) return;
+    let stop = false;
+    const tick = async () => {
+      try {
+        const presSnap = await getDocs(query(collection(db, 'roomPresences'), where('towerId', '==', activeTowerId)));
+        const userIds = [...new Set(presSnap.docs.map((d) => String(d.data().userId || '')).filter(Boolean))];
+        const links = (await Promise.all(userIds.map(async (userId) => {
+          const snap = await getDoc(doc(db, 'steamLinks', userId));
+          const steamId = snap.exists() ? String(snap.data().steamId || '') : '';
+          return steamId ? { userId, steamId } : null;
+        }))).filter((row): row is { userId: string; steamId: string } => !!row);
+        if (!links.length || stop) return;
+        const presences = await getBatchSteamPresence(links.map((row) => row.steamId));
+        if (stop) return;
+        setSteamPresences((prev) => {
+          const next = { ...prev };
+          for (const link of links) {
+            const presence = presences[link.steamId];
+            if (presence) next[link.userId] = presence;
+          }
+          return next;
+        });
+      } catch (err) {
+        console.error('Assigned Steam presence error:', err);
+      }
+    };
+    tick();
+    const timer = window.setInterval(tick, 30_000);
+    return () => {
+      stop = true;
+      window.clearInterval(timer);
+    };
   }, [activeTowerId, setSteamPresences]);
 
   // Steam Game Presence polling for local user (Live from Firestore)
@@ -231,6 +277,7 @@ function VoiceSync({
   // Presence: nabız at; Strict Mode / yeniden bağlanma silme yarışını yeme.
   const presenceIdRef = useRef<string | null>(null);
   const presenceGenRef = useRef(0);
+  const visitIdRef = useRef<string | null>(null);
   const muteRef = useRef(isMicMuted);
   const deafenRef = useRef(isDeafened);
   muteRef.current = isMicMuted;
@@ -243,13 +290,19 @@ function VoiceSync({
       : null;
 
     const prevId = presenceIdRef.current;
+    const prevVisit = visitIdRef.current;
     if (prevId && prevId !== nextId) {
       deleteDoc(doc(db, 'roomPresences', prevId)).catch(() => {});
+    }
+    if (prevVisit && prevId !== nextId) {
+      closeVisit(prevVisit).catch(() => {});
+      visitIdRef.current = null;
     }
     presenceIdRef.current = nextId;
     if (!nextId || !activeRoomId || !activeTowerId || !session?.user) return;
 
     const presenceRef = doc(db, 'roomPresences', nextId);
+    const avatarId = ensureVisitAvatar(activeRoomId, userId);
     const write = () => {
       const payload: Record<string, unknown> = {
         id: nextId,
@@ -258,6 +311,7 @@ function VoiceSync({
         userId,
         name: session.user.nickname || session.user.name || 'Kullanıcı',
         photoURL: session.user.image || '',
+        avatarId,
         isMuted: muteRef.current,
         isDeafened: deafenRef.current,
         lastSeen: serverTimestamp(),
@@ -268,15 +322,29 @@ function VoiceSync({
 
     const gen = ++presenceGenRef.current;
     write().catch(console.error);
+    openVisit({
+      roomId: activeRoomId,
+      towerId: activeTowerId,
+      userId,
+      name: session.user.nickname || session.user.name || 'Kullanıcı',
+      photoURL: session.user.image || '',
+    }).then((id) => {
+      if (presenceGenRef.current === gen) visitIdRef.current = id;
+      else closeVisit(id).catch(() => {});
+    }).catch(() => {});
 
     const heartbeat = window.setInterval(() => {
       updateDoc(presenceRef, { lastSeen: serverTimestamp() }).catch(() => {
         write().catch(() => {});
       });
+      const visitId = visitIdRef.current;
+      if (visitId) touchVisit(visitId).catch(() => {});
     }, 20_000);
 
     const flush = () => {
       deleteDoc(doc(db, 'roomPresences', nextId)).catch(() => {});
+      const visitId = visitIdRef.current;
+      if (visitId) closeVisit(visitId).catch(() => {});
     };
     window.addEventListener('pagehide', flush);
 
@@ -284,10 +352,16 @@ function VoiceSync({
       window.clearInterval(heartbeat);
       window.removeEventListener('pagehide', flush);
       const leavingId = nextId;
+      const leavingVisit = visitIdRef.current;
       window.setTimeout(() => {
         if (presenceGenRef.current !== gen) return;
+        clearVisitAvatar(activeRoomId, userId);
         if (presenceIdRef.current === leavingId) {
           deleteDoc(doc(db, 'roomPresences', leavingId)).catch(() => {});
+        }
+        if (leavingVisit && visitIdRef.current === leavingVisit) {
+          closeVisit(leavingVisit).catch(() => {});
+          visitIdRef.current = null;
         }
       }, 700);
     };

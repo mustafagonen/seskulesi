@@ -52,14 +52,13 @@ export function okeyFace(indicator: Tile): { color: TileColor; n: number } {
   return { color: indicator.color, n: indicator.n === 13 ? 1 : indicator.n + 1 };
 }
 
-/** Bir taş okey mi? (gerçek okey = gösterge rengi + bir sonraki sayı) */
+/** Gerçek okey ve sahte okey jokerdir; perlerde herhangi bir taşın yerine geçer. */
 export function isWild(tile: Tile, okey: { color: TileColor; n: number }): boolean {
-  return !tile.fake && tile.color === okey.color && tile.n === okey.n;
+  return tile.fake || (tile.color === okey.color && tile.n === okey.n);
 }
 
-/** Taşın "yüzünü" hesapla (joker veya okey ise neyi temsil ettiğini) */
+/** Taşın yüzü. Jokerler okeyin rengini ve sayısını taşır. */
 export function tileFace(tile: Tile, okey: { color: TileColor; n: number }) {
-  if (tile.fake) return { color: okey.color, n: okey.n, wild: false };
   if (isWild(tile, okey)) return { color: okey.color, n: okey.n, wild: true };
   return { color: tile.color, n: tile.n, wild: false };
 }

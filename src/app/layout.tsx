@@ -67,7 +67,13 @@ export default function RootLayout({
             <LoadingProvider>
               {children}
             </LoadingProvider>
-            <Toaster position="top-right" theme="system" richColors closeButton />
+            <Toaster
+              position="top-right"
+              theme="dark"
+              closeButton
+              offset={16}
+              toastOptions={{ duration: 3200 }}
+            />
           </AuthProvider>
         </ThemeProvider>
       </body>

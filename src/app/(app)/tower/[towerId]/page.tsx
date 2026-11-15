@@ -203,14 +203,14 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
         style={{
           paddingTop: '48px',
           paddingBottom: '48px',
-          background: `linear-gradient(to bottom, ${tower?.bannerColor || 'var(--accent-primary)'}33, transparent)`,
+          background: 'linear-gradient(to bottom, color-mix(in srgb, var(--accent-primary) 20%, transparent), transparent)',
           borderBottom: '1px solid var(--border-subtle)',
           position: 'relative'
         }}
       >
         <div className="tower-content" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: '32px' }}>
           <div style={{ display: 'flex', gap: '24px', alignItems: 'center' }}>
-            <div style={{ width: '100px', height: '100px', borderRadius: '28px', backgroundColor: tower?.bannerColor || 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '40px', fontWeight: 900, color: 'white', boxShadow: '0 20px 40px rgba(0,0,0,0.3)' }}>
+            <div style={{ width: '100px', height: '100px', borderRadius: '28px', backgroundColor: 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '40px', fontWeight: 900, color: 'white', boxShadow: '0 20px 40px rgba(0,0,0,0.3)' }}>
               {tower?.shortName || tower?.name.substring(0, 1).toUpperCase()}
             </div>
             <div>

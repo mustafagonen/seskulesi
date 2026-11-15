@@ -23,7 +23,7 @@ import {
   Headphones,
   HeadphoneOff,
   AlertCircle,
-  Volume2,
+  Volume2, Minus, Plus,
   VolumeX,
   UserMinus,
   Sliders,
@@ -36,6 +36,7 @@ import {
   Info,
   LogOut,
   Trash2,
+  Copy,
   CheckSquare,
   Check,
   X,
@@ -48,6 +49,7 @@ import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
 import { updateUserSettings } from '@/lib/user';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
+import { UserAvatar, avatarById, avatarFor, ensureVisitAvatar, type AvatarPortrait } from '@/components/ui/UserAvatar';
 import Link from 'next/link';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 import { RoomMusicPanel } from '@/components/room/RoomMusicPanel';
@@ -56,7 +58,6 @@ import { useMusic } from '@/providers/MusicProvider';
 import { parseMusicCommand } from '@/lib/music/parse-command';
 import { MUSIC_BOT_ID } from '@/lib/music/types';
 import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
-import { getInitials } from '@/lib/utils';
 import { useTower } from '@/providers/TowerProvider';
 import Tooltip from '@/components/ui/Tooltip';
 import { CustomSelect } from '@/components/ui/CustomSelect';
@@ -278,6 +279,7 @@ function RoomInner({
     audioInputs, audioOutputs, refreshDevices, leaveRoom,
     micPermission, requestMicPermission,
     participantVolumes, setParticipantVolume,
+    roomGain, setRoomGain,
     outputVolume, setOutputVolume,
     inputVolume, setInputVolume,
     selectedInputId, setSelectedInputId,
@@ -295,6 +297,10 @@ function RoomInner({
   const deviceSettingsRef = useRef<HTMLDivElement>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const prevParticipantsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    refreshDevices();
+  }, [refreshDevices]);
 
   // Kule üyeleri listesi (roller ve ceza durumları için)
   const [towerMembers, setTowerMembers] = useState<TowerMember[]>([]);
@@ -474,6 +480,34 @@ function RoomInner({
     setContextMenu(null);
   }, [towerData?.id, kickParticipant]);
 
+  const [presenceAvatars, setPresenceAvatars] = useState<Record<string, string>>({});
+  const myId = session?.user?.id || session?.user?.email || participantId || '';
+  const myVisitRef = useRef('');
+  if (myId && !myVisitRef.current) myVisitRef.current = ensureVisitAvatar(roomId, myId);
+
+  useEffect(() => {
+    const q = query(collection(db, 'roomPresences'), where('roomId', '==', roomId));
+    const unsub = onSnapshot(q, (snap) => {
+      const next: Record<string, string> = {};
+      snap.docs.forEach((d) => {
+        const data = d.data();
+        if (data.userId && data.avatarId) next[String(data.userId)] = String(data.avatarId);
+      });
+      setPresenceAvatars(next);
+    });
+    return () => unsub();
+  }, [roomId]);
+
+  const portraitFor = (identity: string, isLocal?: boolean) => {
+    if ((isLocal || identity === myId) && myVisitRef.current) return avatarById(myVisitRef.current);
+    const published = presenceAvatars[identity];
+    return published ? avatarById(published) : avatarFor(identity);
+  };
+
+  const roomPortraits = Object.fromEntries(
+    participants.map((p) => [p.identity, portraitFor(p.identity, p.isLocal)])
+  );
+
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* Üst bar (oda sekmeleri, oynanan oyun, katılımcı, paylaş, sohbet) uygulama
@@ -498,6 +532,7 @@ function RoomInner({
               <ParticipantTile
                 key={participant.identity}
                 participant={participant}
+                portrait={roomPortraits[participant.identity]}
                 currentVolume={participantVolumes[participant.identity] ?? 100}
                 steamPresence={steamPresences[participant.identity]}
                 onContextMenu={(e, p) => {
@@ -520,22 +555,71 @@ function RoomInner({
               userRole={userMember?.role}
               userEmail={session?.user?.email}
               userId={session?.user?.id || session?.user?.email}
+              portraits={roomPortraits}
             />
           </div>
         )}
       </div>
 
-      <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border-subtle)', background: 'var(--bg-surface)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 10, flexShrink: 0 }}>
-        <Tooltip content={isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} position="top">
-          <button onClick={toggleMute} className={`btn btn-icon ${isMuted ? 'btn-danger' : 'btn-ghost'}`} style={{ width: 44, height: 44 }}>
-            {isMuted ? <MicOff size={18} color="var(--color-danger)" /> : <Mic size={18} />}
+      <div className="room-dock">
+        <div className="room-device">
+          <Tooltip content={isMuted ? 'Mikrofonu aç' : 'Mikrofonu kapat'} position="top">
+            <button onClick={toggleMute} className={`btn btn-icon ${isMuted ? 'btn-danger' : 'btn-ghost'}`} style={{ width: 44, height: 44 }}>
+              {isMuted ? <MicOff size={18} color="var(--color-danger)" /> : <Mic size={18} />}
+            </button>
+          </Tooltip>
+          <span className="room-device-copy">
+            <em>Mikrofon</em>
+            <b title={activeDeviceLabel(audioInputs, selectedInputId)}>{activeDeviceLabel(audioInputs, selectedInputId)}</b>
+          </span>
+        </div>
+        <div className="room-device">
+          <Tooltip content={isDeafened ? 'Sesi aç' : 'Sesi kapat'} position="top">
+            <button onClick={() => setIsDeafened(!isDeafened)} className={`btn btn-icon ${isDeafened ? 'btn-danger' : 'btn-ghost'}`} style={{ width: 44, height: 44 }}>
+              {isDeafened ? <HeadphoneOff size={18} color="var(--color-danger)" /> : <Headphones size={18} />}
+            </button>
+          </Tooltip>
+          <span className="room-device-copy">
+            <em>Ses çıkışı</em>
+            <b title={activeDeviceLabel(audioOutputs, selectedOutputId)}>{activeDeviceLabel(audioOutputs, selectedOutputId)}</b>
+          </span>
+        </div>
+
+        <div
+          style={{ display: 'flex', alignItems: 'center', gap: 4, height: 44, padding: '0 6px', borderRadius: 12, border: '1px solid var(--border-subtle)', background: 'var(--bg-elevated)' }}
+          title="Odadaki herkesin sesi, aynı oranda"
+        >
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost"
+            style={{ width: 32, height: 32 }}
+            aria-label="Herkesin sesini kıs"
+            onClick={() => setRoomGain(roomGain - 10)}
+          >
+            <Minus size={16} />
           </button>
-        </Tooltip>
-        <Tooltip content={isDeafened ? 'Sesi aç' : 'Sesi kapat'} position="top">
-          <button onClick={() => setIsDeafened(!isDeafened)} className={`btn btn-icon ${isDeafened ? 'btn-danger' : 'btn-ghost'}`} style={{ width: 44, height: 44 }}>
-            {isDeafened ? <HeadphoneOff size={18} color="var(--color-danger)" /> : <Headphones size={18} />}
+          <Volume2 size={15} color="var(--text-secondary)" />
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={roomGain}
+            aria-label="Odadaki herkesin sesi"
+            onChange={(e) => setRoomGain(Number(e.target.value))}
+            style={{ width: 96, accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+          />
+          <span style={{ minWidth: 36, fontSize: 12, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--text-secondary)', textAlign: 'right' }}>{roomGain}%</span>
+          <button
+            type="button"
+            className="btn btn-icon btn-ghost"
+            style={{ width: 32, height: 32 }}
+            aria-label="Herkesin sesini aç"
+            onClick={() => setRoomGain(roomGain + 10)}
+          >
+            <Plus size={16} />
           </button>
-        </Tooltip>
+        </div>
 
         {/* Ekran Paylaşımı Butonu */}
         <Tooltip content={isScreenSharing ? 'Paylaşımı durdur' : 'Ekran paylaş'} position="top">
@@ -567,7 +651,11 @@ function RoomInner({
           </button>
         </Tooltip>
 
-        <button onClick={() => setShowConfirmLeave(true)} className="btn btn-danger" style={{ padding: '10px 20px' }}><PhoneOff size={16} /> Odadan Ayrıl</button>
+        <Tooltip content="Odadan ayrıl" position="top">
+          <button onClick={() => setShowConfirmLeave(true)} className="btn btn-icon btn-danger" aria-label="Odadan ayrıl" style={{ width: 44, height: 44 }}>
+            <PhoneOff size={16} />
+          </button>
+        </Tooltip>
 
         <div ref={deviceSettingsRef} style={{ position: 'relative' }}>
           <button onClick={() => { setShowDeviceSettings(!showDeviceSettings); if (!showDeviceSettings) refreshDevices(); }} className="btn btn-icon btn-ghost" style={{ width: 44, height: 44 }}><Settings size={18} /></button>
@@ -679,6 +767,7 @@ function RoomInner({
             currentUserMember={userMember}
             currentUserEmail={session?.user?.email}
             currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
+            portrait={roomPortraits[contextMenu.participant.identity]}
             steamPresence={steamPresences[contextMenu.participant.identity] || null}
             onVolumeChange={(vol) => setParticipantVolume(contextMenu.participant.identity, vol)}
             onKick={() => kickParticipant(contextMenu.participant.identity)}
@@ -692,8 +781,9 @@ function RoomInner({
   );
 }
 
-function ParticipantTile({ participant, currentVolume, steamPresence, onContextMenu }: {
+function ParticipantTile({ participant, portrait, currentVolume, steamPresence, onContextMenu }: {
   participant: any;
+  portrait?: import('@/components/ui/UserAvatar').AvatarPortrait;
   currentVolume: number;
   steamPresence?: any;
   onContextMenu: (e: React.MouseEvent, p: any) => void;
@@ -727,8 +817,8 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
       className="participant-tile"
     >
       <div style={{ position: 'relative', marginBottom: 10 }}>
-        <div style={{ width: 52, height: 52, borderRadius: '50%', background: isLocal ? 'var(--accent-warm)' : 'var(--accent-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem', fontWeight: 800, color: '#0c0a09' }}>
-          {getInitials(participant.name || participant.identity || '?')}
+        <div style={{ width: 68, height: 68, borderRadius: '50%', overflow: 'hidden', display: 'flex' }}>
+          <UserAvatar seed={participant.identity || participant.name || '?'} portrait={portrait} size={68} />
         </div>
         {isScreenSharing && (
           <div style={{ position: 'absolute', top: -4, left: -4, width: 20, height: 20, borderRadius: '50%', background: '#f59e0b', border: '2px solid var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 8px rgba(245,158,11,0.6)' }}>
@@ -787,6 +877,48 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
 
 
 
+function activeDeviceLabel(devices: MediaDeviceInfo[], selectedId: string) {
+  const id = selectedId || devices[0]?.deviceId || '';
+  const found = devices.find((device) => device.deviceId === id);
+  const label = found?.label?.trim();
+  if (!label) return 'Varsayılan cihaz';
+  return label.replace(/\s*\(Default\)\s*$/i, '').replace(/\s*Varsayılan\s*-\s*/i, '').trim();
+}
+
+function linkifyText(text: string, keyPrefix: string) {
+  const re = /((https?:\/\/|www\.)[^\s<]+)/gi;
+  const nodes: React.ReactNode[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let n = 0;
+  while ((match = re.exec(text))) {
+    if (match.index > last) nodes.push(text.slice(last, match.index));
+    let url = match[1];
+    let trail = '';
+    while (/[.,!?;:)\]}>]$/.test(url)) {
+      trail = url.slice(-1) + trail;
+      url = url.slice(0, -1);
+    }
+    const href = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+    nodes.push(
+      <a
+        key={`${keyPrefix}-link-${n++}`}
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="room-msg-link"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {url}
+      </a>
+    );
+    if (trail) nodes.push(trail);
+    last = match.index + match[0].length;
+  }
+  if (last < text.length) nodes.push(text.slice(last));
+  return nodes.length ? nodes : [text];
+}
+
 function formatChatContent(content: string) {
   const parts = content.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, i) => {
@@ -796,7 +928,7 @@ function formatChatContent(content: string) {
     if (part.startsWith('`') && part.endsWith('`')) {
       return <code key={i} className="music-chat-code">{part.slice(1, -1)}</code>;
     }
-    return <React.Fragment key={i}>{part}</React.Fragment>;
+    return <React.Fragment key={i}>{linkifyText(part, String(i))}</React.Fragment>;
   });
 }
 
@@ -842,13 +974,15 @@ function RoomChat({
   participantName,
   userRole,
   userEmail,
-  userId
+  userId,
+  portraits,
 }: {
   roomId: string;
   participantName: string;
   userRole?: string;
   userEmail?: string | null;
   userId?: string | null;
+  portraits: Record<string, AvatarPortrait>;
 }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [input, setInput] = useState('');
@@ -856,6 +990,19 @@ function RoomChat({
   const [upload, setUpload] = useState<{ name: string; kind: string; preview?: string; index: number; total: number; pct: number } | null>(null);
   const [pending, setPending] = useState<{ id: string; file: File; preview?: string }[]>([]);
   const [dragOver, setDragOver] = useState(false);
+  const [copyMenu, setCopyMenu] = useState<{ x: number; y: number; text: string } | null>(null);
+
+  useEffect(() => {
+    if (!copyMenu) return;
+    const close = () => setCopyMenu(null);
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('click', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [copyMenu]);
   const bottomRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pendingRef = useRef(pending);
@@ -1123,6 +1270,11 @@ function RoomChat({
               <article
                 className={`room-msg ${isMe ? 'own' : ''} ${isBot ? 'bot' : ''} ${grouped ? 'grouped' : ''} ${isSelected ? 'selected' : ''} ${selectionMode ? 'picking' : ''}`}
                 onClick={() => { if (selectionMode) toggleSelect(msg.id); }}
+                onContextMenu={(e) => {
+                  if (selectionMode || !msg.content?.trim()) return;
+                  e.preventDefault();
+                  setCopyMenu({ x: e.clientX, y: e.clientY, text: msg.content });
+                }}
               >
                 {selectionMode && (
                   <span className={`room-msg-check ${isSelected ? 'on' : ''}`}>
@@ -1130,7 +1282,7 @@ function RoomChat({
                   </span>
                 )}
                 <span className={`room-msg-ava ${isBot ? 'bot' : ''} ${grouped ? 'ghost' : ''}`}>
-                  {grouped ? '' : isBot ? '♪' : getInitials(msg.senderName || '?')}
+                  {grouped ? '' : isBot ? '♪' : <UserAvatar seed={msg.senderId || msg.senderName || '?'} portrait={portraits[msg.senderId]} />}
                 </span>
                 <div className="room-msg-main">
                   {!grouped && (
@@ -1250,6 +1402,25 @@ function RoomChat({
         </button>
       </div>
       {dragOver && !sending && <div className="room-chat-drop">Dosyayı bırak · en fazla 30 MB</div>}
+      {copyMenu && (
+        <div className="room-msg-copy" style={{ left: copyMenu.x, top: copyMenu.y }} role="menu">
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(copyMenu.text);
+                toast.success('Mesaj kopyalandı');
+              } catch {
+                toast.error('Kopyalanamadı');
+              }
+              setCopyMenu(null);
+            }}
+          >
+            <Copy size={14} /> Kopyala
+          </button>
+          <button type="button" onClick={() => setCopyMenu(null)}>Kapat</button>
+        </div>
+      )}
       {upload && (
         <div className="room-chat-upload" role="status" aria-live="polite">
           <div className="room-chat-upload-card">

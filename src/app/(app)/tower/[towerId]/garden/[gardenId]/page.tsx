@@ -15,7 +15,8 @@ import {
   Info, CheckSquare, Square, Check, X
 } from 'lucide-react';
 import Link from 'next/link';
-import { getInitials, formatTimestamp } from '@/lib/utils';
+import { formatTimestamp } from '@/lib/utils';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useTower } from '@/providers/TowerProvider';
 import { isSuper, getRoleColor, hasPermission } from '@/lib/roles';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
@@ -344,7 +345,7 @@ export default function GardenPage() {
                         color: '#000',
                         cursor: 'pointer'
                       }}>
-                        {getInitials(msg.senderName)}
+                        <UserAvatar seed={msg.senderId || msg.senderName} size={36} />
                       </div>
                     </Link>
                   )}

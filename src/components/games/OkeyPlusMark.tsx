@@ -2,24 +2,24 @@
 
 import { useId } from 'react';
 
-/** 101 Okey Plus simgesi — mavi/teal zemin üzerine altın 101 */
+/** 101Kule simgesi — marka kırmızısı zemin, açık 101. */
 export function OkeyPlusMark({ className }: { className?: string }) {
   const id = useId().replace(/:/g, '');
   const bg = `${id}-bg`;
-  const gold = `${id}-gold`;
+  const face = `${id}-face`;
 
   return (
     <svg className={className} viewBox="0 0 80 80" aria-hidden>
       <defs>
         <radialGradient id={bg} cx="38%" cy="32%" r="75%">
-          <stop offset="0%" stopColor="#1e9bb8" />
-          <stop offset="45%" stopColor="#0d7a9a" />
-          <stop offset="100%" stopColor="#045570" />
+          <stop offset="0%" stopColor="#ff5c5c" />
+          <stop offset="46%" stopColor="#f91515" />
+          <stop offset="100%" stopColor="#7a0909" />
         </radialGradient>
-        <linearGradient id={gold} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#ffe97a" />
-          <stop offset="50%" stopColor="#f0c040" />
-          <stop offset="100%" stopColor="#c88a10" />
+        <linearGradient id={face} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#fff8dc" />
+          <stop offset="55%" stopColor="#ffe7a3" />
+          <stop offset="100%" stopColor="#f0c36a" />
         </linearGradient>
       </defs>
 
@@ -30,8 +30,8 @@ export function OkeyPlusMark({ className }: { className?: string }) {
 
       {/* 101 yazısı */}
       <g
-        fill={`url(#${gold})`}
-        stroke="#7a4800"
+        fill={`url(#${face})`}
+        stroke="#5c0707"
         strokeWidth="2"
         strokeLinejoin="round"
         paintOrder="stroke fill"
@@ -48,8 +48,8 @@ export function OkeyPlusMark({ className }: { className?: string }) {
       </g>
 
       {/* KULE şeridi */}
-      <rect x="0" y="56" width="80" height="18" rx="0" fill="#c62828" />
-      <rect x="0" y="56" width="80" height="3" fill="#ef5350" opacity="0.5" />
+      <rect x="0" y="56" width="80" height="18" rx="0" fill="#5c0707" />
+      <rect x="0" y="56" width="80" height="3" fill="#ff8a8a" opacity="0.55" />
       <text
         x="40" y="70"
         textAnchor="middle"

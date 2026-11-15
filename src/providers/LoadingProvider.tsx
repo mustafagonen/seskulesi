@@ -22,7 +22,7 @@ interface LoadingContextType {
 const LoadingContext = createContext<LoadingContextType | undefined>(undefined);
 
 /** Katman göz kırpması yapmasın diye en az bu kadar görünür kalır */
-const MIN_VISIBLE_MS = 280;
+const MIN_VISIBLE_MS = 0;
 /** hideOnRouteChange için emniyet süresi */
 const ROUTE_FALLBACK_MS = 1500;
 

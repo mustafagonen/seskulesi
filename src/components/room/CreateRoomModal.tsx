@@ -6,6 +6,7 @@ import { motion } from 'framer-motion';
 import { collection, addDoc, doc, setDoc, updateDoc, serverTimestamp, getDocs, query, where, increment } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { generateRoomId } from '@/lib/utils';
+import { pickCsMap } from '@/lib/cs-maps';
 import { Globe, Lock, Info, ShieldAlert, Headphones } from 'lucide-react';
 import { isPremiumUser } from '@/lib/roles';
 import { useSession } from 'next-auth/react';
@@ -34,6 +35,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
   const [isRoomPublic, setIsRoomPublic] = useState(editRoom ? editRoom.isPublic : isTowerPublic);
   const [creating, setCreating] = useState(false);
   const [roomCount, setRoomCount] = useState(0);
+  const [usedMaps, setUsedMaps] = useState<string[]>([]);
   const [checkingLimit, setCheckingLimit] = useState(true);
 
   const isPremium = useMemo(() => isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium), [session?.user?.email]);
@@ -46,6 +48,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
         const q = query(collection(db, 'rooms'), where('towerId', '==', towerId));
         const snap = await getDocs(q);
         setRoomCount(snap.size);
+        setUsedMaps(snap.docs.map((d) => String(d.data().mapTheme || '')).filter(Boolean));
       } catch (err) {
         console.error('Room limit check error:', err);
       } finally {
@@ -117,6 +120,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
           maxParticipants,
           isPublic: finalIsPublic,
           isQuickRoom: false,
+          mapTheme: pickCsMap(usedMaps),
           activeParticipants: 0,
           tags: tagList,
         });
@@ -160,8 +164,8 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
         justifyContent: 'center',
         padding: 24,
         background: 'rgba(0,0,0,0.65)',
-        backdropFilter: 'blur(6px)',
-        WebkitBackdropFilter: 'blur(6px)',
+
+
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
@@ -180,7 +184,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
           position: 'relative',
           overflow: 'hidden',
-          willChange: 'transform, opacity',
+
           transform: 'translateZ(0)',
         }}
         role="dialog"

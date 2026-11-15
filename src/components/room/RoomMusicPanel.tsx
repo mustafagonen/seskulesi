@@ -28,7 +28,7 @@ export function RoomMusicPanel() {
   const {
     roomId, state, sendCommand, unlocked, unlock,
     localVolume, setLocalVolume, localMuted, setLocalMuted, canMuteAll,
-    playerMuted, playerVolume, onTrackEnded,
+    playerMuted, playerVolume, onTrackEnded, serverNow,
   } = useMusic();
   const [tick, setTick] = useState(0);
 
@@ -41,7 +41,7 @@ export function RoomMusicPanel() {
 
   if (!state.current && state.queue.length === 0) return null;
 
-  const pos = elapsedSeconds(state);
+  const pos = elapsedSeconds(state, serverNow());
   void tick;
   const dur = state.current?.durationSec || 0;
   const pct = dur > 0 ? Math.min(100, (pos / dur) * 100) : 0;
@@ -65,6 +65,7 @@ export function RoomMusicPanel() {
                   muted={playerMuted}
                   volume={playerVolume}
                   onEnded={onTrackEnded}
+                  serverNow={serverNow}
                 />
               )}
               {state.current.thumbnail && (

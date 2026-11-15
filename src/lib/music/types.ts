@@ -58,6 +58,7 @@ export function emptyMusicState(): MusicState {
   };
 }
 
+/** `now` sunucu saati olmalı. İstemci kendi Date.now() değerini verirse saat kayması kadar kayar. */
 export function elapsedSeconds(state: MusicState, now = Date.now()): number {
   if (!state.current) return 0;
   if (state.paused) return Math.max(0, state.pausedAtSec);

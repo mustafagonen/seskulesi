@@ -30,7 +30,11 @@ export function syncRack(prev: (string | null)[], hand: Tile[], indicator?: Tile
     return next;
   }
   for (const tile of incoming) {
-    const at = next.findIndex((id) => id == null);
+    const last = next.reduce((acc, id, i) => (id ? i : acc), -1);
+    const after = last + 1;
+    const at = after < next.length && next[after] == null
+      ? after
+      : next.findIndex((id) => id == null);
     if (at >= 0) next[at] = tile.id;
   }
   return next;

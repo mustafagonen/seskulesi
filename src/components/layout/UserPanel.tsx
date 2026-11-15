@@ -14,7 +14,7 @@ import { useTower } from '@/providers/TowerProvider';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
 import { useTowerData } from '@/hooks/useTowerData';
-import { getInitials } from '@/lib/utils';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { getRoleColor, getRoleLabel, isPremiumUser } from '@/lib/roles';
 import { updateUserStatus } from '@/lib/user';
 import Tooltip from '@/components/ui/Tooltip';
@@ -49,7 +49,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { activeTowerId } = useTower();
-  const { tower, rooms, userMember } = useTowerData(activeTowerId);
+  const { rooms, userMember } = useTowerData(activeTowerId);
   const { showLoading, hideLoading } = useLoading();
   const {
     activeRoomId, participants, isMuted, setIsMuted, isDeafened, setIsDeafened, leaveRoom,
@@ -133,7 +133,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
   const showVoiceControls = !!activeRoomId && (!onRoomPage || isStack);
   const activeRoom = activeRoomId ? rooms.find(r => r.id === activeRoomId) : undefined;
 
-  const accent = tower?.bannerColor || 'var(--accent-primary)';
+  const accent = 'var(--accent-primary)';
   const statusColor = userIsSpeaking ? '#22D3EE' : STATUS_META[status].color;
   const statusLabel = userIsSpeaking ? 'Konuşuyor' : STATUS_META[status].label;
   const role = userMember?.role || 'cadet';
@@ -168,7 +168,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
         <div className="bottom-bar-group bottom-bar-user">
           <Link href="/profile" className="bottom-bar-identity" style={{ ['--tower-color' as string]: accent }}>
             <span className="bottom-bar-avatar">
-              {getInitials(displayName)}
+              <UserAvatar seed={userId || displayName} />
               <span className="bottom-bar-status-dot" style={{ background: statusColor, boxShadow: `0 0 6px ${statusColor}AA` }} />
             </span>
             <span className="bottom-bar-identity-text">
@@ -266,7 +266,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
         title={displayName}
       >
         <span className="rail-user-avatar">
-          {getInitials(displayName)}
+          <UserAvatar seed={userId || displayName} />
         </span>
         <span className="rail-user-status-label" style={{ color: statusColor }}>{statusLabel}</span>
       </button>
@@ -284,7 +284,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
             transition={{ duration: 0.16, ease: [0.4, 0, 0.2, 1] }}
           >
             <Link href="/profile" className="rail-user-menu-head" onClick={() => setMenuPos(null)}>
-              <span className="rail-user-menu-avatar">{getInitials(displayName)}</span>
+              <span className="rail-user-menu-avatar"><UserAvatar seed={userId || displayName} /></span>
               <span className="rail-user-menu-identity">
                 <span className="rail-user-menu-name">
                   {displayName}

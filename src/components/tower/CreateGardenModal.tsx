@@ -73,8 +73,8 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
         justifyContent: 'center',
         padding: '24px',
         backgroundColor: 'rgba(0,0,0,0.7)',
-        backdropFilter: 'blur(6px)',
-        WebkitBackdropFilter: 'blur(6px)',
+
+
       }}
     >
       <motion.div
@@ -92,7 +92,7 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
           overflow: 'hidden',
           backgroundColor: 'var(--bg-surface)',
           boxShadow: '0 24px 64px rgba(0, 0, 0, 0.6)',
-          willChange: 'transform, opacity',
+
           transform: 'translateZ(0)',
         }}
       >
@@ -229,7 +229,7 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
             position: 'absolute',
             inset: 0,
             background: 'rgba(0,0,0,0.8)',
-            backdropFilter: 'blur(4px)',
+
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',

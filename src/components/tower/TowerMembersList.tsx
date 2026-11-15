@@ -5,7 +5,7 @@ import { collection, query, where, onSnapshot, doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import Link from 'next/link';
 import { getRoleColor, getRoleLabel, isSuper } from '@/lib/roles';
-import { getInitials } from '@/lib/utils';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { Shield, Users, User, Scroll, Gavel } from 'lucide-react';
 import type { TowerRole } from '@/types';
 
@@ -188,12 +188,11 @@ function MemberItem({ member, roleKey }: { member: any, roleKey: TowerRole }) {
             >
                 <div style={{ position: 'relative' }}>
                     <div style={{
-                        width: 40, height: 40, borderRadius: '12px',
-                        background: 'var(--bg-surface)', border: `2px solid ${getRoleColor(roleKey, member.email)}`,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        color: getRoleColor(roleKey, member.email), fontWeight: 800, fontSize: 13
+                        width: 40, height: 40, borderRadius: '12px', overflow: 'hidden',
+                        border: `2px solid ${getRoleColor(roleKey, member.email)}`,
+                        display: 'flex',
                     }}>
-                        {getInitials(member.nickname || member.displayName || member.name || member.email || '?')}
+                        <UserAvatar seed={member.userId || member.email || member.nickname || '?'} size={40} />
                     </div>
                     {/* Status Dot */}
                     <div 

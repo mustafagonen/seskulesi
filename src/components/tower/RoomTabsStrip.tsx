@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { AnimatePresence } from 'framer-motion';
 import { Headphones, MessagesSquare, Plus, Lock, Leaf } from 'lucide-react';
+import { UserAvatar, avatarById, ensureVisitAvatar } from '@/components/ui/UserAvatar';
 import { useTower } from '@/providers/TowerProvider';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
@@ -18,7 +19,6 @@ import { RoomContextMenu } from '@/components/room/RoomContextMenu';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
 import { CreateGardenModal } from '@/components/tower/CreateGardenModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
-import { getInitials } from '@/lib/utils';
 import type { InnerGarden, Room, RoomPresence } from '@/types';
 
 interface RoomTabsStripProps {
@@ -82,13 +82,15 @@ export function RoomTabsStrip({ towerId, mode, activeId, rightSlot }: RoomTabsSt
     router.push(`/room/${next}`);
   };
 
-  const accent = mode === 'voice' ? 'var(--accent-primary)' : '#10B981';
+  const accent = 'var(--accent-primary)';
 
   return (
     <div className="room-tabs" style={{ ['--tabs-accent' as string]: accent }}>
       <div className="room-tabs-title">
-        {mode === 'voice' ? <Headphones size={15} /> : <MessagesSquare size={15} />}
-        <span>{mode === 'voice' ? 'Sesli Odalar' : 'Metin Odaları'}</span>
+        <span className="room-tab-icon">
+          {mode === 'voice' ? <Headphones size={15} /> : <MessagesSquare size={15} />}
+        </span>
+        <span className="room-tabs-title-label">{mode === 'voice' ? 'Sesli Odalar' : 'Metin Odaları'}</span>
       </div>
 
       <div className="room-tabs-scroll no-scrollbar">
@@ -128,9 +130,14 @@ export function RoomTabsStrip({ towerId, mode, activeId, rightSlot }: RoomTabsSt
                 <span className="room-tab-people" aria-label={`${count} katılımcı`}>
                   {people.slice(0, 3).map(p => (
                     <span key={p.userId} className={`room-tab-person ${p.isSpeaking ? 'speaking' : ''}`} title={p.name}>
-                      {p.photoURL
-                        ? <img src={p.photoURL} alt="" />
-                        : getInitials(p.name || '?')}
+                      <UserAvatar
+                        seed={p.userId || p.name || '?'}
+                        portrait={
+                          p.userId === (session?.user?.id || session?.user?.email) && activeRoomId === room.id
+                            ? avatarById(ensureVisitAvatar(room.id, p.userId))
+                            : (p.avatarId ? avatarById(p.avatarId) : undefined)
+                        }
+                      />
                     </span>
                   ))}
                   {count > 3 && <span className="room-tab-person more">+{count - 3}</span>}

@@ -124,6 +124,11 @@ function rushTurn(state: OkeyPlusState): OkeyPlusState {
   const actor = state.seats[acting];
   if (!actor || state.phase !== 'playing') return state;
 
+  if (state.drewFromDiscard && !state.opened[acting]) {
+    const back = releaseTakenDiscard(state);
+    return { ...back, turnDeadline: deadlineFor(actor) };
+  }
+
   if (!state.mustDiscard) {
     if (!state.pile.length) return finishHand(state, null);
     return applyAction(state, { type: 'drawPile' }, actor.userId);
@@ -286,7 +291,7 @@ export function applyAction(state: OkeyPlusState, action: OkeyPlusAction, actorI
   if (seat < 0) throw new Error('Bu masada yerin yok.');
 
   // Bot adına da hareket edebilir (runBot için)
-  const acting = (action.type === 'discard' || action.type === 'drawPile' || action.type === 'takeDiscard' || action.type === 'open' || action.type === 'attach')
+  const acting = (action.type === 'discard' || action.type === 'drawPile' || action.type === 'takeDiscard' || action.type === 'returnDiscard' || action.type === 'open' || action.type === 'attach')
     ? (state.seats[state.turn].type === 'bot' ? state.turn : seat)
     : seat;
 
@@ -302,7 +307,8 @@ export function applyAction(state: OkeyPlusState, action: OkeyPlusAction, actorI
     return {
       ...state, pile, hands,
       mustDiscard: true, drewFromDiscard: false, lastDrawnId: tile.id,
-      lastText: `${state.seats[acting].name} desteden çekti.`,
+      turnDeadline: deadlineFor(state.seats[acting]),
+      lastText: `${state.seats[acting].name} desteden çekti. Şimdi bir taş at.`,
       version: state.version + 1,
     };
   }
@@ -313,11 +319,14 @@ export function applyAction(state: OkeyPlusState, action: OkeyPlusAction, actorI
     if (state.opened[acting]) throw new Error('Açtıktan sonra atılan taş alınmaz.');
     const top = state.discard[state.discard.length - 1];
     if (!top) throw new Error('Atılan taş yok.');
-    // Sadece bu taşla açılabiliyorsa alınabilir
     const trial = [...state.hands[acting], top];
     const series = findAutoMelds(trial, state.indicator, 'series');
     const pairs = findAutoMelds(trial, state.indicator, 'pairs');
-    if (!canOpen(series, state.indicator, 'series') && !canOpen(pairs, state.indicator, 'pairs')) {
+    const uses = (groups: Tile[][]) => groups.some((g) => g.some((t) => t.id === top.id));
+    if (
+      !(canOpen(series, state.indicator, 'series') && uses(series)) &&
+      !(canOpen(pairs, state.indicator, 'pairs') && uses(pairs))
+    ) {
       throw new Error('Bu taşla açılamaz. Desteden çek.');
     }
     const hands = cloneHands(state.hands);
@@ -326,9 +335,16 @@ export function applyAction(state: OkeyPlusState, action: OkeyPlusAction, actorI
       ...state,
       discard: state.discard.slice(0, -1),
       hands, mustDiscard: true, drewFromDiscard: true, lastDrawnId: top.id,
-      lastText: `${state.seats[acting].name} atılan taşı aldı.`,
+      turnDeadline: deadlineFor(state.seats[acting]),
+      lastText: `${state.seats[acting].name} atılan taşı aldı. Bu taşla açmalısın.`,
       version: state.version + 1,
     };
+  }
+
+  if (action.type === 'returnDiscard') {
+    if (!state.drewFromDiscard || state.opened[acting]) throw new Error('Geri bırakılacak taş yok.');
+    const back = releaseTakenDiscard(state);
+    return { ...back, turnDeadline: deadlineFor(state.seats[acting]) };
   }
 
   /* open */

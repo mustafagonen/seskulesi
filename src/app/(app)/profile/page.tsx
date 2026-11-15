@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { 
   User, Headphones, Monitor, Save, ShieldCheck, 
   LogOut, Hash, Mail, Loader2,
@@ -206,14 +207,11 @@ export default function ProfilePage() {
     <div style={{ padding: '40px 24px', maxWidth: 1000, margin: '0 auto', minHeight: '100%' }}>
       <div style={{ marginBottom: 40, display: 'flex', alignItems: 'center', gap: 24 }}>
         <div style={{ 
-          width: 100, height: 100, borderRadius: 24, 
-          background: 'var(--accent-primary-muted)', 
+          width: 100, height: 100, borderRadius: 24, overflow: 'hidden',
           border: '3px solid var(--accent-primary)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 32, fontWeight: 900, color: 'var(--accent-primary)',
-          boxShadow: '0 20px 40px rgba(245,158,11,0.15)'
+          boxShadow: '0 20px 40px rgba(249,21,21,0.15)'
         }}>
-          {(session.user as any).nickname?.[0]?.toUpperCase() || session.user.name?.[0]?.toUpperCase() || '?'}
+          <UserAvatar seed={session.user.id || session.user.email || session.user.name || '?'} size={100} />
         </div>
         <div>
           <h1 style={{ fontSize: 32, fontWeight: 900, marginBottom: 4 }}>Profil Ayarları</h1>
@@ -755,7 +753,7 @@ export default function ProfilePage() {
                               padding: '3px 8px',
                               borderRadius: 6,
                               background: 'rgba(0,0,0,0.75)',
-                              backdropFilter: 'blur(8px)',
+
                               color: '#10B981',
                               fontSize: 11,
                               fontWeight: 800,

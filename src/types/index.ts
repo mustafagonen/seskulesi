@@ -13,7 +13,9 @@ export interface Tower {
   memberCount?: number;
   isPublic: boolean;
   tags: string[];
-  bannerColor?: string; // Random or selected color for UI card
+  bannerColor?: string; // Eski tek renk; primaryColor yoksa onun yerine kullanılır
+  primaryColor?: string;
+  secondaryColor?: string;
 }
 
 export interface UserProfile {
@@ -43,6 +45,7 @@ export interface Room {
   maxParticipants: number;
   isPublic: boolean; // Heritage or individual
   isQuickRoom: boolean;
+  mapTheme?: string;
   activeParticipants: number;
   tags: string[];
   expiresAt?: Timestamp;
@@ -113,10 +116,12 @@ export interface SteamGamePresence {
   serverIp?: string;
   personaName?: string;
   profileUrl?: string;
+  steamId64?: string;
   richPresenceText?: string;
   score?: string;
   stateMessage?: string;
   lastUpdated?: number;
+  recentGames?: { appId: string; name: string; hoursTwoWeeks?: string; hoursTotal?: string }[];
 }
 
 export interface UserSettings {
@@ -131,6 +136,8 @@ export interface UserSettings {
   preferredInputId?: string;
   preferredOutputId?: string;
   participantVolumes?: Record<string, number>;
+  /** Odadaki herkesin sesine uygulanan ortak çarpan. 100 kişisel seviyeleri olduğu gibi bırakır. */
+  roomGain?: number;
   steamId?: string;
   showSteamPresence?: boolean;
   steamPresence?: SteamGamePresence;
@@ -187,6 +194,7 @@ export interface RoomPresence {
   userId: string;
   name: string;
   photoURL?: string;
+  avatarId?: string;
   isMuted: boolean;
   isSpeaking: boolean;
   lastSeen: Timestamp;

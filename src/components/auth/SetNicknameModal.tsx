@@ -124,8 +124,8 @@ export default function SetNicknameModal() {
         position: 'fixed',
         top: 0, left: 0, right: 0, bottom: 0,
         background: 'rgba(5, 5, 5, 0.92)',
-        backdropFilter: 'blur(8px)',
-        WebkitBackdropFilter: 'blur(8px)',
+
+
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -150,7 +150,7 @@ export default function SetNicknameModal() {
           flexDirection: 'column',
           alignItems: 'center',
           textAlign: 'center',
-          willChange: 'transform, opacity',
+
           transform: 'translateZ(0)',
         }}
       >

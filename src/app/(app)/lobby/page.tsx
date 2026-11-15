@@ -50,9 +50,9 @@ export default function LobbyPage() {
     const unsub = onSnapshot(q, {
       next: (snap) => {
         const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as Tower[];
-        // Sort in memory by createdAt desc
+        // İlk kurulan kule en başta
         const sorted = data.sort((a, b) => 
-          (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
+          (a.createdAt?.toMillis?.() || 0) - (b.createdAt?.toMillis?.() || 0)
         );
         setTowers(sorted);
         setLoading(false);
@@ -92,8 +92,7 @@ export default function LobbyPage() {
           justifyContent: 'space-between',
           gap: 16,
           flexWrap: 'wrap',
-          background: 'rgba(12, 10, 9, 0.8)',
-          backdropFilter: 'blur(12px)',
+          background: 'var(--bg-primary)',
           position: 'sticky',
           top: 0,
           zIndex: 10
@@ -166,7 +165,7 @@ export default function LobbyPage() {
           </div>
           <div className="my-towers-list no-scrollbar">
             {joinedTowers.map((tower) => {
-              const color = tower.bannerColor || 'var(--accent-primary)';
+              const color = 'var(--accent-primary)';
               return (
                 <div
                   key={tower.id}
