@@ -1,5 +1,4 @@
 import { Suspense } from 'react';
-import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
@@ -9,6 +8,13 @@ import { ThemeToggle } from '@/components/ui/ThemeToggle';
 import { WaveVisualizer } from '@/components/landing/WaveVisualizer';
 import { NavSessionActions, HeroSessionActions, BottomSessionActions } from '@/components/landing/HomeSessionActions';
 
+const brandWord = {
+  background: 'linear-gradient(135deg, #f91515 0%, #ff5c5c 50%, #d10e0e 100%)',
+  WebkitBackgroundClip: 'text',
+  WebkitTextFillColor: 'transparent',
+  backgroundClip: 'text',
+} as const;
+
 export default async function LandingPage() {
   const session = await getServerSession(authOptions);
   if (session) {
@@ -17,7 +23,6 @@ export default async function LandingPage() {
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-primary)' }}>
-      {/* ===== NAVBAR ===== */}
       <nav
         className="glass"
         style={{
@@ -43,7 +48,6 @@ export default async function LandingPage() {
         </div>
       </nav>
 
-      {/* ===== HERO ===== */}
       <section
         style={{
           position: 'relative',
@@ -57,30 +61,27 @@ export default async function LandingPage() {
           justifyContent: 'center',
         }}
       >
-        {/* Arkaplan gece efekti */}
         <div
           aria-hidden="true"
           style={{
             position: 'absolute',
             inset: 0,
             background: `
-              radial-gradient(ellipse 80% 60% at 50% 100%, rgba(245, 158, 11, 0.12) 0%, transparent 70%),
-              radial-gradient(ellipse 60% 40% at 20% 50%, rgba(245, 158, 11, 0.06) 0%, transparent 60%),
-              radial-gradient(ellipse 60% 40% at 80% 50%, rgba(249, 115, 22, 0.05) 0%, transparent 60%)
+              radial-gradient(ellipse 80% 60% at 50% 100%, rgba(249, 21, 21, 0.12) 0%, transparent 70%),
+              radial-gradient(ellipse 60% 40% at 20% 50%, rgba(249, 21, 21, 0.06) 0%, transparent 60%),
+              radial-gradient(ellipse 60% 40% at 80% 50%, rgba(249, 21, 21, 0.05) 0%, transparent 60%)
             `,
             pointerEvents: 'none',
           }}
         />
 
-        {/* Badge */}
         <div className="animate-fade-in" style={{ marginBottom: 24 }}>
           <span className="badge" style={{ fontSize: 13, padding: '6px 14px' }}>
             <Star size={12} />
-            Türkiye'nin Yerli Sesli Sohbet Platformu
+            Türkiye&apos;nin Yerli Sesli Sohbet Platformu
           </span>
         </div>
 
-        {/* Başlık */}
         <div className="animate-fade-in-up" style={{ animationDelay: '0.1s' }}>
           <h1
             style={{
@@ -93,22 +94,12 @@ export default async function LandingPage() {
             }}
           >
             <span style={{ color: 'var(--text-primary)' }}>Sesin </span>
-            <span
-              style={{
-                background: 'linear-gradient(135deg, #f59e0b 0%, #fbbf24 40%, #f97316 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                backgroundClip: 'text',
-              }}
-            >
-              Yükseldiği
-            </span>
+            <span style={brandWord}>Yükseldiği</span>
             <br />
             <span style={{ color: 'var(--text-primary)' }}>Yer</span>
           </h1>
         </div>
 
-        {/* Alt başlık */}
         <div className="animate-fade-in-up" style={{ animationDelay: '0.2s', marginBottom: 40 }}>
           <p
             style={{
@@ -119,29 +110,20 @@ export default async function LandingPage() {
             }}
           >
             Yüksek kaliteli sesli sohbet, gürültü bastırma teknolojisi
-            ve anlık oda oluşturmayla Türkiye'nin en iyi sesli sohbet deneyimini yaşa.
+            ve anlık oda oluşturmayla Türkiye&apos;nin en iyi sesli sohbet deneyimini yaşa.
           </p>
         </div>
 
-        {/* CTA Butonları (Optimized for Speed) */}
-        <div
-          className="animate-fade-in-up"
-          style={{
-            animationDelay: '0.3s',
-            marginBottom: 56,
-          }}
-        >
+        <div className="animate-fade-in-up" style={{ animationDelay: '0.3s', marginBottom: 56 }}>
           <Suspense fallback={<div className="h-12 w-64 animate-pulse bg-surface rounded-lg mx-auto" />}>
             <HeroSessionActions />
           </Suspense>
         </div>
 
-        {/* Wave Visualizer */}
         <div className="animate-fade-in-up" style={{ animationDelay: '0.4s' }}>
           <WaveVisualizer />
         </div>
 
-        {/* İstatistikler */}
         <div
           className="animate-fade-in-up"
           style={{
@@ -178,15 +160,7 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      {/* ===== ÖZELLIKLER ===== */}
-      <section
-        id="ozellikler"
-        style={{
-          padding: '80px 24px',
-          maxWidth: 1200,
-          margin: '0 auto',
-        }}
-      >
+      <section id="ozellikler" style={{ padding: '80px 24px', maxWidth: 1200, margin: '0 auto' }}>
         <div style={{ textAlign: 'center', marginBottom: 56 }}>
           <h2
             style={{
@@ -196,37 +170,21 @@ export default async function LandingPage() {
               marginBottom: 16,
             }}
           >
-            Discord'un Yapamadığını{' '}
-            <span
-              style={{
-                background: 'linear-gradient(135deg, #f59e0b, #f97316)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-                backgroundClip: 'text',
-              }}
-            >
-              Biz Yapıyoruz
-            </span>
+            Discord&apos;un Yapamadığını{' '}
+            <span style={brandWord}>Biz Yapıyoruz</span>
           </h2>
           <p style={{ color: 'var(--text-secondary)', maxWidth: 560, margin: '0 auto' }}>
             Sesli sohbetin gerçekten nasıl olması gerektiğini yeniden tasarladık.
           </p>
         </div>
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-            gap: 20,
-          }}
-        >
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 20 }}>
           {features.map((feat, i) => (
             <FeatureCard key={feat.title} feature={feat} index={i} />
           ))}
         </div>
       </section>
 
-      {/* ===== NASIL ÇALIŞIR ===== */}
       <section
         style={{
           padding: '80px 24px',
@@ -250,13 +208,7 @@ export default async function LandingPage() {
             Hesap açmana gerek yok. Hemen başla, istersen sonra kayıt ol.
           </p>
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
-              gap: 32,
-            }}
-          >
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 32 }}>
             {steps.map((step, i) => (
               <div key={step.title} className="animate-fade-in-up" style={{ animationDelay: `${i * 0.1}s` }}>
                 <div
@@ -278,14 +230,7 @@ export default async function LandingPage() {
                 >
                   {i + 1}
                 </div>
-                <h3
-                  style={{
-                    fontFamily: 'Outfit, sans-serif',
-                    fontSize: '1.1rem',
-                    fontWeight: 700,
-                    marginBottom: 8,
-                  }}
-                >
+                <h3 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.1rem', fontWeight: 700, marginBottom: 8 }}>
                   {step.title}
                 </h3>
                 <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.6 }}>
@@ -297,21 +242,13 @@ export default async function LandingPage() {
         </div>
       </section>
 
-      {/* ===== CTA BOTTOM ===== */}
-      <section
-        style={{
-          padding: '80px 24px',
-          textAlign: 'center',
-          position: 'relative',
-          overflow: 'hidden',
-        }}
-      >
+      <section style={{ padding: '80px 24px', textAlign: 'center', position: 'relative', overflow: 'hidden' }}>
         <div
           aria-hidden="true"
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'radial-gradient(ellipse 70% 80% at 50% 50%, rgba(245, 158, 11, 0.08) 0%, transparent 70%)',
+            background: 'radial-gradient(ellipse 70% 80% at 50% 50%, rgba(249, 21, 21, 0.08) 0%, transparent 70%)',
             pointerEvents: 'none',
           }}
         />
@@ -335,14 +272,7 @@ export default async function LandingPage() {
         </Suspense>
       </section>
 
-      {/* ===== FOOTER ===== */}
-      <footer
-        style={{
-          borderTop: '1px solid var(--border-subtle)',
-          padding: '24px',
-          textAlign: 'center',
-        }}
-      >
+      <footer style={{ borderTop: '1px solid var(--border-subtle)', padding: '24px', textAlign: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 16 }}>
           <Logo size="sm" />
           <p style={{ color: 'var(--text-muted)', fontSize: 13 }}>
@@ -355,7 +285,6 @@ export default async function LandingPage() {
   );
 }
 
-// ===== FEATURE CARD =====
 interface Feature {
   icon: LucideIcon;
   title: string;
@@ -363,25 +292,16 @@ interface Feature {
   description: string;
 }
 
-function FeatureCard({
-  feature,
-  index,
-}: {
-  feature: Feature;
-  index: number;
-}) {
+function FeatureCard({ feature, index }: { feature: Feature; index: number }) {
   return (
-    <div
-      className="card animate-fade-in-up"
-      style={{ animationDelay: `${index * 0.1}s` }}
-    >
+    <div className="card animate-fade-in-up" style={{ animationDelay: `${index * 0.1}s` }}>
       <div
         style={{
           width: 44,
           height: 44,
           borderRadius: 12,
           background: 'var(--accent-primary-muted)',
-          border: '1px solid rgba(245, 158, 11, 0.2)',
+          border: '1px solid rgba(249, 21, 21, 0.2)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -398,14 +318,7 @@ function FeatureCard({
         </span>
       )}
 
-      <h3
-        style={{
-          fontFamily: 'Outfit, sans-serif',
-          fontSize: '1.1rem',
-          fontWeight: 700,
-          marginBottom: 8,
-        }}
-      >
+      <h3 style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.1rem', fontWeight: 700, marginBottom: 8 }}>
         {feature.title}
       </h3>
       <p style={{ color: 'var(--text-secondary)', fontSize: 14, lineHeight: 1.65 }}>
@@ -415,7 +328,6 @@ function FeatureCard({
   );
 }
 
-// ===== DATA =====
 const features = [
   {
     icon: Zap,
