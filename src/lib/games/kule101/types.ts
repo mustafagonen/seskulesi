@@ -35,6 +35,8 @@ export interface Kule101State {
   indicator: Tile | null;
   pile: Tile[];
   discard: Tile[];
+  /** discard[i] taşını atan koltuk (eski kayıtlarda olmayabilir). */
+  discardBy: number[];
   hands: Tile[][];
   opened: boolean[];
   openMode: OpenMode[];
@@ -60,6 +62,7 @@ export type Kule101Action =
   | { type: 'meld'; groups: Tile[][] }
   | { type: 'attach'; meldOwner: number; meldId: string; tileId: string; edge?: 'left' | 'right' }
   | { type: 'swap'; meldOwner: number; meldId: string; tileId: string }
+  | { type: 'returnDiscard' }
   | { type: 'autoAttach' }
   | { type: 'nextHand' }
   | { type: 'sit'; name: string }

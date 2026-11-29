@@ -45,6 +45,7 @@ export function emptyLobby(hostId: string, seats: SeatPlayer[]): Kule101State {
     indicator: null,
     pile: [],
     discard: [],
+    discardBy: [],
     hands: [[], [], [], []],
     opened: [false, false, false, false],
     openMode: [null, null, null, null],
@@ -115,6 +116,7 @@ export function dealHand(state: Kule101State, rand: () => number = Math.random):
     indicator,
     pile: deck,
     discard: [],
+    discardBy: [],
     hands,
     opened: [false, false, false, false],
     openMode: [null, null, null, null],
@@ -299,6 +301,7 @@ export function releaseTakenDiscard(state: Kule101State): Kule101State {
     ...state,
     hands,
     discard: [...state.discard, pulled.tile],
+    discardBy: [...(state.discardBy ?? []), (seat + 1) % 4], // atan: sıradaki değil önceki oyuncu
     mustDiscard: false,
     drewFromDiscard: false,
     lastDrawnId: null,
@@ -311,7 +314,7 @@ export function releaseTakenDiscard(state: Kule101State): Kule101State {
 /* Ana hamle işleyici                                                   */
 /* ------------------------------------------------------------------ */
 
-const PLAY_ACTIONS = new Set(['drawPile', 'takeDiscard', 'discard', 'open', 'meld', 'attach', 'swap', 'autoAttach']);
+const PLAY_ACTIONS = new Set(['drawPile', 'takeDiscard', 'returnDiscard', 'discard', 'open', 'meld', 'attach', 'swap', 'autoAttach']);
 
 export function applyAction(state: Kule101State, action: Kule101Action, actorId: string): Kule101State {
   const next = applyInner(state, action, actorId);
@@ -346,8 +349,11 @@ function applyInner(state: Kule101State, action: Kule101Action, actorId: string)
 
     case 'nextHand': {
       if (state.phase !== 'finished') throw new Error('El bitmedi.');
-      if (state.handNo >= HANDS) throw new Error('Oyun bitti.');
       if (!state.seats.some((s) => s.userId === actorId)) throw new Error('Bu masada değilsin.');
+      // 11. el bittiyse yeni bir oyun başlar.
+      if (state.handNo >= HANDS) {
+        return dealHand({ ...state, totals: [0, 0, 0, 0], dealer: (state.dealer + 3) % 4, handNo: 1 });
+      }
       return dealHand({ ...state, dealer: (state.dealer + 3) % 4, handNo: state.handNo + 1 });
     }
 
@@ -495,6 +501,7 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
       return {
         ...state,
         discard: state.discard.slice(0, -1),
+        discardBy: (state.discardBy ?? []).slice(0, state.discard.length - 1),
         hands,
         mustDiscard: true,
         drewFromDiscard: true,
@@ -502,6 +509,14 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
         lastText: `${name} atılan taşı aldı.`,
         version: state.version + 1,
       };
+    }
+
+    case 'returnDiscard': {
+      if (!state.drewFromDiscard || !state.lastDrawnId || !hand.some((t) => t.id === state.lastDrawnId)) {
+        throw new Error('Geri bırakılacak taş yok.');
+      }
+      const back = releaseTakenDiscard(state);
+      return { ...back, turnDeadline: deadlineFor(state.seats[seat]) };
     }
 
     case 'open': {
@@ -621,16 +636,18 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
       const hands = cloneHands(state.hands);
       hands[seat] = pulled.next;
       const discard = [...state.discard, pulled.tile];
+      const discardBy = [...(state.discardBy ?? []).slice(0, state.discard.length), seat];
       const lastText = `${name} ${labelTile(pulled.tile, indicator)} attı.`;
       if (!pulled.next.length) {
         const okeyOut = isWild(pulled.tile, okeyFace(indicator));
-        return finishHand({ ...state, hands, discard, lastText }, seat, okeyOut);
+        return finishHand({ ...state, hands, discard, discardBy, lastText }, seat, okeyOut);
       }
       const nextSeat = NEXT(seat);
       return {
         ...state,
         hands,
         discard,
+        discardBy,
         turn: nextSeat,
         mustDiscard: false,
         drewFromDiscard: false,

@@ -5,6 +5,7 @@ import {
   actOnTable,
   createTable,
   dissolveTable,
+  GAME_KEYS,
   GameError,
   ID_RE,
   viewTable,
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'no-store' };
 
 interface Body {
+  game?: string;
   roomId?: string;
   tableId?: string;
   op?: 'create' | 'act' | 'view' | 'dissolve';
@@ -34,6 +36,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Geçersiz istek.' }, { status: 400, headers: NO_STORE });
   }
 
+  const game = GAME_KEYS.find((g) => g === body.game) ?? 'kule101';
   const roomId = body.roomId || '';
   const tableId = body.tableId || '';
   if (!ID_RE.test(roomId) || (tableId && !ID_RE.test(tableId))) {
@@ -49,22 +52,22 @@ export async function POST(request: NextRequest) {
   try {
     switch (body.op) {
       case 'create': {
-        const out = await createTable(roomId, userId, name);
+        const out = await createTable(game, roomId, userId, name);
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'view': {
         if (!tableId) throw new GameError('Masa seçili değil.');
-        const state = await viewTable(roomId, tableId, userId);
+        const state = await viewTable(game, roomId, tableId, userId);
         return NextResponse.json({ ok: true, state, serverNow: Date.now() }, { headers: NO_STORE });
       }
       case 'act': {
         if (!tableId || !body.action || typeof body.action !== 'object') throw new GameError('Geçersiz hamle.');
-        const out = await actOnTable(roomId, tableId, userId, name, body.action);
+        const out = await actOnTable(game, roomId, tableId, userId, name, body.action);
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'dissolve': {
         if (!tableId) throw new GameError('Masa seçili değil.');
-        await dissolveTable(roomId, tableId, userId);
+        await dissolveTable(game, roomId, tableId, userId);
         return NextResponse.json({ ok: true }, { headers: NO_STORE });
       }
       default:

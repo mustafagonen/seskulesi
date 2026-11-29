@@ -1,7 +1,9 @@
 import type { Kule101State } from './types';
 
+export type GameKey = 'kule101' | 'okeyplus';
+
 export interface GameDoc {
-  gameId: 'kule101';
+  gameId: GameKey;
   version: number;
   phase: Kule101State['phase'];
   hostId: string;
@@ -11,9 +13,9 @@ export interface GameDoc {
   payload: string;
 }
 
-export function toGameDoc(state: Kule101State): GameDoc {
+export function toGameDoc(state: Kule101State, gameId: GameKey = 'kule101'): GameDoc {
   return {
-    gameId: 'kule101',
+    gameId,
     version: state.version,
     phase: state.phase,
     hostId: state.hostId,
@@ -24,8 +26,12 @@ export function toGameDoc(state: Kule101State): GameDoc {
   };
 }
 
-export function fromGameDoc(data: Record<string, unknown> | undefined | null): Kule101State | null {
+export function fromGameDoc(
+  data: Record<string, unknown> | undefined | null,
+  gameId?: GameKey,
+): Kule101State | null {
   if (!data) return null;
+  if (gameId && data.gameId && data.gameId !== gameId) return null;
   if (typeof data.payload === 'string') {
     try {
       return normalize(JSON.parse(data.payload) as Kule101State);
@@ -43,5 +49,6 @@ function normalize(state: Kule101State): Kule101State {
     ...state,
     missed: state.missed ?? [0, 0, 0, 0],
     result: state.result ?? null,
+    discardBy: state.discardBy ?? [],
   };
 }

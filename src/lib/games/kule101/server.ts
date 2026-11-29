@@ -1,7 +1,7 @@
 import { adminDb } from '@/lib/firebase-admin';
 import { tick } from './bot';
 import { applyAction, publicView, redact, seatOf, waitingTable } from './engine';
-import { fromGameDoc, toGameDoc } from './persist';
+import { fromGameDoc, toGameDoc, type GameKey } from './persist';
 import type { Tile } from './tiles';
 import type { Kule101Action, Kule101State } from './types';
 
@@ -28,43 +28,49 @@ function db() {
   return adminDb;
 }
 
-const pubCol = (roomId: string) => db().collection('rooms').doc(roomId).collection('minigames');
-const secretRef = (roomId: string, tableId: string) => db().collection('gameSecrets').doc(`${roomId}__${tableId}`);
+export const GAME_KEYS: GameKey[] = ['kule101', 'okeyplus'];
+const COLLECTION: Record<GameKey, string> = { kule101: 'minigames', okeyplus: 'okeytables' };
+
+const pubCol = (game: GameKey, roomId: string) => db().collection('rooms').doc(roomId).collection(COLLECTION[game]);
+const secretRef = (game: GameKey, roomId: string, tableId: string) => (
+  db().collection('gameSecrets').doc(`${game}__${roomId}__${tableId}`)
+);
 
 export const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
 
-function parseSecret(data: FirebaseFirestore.DocumentData | undefined): Kule101State | null {
-  return data ? fromGameDoc(data) : null;
+function parseSecret(game: GameKey, data: FirebaseFirestore.DocumentData | undefined): Kule101State | null {
+  return data ? fromGameDoc(data, game) : null;
 }
 
 async function writeBoth(
   tx: FirebaseFirestore.Transaction,
+  game: GameKey,
   roomId: string,
   tableId: string,
   state: Kule101State,
 ) {
-  tx.set(secretRef(roomId, tableId), toGameDoc(state));
-  tx.set(pubCol(roomId).doc(tableId), toGameDoc(redact(state)));
+  tx.set(secretRef(game, roomId, tableId), toGameDoc(state, game));
+  tx.set(pubCol(game, roomId).doc(tableId), toGameDoc(redact(state), game));
 }
 
-function deleteBoth(tx: FirebaseFirestore.Transaction, roomId: string, tableId: string) {
-  tx.delete(secretRef(roomId, tableId));
-  tx.delete(pubCol(roomId).doc(tableId));
+function deleteBoth(tx: FirebaseFirestore.Transaction, game: GameKey, roomId: string, tableId: string) {
+  tx.delete(secretRef(game, roomId, tableId));
+  tx.delete(pubCol(game, roomId).doc(tableId));
 }
 
-export async function createTable(roomId: string, userId: string, name: string) {
-  const snap = await pubCol(roomId).get();
+export async function createTable(game: GameKey, roomId: string, userId: string, name: string) {
+  const snap = await pubCol(game, roomId).get();
   for (const d of snap.docs) {
-    const st = fromGameDoc(d.data());
+    const st = fromGameDoc(d.data(), game);
     if (st && st.seats.some((s) => s.type === 'human' && s.userId === userId)) {
       return { tableId: d.id, existing: true };
     }
   }
   if (snap.size >= MAX_TABLES) throw new GameError('Bu odada çok fazla masa var.');
-  const ref = pubCol(roomId).doc();
+  const ref = pubCol(game, roomId).doc();
   const state = waitingTable(userId, name);
   await db().runTransaction(async (tx) => {
-    await writeBoth(tx, roomId, ref.id, state);
+    await writeBoth(tx, game, roomId, ref.id, state);
   });
   return { tableId: ref.id, existing: false };
 }
@@ -102,6 +108,8 @@ function sanitize(raw: Record<string, unknown>, state: Kule101State, userId: str
     case 'start':
     case 'drawPile':
     case 'takeDiscard':
+    case 'returnDiscard':
+    case 'reset':
     case 'autoAttach':
     case 'nextHand':
     case 'vacate':
@@ -148,6 +156,7 @@ export interface ActResult {
 }
 
 export async function actOnTable(
+  game: GameKey,
   roomId: string,
   tableId: string,
   userId: string,
@@ -155,12 +164,12 @@ export async function actOnTable(
   rawAction: Record<string, unknown>,
 ): Promise<ActResult> {
   return db().runTransaction(async (tx) => {
-    const sref = secretRef(roomId, tableId);
-    const [ssnap, psnap] = await Promise.all([tx.get(sref), tx.get(pubCol(roomId).doc(tableId))]);
-    let state = ssnap.exists ? parseSecret(ssnap.data()) : null;
+    const sref = secretRef(game, roomId, tableId);
+    const [ssnap, psnap] = await Promise.all([tx.get(sref), tx.get(pubCol(game, roomId).doc(tableId))]);
+    let state = ssnap.exists ? parseSecret(game, ssnap.data()) : null;
     if (!state && psnap.exists) {
       // Eski biçimde (eller açık) kalmış masayı sunucu durumuna al.
-      const legacy = fromGameDoc(psnap.data());
+      const legacy = fromGameDoc(psnap.data(), game);
       if (legacy && legacy.hands.every((h) => h.every((t) => t.n > 0 || t.fake))) state = legacy;
     }
     if (!state) throw new GameError('Masa bulunamadı.', 404);
@@ -184,34 +193,34 @@ export async function actOnTable(
       return { state: publicView(state, userId), advanced: false, serverNow: now };
     }
     if (!hasHuman(next)) {
-      deleteBoth(tx, roomId, tableId);
+      deleteBoth(tx, game, roomId, tableId);
       return { state: null, advanced: true, removed: true, serverNow: now };
     }
-    await writeBoth(tx, roomId, tableId, next);
+    await writeBoth(tx, game, roomId, tableId, next);
     return { state: publicView(next, userId), advanced: true, serverNow: now };
   });
 }
 
-export async function viewTable(roomId: string, tableId: string, userId: string) {
-  const snap = await secretRef(roomId, tableId).get();
-  const state = snap.exists ? parseSecret(snap.data()) : null;
+export async function viewTable(game: GameKey, roomId: string, tableId: string, userId: string) {
+  const snap = await secretRef(game, roomId, tableId).get();
+  const state = snap.exists ? parseSecret(game, snap.data()) : null;
   if (!state) throw new GameError('Masa bulunamadı.', 404);
   return publicView(state, userId);
 }
 
 /** Masayı kaldırır: kuran her zaman, el bitmişse masadaki herkes. */
-export async function dissolveTable(roomId: string, tableId: string, userId: string) {
+export async function dissolveTable(game: GameKey, roomId: string, tableId: string, userId: string) {
   await db().runTransaction(async (tx) => {
-    const ssnap = await tx.get(secretRef(roomId, tableId));
-    const state = ssnap.exists ? parseSecret(ssnap.data()) : null;
+    const ssnap = await tx.get(secretRef(game, roomId, tableId));
+    const state = ssnap.exists ? parseSecret(game, ssnap.data()) : null;
     if (!state) {
-      tx.delete(pubCol(roomId).doc(tableId));
+      tx.delete(pubCol(game, roomId).doc(tableId));
       return;
     }
     const seated = seatOf(state, userId) >= 0;
     if (state.hostId !== userId && !(seated && state.phase === 'finished')) {
       throw new GameError('Masayı sadece kuran kaldırabilir.', 403);
     }
-    deleteBoth(tx, roomId, tableId);
+    deleteBoth(tx, game, roomId, tableId);
   });
 }
