@@ -1,11 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot, runTransaction, setDoc } from 'firebase/firestore';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { collection, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import { applyAction, waitingTable } from '@/lib/games/kule101/engine';
-import { playBotTurn } from '@/lib/games/kule101/bot';
-import { fromGameDoc, toGameDoc } from '@/lib/games/kule101/persist';
+import { seatOf } from '@/lib/games/kule101/engine';
+import { fromGameDoc } from '@/lib/games/kule101/persist';
 import type { Kule101Action, Kule101State } from '@/lib/games/kule101/types';
 
 export interface RoomTable {
@@ -13,30 +12,38 @@ export interface RoomTable {
   state: Kule101State;
 }
 
-function mineTable(tables: RoomTable[], userId: string) {
-  if (!userId) return null;
-  const mine = tables.filter((t) => t.state.seats.some((s) => s.type === 'human' && s.userId === userId));
-  return mine.find((t) => t.state.phase === 'playing')
-    || mine.find((t) => t.state.phase === 'finished')
-    || mine[0]
-    || null;
+interface ApiOut {
+  ok?: boolean;
+  error?: string;
+  tableId?: string;
+  state?: Kule101State | null;
+  advanced?: boolean;
+  removed?: boolean;
 }
 
-const col = (roomId: string) => collection(db, 'rooms', roomId, 'minigames');
-const refOf = (roomId: string, tableId: string) => doc(db, 'rooms', roomId, 'minigames', tableId);
+async function call(body: Record<string, unknown>): Promise<ApiOut> {
+  const res = await fetch('/api/games/kule101', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = (await res.json().catch(() => ({}))) as ApiOut;
+  if (!res.ok || data.error) throw new Error(data.error || 'Masa güncellenemedi.');
+  return data;
+}
 
 export function useRoomGame(roomId: string, userId: string) {
   const [tables, setTables] = useState<RoomTable[]>([]);
   const [tableId, setTableId] = useState<string | null>(null);
   const tableIdRef = useRef<string | null>(null);
   tableIdRef.current = tableId;
-  const tablesRef = useRef(tables);
-  tablesRef.current = tables;
-  const table = tables.find((t) => t.id === tableId)?.state ?? null;
+  /** Sunucudan gelen, kendi elimin açık olduğu görünüm. */
+  const [view, setView] = useState<{ tableId: string; state: Kule101State } | null>(null);
+  const fetching = useRef(false);
 
   useEffect(() => {
     if (!roomId || !db) return;
-    return onSnapshot(col(roomId), (snap) => {
+    return onSnapshot(collection(db, 'rooms', roomId, 'minigames'), (snap) => {
       const next = snap.docs.flatMap((d) => {
         const state = fromGameDoc(d.data() as Record<string, unknown>);
         return state ? [{ id: d.id, state }] : [];
@@ -46,80 +53,80 @@ export function useRoomGame(roomId: string, userId: string) {
     });
   }, [roomId]);
 
-  const write = useCallback(async (id: string, next: Kule101State) => {
-    await setDoc(refOf(roomId, id), toGameDoc(next));
-  }, [roomId]);
-
   const selectTable = useCallback((id: string | null) => {
     tableIdRef.current = id;
     setTableId(id);
+    setView(null);
   }, []);
+
+  const publicTable = tables.find((t) => t.id === tableId)?.state ?? null;
+  const ownView = view && view.tableId === tableId ? view.state : null;
+
+  // Herkese açık belge benden yeniyse, kendi elimi sunucudan tazele.
+  useEffect(() => {
+    if (!roomId || !tableId || !publicTable || !userId) return;
+    if (seatOf(publicTable, userId) < 0) return;
+    if (ownView && ownView.version >= publicTable.version) return;
+    if (fetching.current) return;
+    fetching.current = true;
+    call({ roomId, tableId, op: 'view' })
+      .then((out) => {
+        if (out.state && tableIdRef.current === tableId) setView({ tableId, state: out.state });
+      })
+      .catch(() => {})
+      .finally(() => { fetching.current = false; });
+  }, [roomId, tableId, publicTable, ownView, userId]);
+
+  const table = useMemo<Kule101State | null>(() => {
+    if (!publicTable) return null;
+    if (!ownView) return publicTable;
+    if (ownView.version >= publicTable.version) return ownView;
+    const mine = seatOf(publicTable, userId);
+    if (mine < 0 || ownView.hands[mine]?.length !== publicTable.hands[mine]?.length) return publicTable;
+    return { ...publicTable, hands: publicTable.hands.map((h, i) => (i === mine ? ownView.hands[i] : h)) };
+  }, [publicTable, ownView, userId]);
 
   const dispatch = useCallback(async (action: Kule101Action) => {
     const id = tableIdRef.current;
-    const current = tablesRef.current.find((t) => t.id === id)?.state ?? null;
-    if (!id || !current) throw new Error('Masa seçili değil.');
-    const next = applyAction(current, action, userId);
-    const humans = next.seats.filter((s) => s.type === 'human').length;
-    if (next.phase === 'lobby' && humans === 0) {
-      await deleteDoc(refOf(roomId, id));
+    if (!id) throw new Error('Masa seçili değil.');
+    const out = await call({ roomId, tableId: id, op: 'act', action });
+    if (out.removed) {
       selectTable(null);
-      return next;
+      return out;
     }
-    await write(id, next);
-    return next;
-  }, [roomId, selectTable, userId, write]);
+    if (out.state && tableIdRef.current === id) setView({ tableId: id, state: out.state });
+    return out;
+  }, [roomId, selectTable]);
 
-  const createTable = useCallback(async (name: string) => {
-    const existing = mineTable(tablesRef.current, userId);
-    if (existing) {
-      selectTable(existing.id);
-      return existing.id;
-    }
-    const ref = doc(col(roomId));
-    await setDoc(ref, toGameDoc(waitingTable(userId, name)));
-    selectTable(ref.id);
-    return ref.id;
-  }, [roomId, selectTable, userId]);
+  const createTable = useCallback(async () => {
+    const out = await call({ roomId, op: 'create' });
+    if (!out.tableId) throw new Error('Masa kurulamadı.');
+    selectTable(out.tableId);
+    return out.tableId;
+  }, [roomId, selectTable]);
 
   const closeTable = useCallback(async () => {
     const id = tableIdRef.current;
-    const current = tablesRef.current.find((t) => t.id === id)?.state ?? null;
-    if (!id || !current) {
-      selectTable(null);
-      return;
-    }
-    if (current.phase === 'lobby' && current.hostId === userId) {
-      await deleteDoc(refOf(roomId, id));
+    const current = tables.find((t) => t.id === id)?.state ?? null;
+    if (id && current && current.phase === 'lobby' && current.hostId === userId) {
+      await call({ roomId, tableId: id, op: 'dissolve' });
     }
     selectTable(null);
-  }, [roomId, selectTable, userId]);
+  }, [roomId, selectTable, tables, userId]);
 
   const dissolve = useCallback(async () => {
     const id = tableIdRef.current;
-    if (!id) {
-      selectTable(null);
-      return;
-    }
-    await deleteDoc(refOf(roomId, id));
+    if (id) await call({ roomId, tableId: id, op: 'dissolve' });
     selectTable(null);
   }, [roomId, selectTable]);
 
-  const runBot = useCallback(async (version: number, turn: number) => {
+  /** Süre kontrolü sunucuda yapılır; sıradaki bot ya da süresi dolan oyuncu için hamle yapar. */
+  const tick = useCallback(async () => {
     const id = tableIdRef.current;
-    if (!db || !id) return;
-    const ref = refOf(roomId, id);
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      const current = snap.exists() ? fromGameDoc(snap.data() as Record<string, unknown>) : null;
-      if (!current || current.phase !== 'playing') return;
-      if (current.version !== version || current.turn !== turn) return;
-      if (current.seats[turn]?.type !== 'bot') return;
-      const next = playBotTurn(current);
-      if (next.version === current.version) return;
-      tx.set(ref, toGameDoc(next));
-    });
-  }, [roomId]);
+    if (!id) return false;
+    const out = await dispatch({ type: 'hurry' });
+    return !!out.advanced;
+  }, [dispatch]);
 
-  return { tables, table, tableId, selectTable, dispatch, createTable, closeTable, dissolve, runBot };
+  return { tables, table, tableId, selectTable, dispatch, createTable, closeTable, dissolve, tick };
 }

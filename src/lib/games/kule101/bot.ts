@@ -1,130 +1,220 @@
-import { applyAction, autoOpenGroups, findAttach, releaseTakenDiscard } from './engine';
-import { canOpen, findAutoMelds } from './melds';
-import { isWild, okeyFace, tileFace, tileValue } from './tiles';
+import {
+  applyAction,
+  attachTargets,
+  autoMeldGroups,
+  autoOpenGroups,
+  canTakeDiscard,
+  findAttach,
+  findSwap,
+  isBotSeat,
+  MISSED_LIMIT,
+  releaseTakenDiscard,
+  BOT_TURN_MS,
+} from './engine';
+import { canOpen, solveHand, solvePairs } from './melds';
+import { COLORS, isWild, okeyFace, tileFace, tileValue, type Tile } from './tiles';
 import type { Kule101Action, Kule101State } from './types';
+
+/* ------------------------------------------------------------------ */
+/* El değerlendirme                                                     */
+/* ------------------------------------------------------------------ */
+
+/** İki taş birbirine "yakın" mı? Per potansiyeli puanı (0..1). */
+function closeness(a: { color: string; n: number }, b: { color: string; n: number }) {
+  if (a.n === b.n && a.color !== b.color) return 1;
+  if (a.color !== b.color) return 0;
+  const d = Math.abs(a.n - b.n);
+  const wrap = Math.min(d, 13 - d === 1 || 13 - d === 2 ? 13 - d : d);
+  if (wrap === 1) return 1;
+  if (wrap === 2) return 0.6;
+  return 0;
+}
+
+function evaluate(hand: Tile[], indicator: Tile, opened: boolean) {
+  const okey = okeyFace(indicator);
+  const sol = solveHand(hand, indicator);
+  const points = sol?.points ?? 0;
+  const used = sol?.used ?? 0;
+  const inMeld = new Set((sol?.groups ?? []).flat().map((t) => t.id));
+  const left = hand.filter((t) => !inMeld.has(t.id) && !isWild(t, okey));
+  const faces = left.map((t) => tileFace(t, okey));
+  let potential = 0;
+  for (let i = 0; i < faces.length; i++) {
+    let best = 0;
+    for (let j = 0; j < faces.length; j++) {
+      if (i !== j) best = Math.max(best, closeness(faces[i], faces[j]));
+    }
+    potential += best;
+  }
+  const dead = left.reduce((s, t) => s + tileValue(t, okey), 0);
+  let value = 8 * used + 2.2 * potential - 0.12 * dead;
+  value += opened ? 0.04 * points : 0.3 * Math.min(points, 110);
+  if (!opened) {
+    const pairs = solvePairs(hand, indicator).length;
+    value += 3.5 * Math.max(0, pairs - 2);
+  }
+  return value;
+}
+
+function pickDiscard(state: Kule101State, seat: number): string | null {
+  const indicator = state.indicator!;
+  const okey = okeyFace(indicator);
+  const hand = state.hands[seat];
+  if (!hand.length) return null;
+  if (hand.length === 1) return hand[0].id;
+  const nextSeat = (seat + 3) % 4;
+  const nextOpened = state.opened[nextSeat];
+  let best = hand[hand.length - 1];
+  let bestScore = -Infinity;
+  for (const tile of hand) {
+    if (state.drewFromDiscard && tile.id === state.lastDrawnId) continue;
+    const rest = hand.filter((t) => t.id !== tile.id);
+    let score = evaluate(rest, indicator, state.opened[seat]);
+    if (isWild(tile, okey)) score -= 60;
+    if (nextOpened && attachTargets({ ...state, opened: state.opened.map((o, i) => (i === nextSeat ? true : o)) }, nextSeat, tile).length) {
+      score -= 9;
+    }
+    // Aynı taşın yerde zaten atılmış olması güvenli sayılır
+    if (state.discard.some((d) => d.color === tile.color && d.n === tile.n && !tile.fake)) score += 1.5;
+    if (score > bestScore) {
+      bestScore = score;
+      best = tile;
+    }
+  }
+  return best.id;
+}
+
+/* ------------------------------------------------------------------ */
+/* Bir turu baştan sona oynama                                          */
+/* ------------------------------------------------------------------ */
+
+function step(state: Kule101State, action: Kule101Action): Kule101State | null {
+  const actor = state.seats[state.turn];
+  try {
+    const after = applyAction(state, action, actor.userId);
+    return after.version === state.version ? null : after;
+  } catch {
+    return null;
+  }
+}
 
 export function botAction(state: Kule101State): Kule101Action | null {
   if (state.phase !== 'playing' || !state.indicator) return null;
   const seat = state.turn;
-  if (state.seats[seat]?.type !== 'bot') return null;
+  const indicator = state.indicator;
 
   if (!state.mustDiscard) {
-    const top = state.discard[state.discard.length - 1];
-    if (top && !state.opened[seat]) {
-      const trial = [...state.hands[seat], top];
-      const series = findAutoMelds(trial, state.indicator, 'series');
-      const pairs = findAutoMelds(trial, state.indicator, 'pairs');
-      const usable = (groups: typeof series) => groups.some((g) => g.some((t) => t.id === top.id));
-      if ((canOpen(series, state.indicator, 'series') && usable(series))
-        || (canOpen(pairs, state.indicator, 'pairs') && usable(pairs))) {
-        return { type: 'takeDiscard' };
-      }
+    if (state.discard.length && canTakeDiscard(state, seat)) {
+      // Açılmamışsa açmak için al; açıksa işe yarıyorsa al
+      return { type: 'takeDiscard' };
     }
-    if (state.pile.length) return { type: 'drawPile' };
-    return null;
+    return { type: 'drawPile' };
   }
 
   if (!state.opened[seat]) {
-    const plan = autoOpenGroups(state, seat);
-    const needs = state.drewFromDiscard ? state.lastDrawnId : null;
-    const covers = !needs || plan.groups.some((g) => g.some((t) => t.id === needs));
-    if (covers && canOpen(plan.groups, state.indicator, plan.mode)) {
-      return { type: 'open', groups: plan.groups };
-    }
+    const forced = state.drewFromDiscard && state.lastDrawnId;
+    const hand = state.hands[seat];
+    const tile = forced ? hand.find((t) => t.id === forced) : undefined;
+    const series = autoOpenGroups(state, seat, 'series');
+    const pairs = autoOpenGroups(state, seat, 'pairs');
+    const covers = (groups: Tile[][]) => !tile || groups.some((g) => g.some((t) => t.id === tile.id));
+    const okSeries = canOpen(series.groups, indicator, 'series') && covers(series.groups);
+    const okPairs = canOpen(pairs.groups, indicator, 'pairs') && covers(pairs.groups);
+    if (okSeries) return { type: 'open', groups: series.groups };
+    if (okPairs) return { type: 'open', groups: pairs.groups };
   } else {
+    const swap = findSwap(state, seat);
+    if (swap) return swap;
     const attach = findAttach(state, seat);
     if (attach) return attach;
+    const melds = autoMeldGroups(state, seat);
+    if (melds.length) return { type: 'meld', groups: melds };
   }
 
-  const throwId = pickDiscard(state, seat);
-  if (!throwId) return null;
-  return { type: 'discard', tileId: throwId };
+  const id = pickDiscard(state, seat);
+  return id ? { type: 'discard', tileId: id } : null;
 }
 
+/** Sırası gelen botun (ya da otomatik oynayan oyuncunun) tüm turunu oynar. */
 export function playBotTurn(state: Kule101State): Kule101State {
-  let next = state;
   const seat = state.turn;
-  for (let step = 0; step < 12; step++) {
-    if (next.phase !== 'playing' || next.turn !== seat) return next;
-    const actor = next.seats[next.turn];
-    if (!actor || actor.type !== 'bot') return next;
-    const action = botAction(next);
-    if (!action) {
-      const forced = forceDiscard(next);
-      if (forced.version === next.version || forced.turn !== seat || forced.phase !== 'playing') return forced;
-      next = forced;
-      continue;
+  let cur = state;
+  for (let i = 0; i < 60; i++) {
+    if (cur.phase !== 'playing' || cur.turn !== seat) return cur;
+    const action = botAction(cur);
+    if (!action) break;
+    const next = step(cur, action);
+    if (!next) {
+      cur = forceTurn(cur);
+      break;
     }
-    try {
-      const after = applyAction(next, action, actor.userId);
-      if (after.version === next.version) return next;
-      next = after;
-    } catch {
-      const forced = forceDiscard(next);
-      if (forced.version === next.version || forced.turn !== seat || forced.phase !== 'playing') return forced;
-      next = forced;
-    }
+    cur = next;
   }
-  return next;
+  if (cur.phase === 'playing' && cur.turn === seat) return forceTurn(cur);
+  return cur;
 }
 
-function forceDiscard(state: Kule101State): Kule101State {
-  if (state.phase !== 'playing') return state;
-  const actor = state.seats[state.turn];
-  if (!actor || actor.type !== 'bot') return state;
-  if (state.drewFromDiscard && !state.opened[state.turn]) {
-    const back = releaseTakenDiscard(state);
-    if (back.version !== state.version) return back;
+/** Her şey başarısız olursa turu yine de bitirir: çek, gerekirse geri bırak, at. */
+function forceTurn(state: Kule101State): Kule101State {
+  let cur = state;
+  const seat = state.turn;
+  if (cur.drewFromDiscard && (!cur.opened[seat] || cur.hands[seat].some((t) => t.id === cur.lastDrawnId))) {
+    const back = releaseTakenDiscard(cur);
+    if (back.version !== cur.version) cur = back;
   }
-  if (!state.mustDiscard) {
-    try {
-      return applyAction(state, { type: 'drawPile' }, actor.userId);
-    } catch {
-      return state;
-    }
+  if (!cur.mustDiscard) {
+    const drawn = step(cur, { type: 'drawPile' });
+    if (!drawn) return cur;
+    cur = drawn;
+    if (cur.phase !== 'playing') return cur;
   }
-  const hand = state.hands[state.turn];
-  const prefer = pickDiscard(state, state.turn) || hand[hand.length - 1]?.id;
-  if (!prefer) return state;
-  try {
-    return applyAction(state, { type: 'discard', tileId: prefer }, actor.userId);
-  } catch {
-    for (const tile of hand) {
-      try {
-        return applyAction(state, { type: 'discard', tileId: tile.id }, actor.userId);
-      } catch {
-        /* sıradaki taş */
-      }
-    }
-    return state;
+  const order = [...cur.hands[seat]];
+  const prefer = pickDiscard(cur, seat);
+  if (prefer) order.sort((a, b) => (a.id === prefer ? -1 : b.id === prefer ? 1 : 0));
+  for (const tile of order) {
+    const done = step(cur, { type: 'discard', tileId: tile.id });
+    if (done) return done;
   }
+  return cur;
 }
 
-function pickDiscard(state: Kule101State, seat: number) {
-  const indicator = state.indicator!;
-  const okey = okeyFace(indicator);
-  const hand = state.hands[seat];
-  const groups = findAutoMelds(hand, indicator, 'series');
-  const kept = new Set(groups.flat().map((t) => t.id));
-  const rest = hand.filter((t) => !kept.has(t.id));
-  const pool = rest.length ? rest : hand;
-  let worst = pool[0];
-  let worstScore = -1;
-  for (const tile of pool) {
-    if (isWild(tile, okey) || tile.fake) continue;
-    const face = tileFace(tile, okey);
-    const mates = hand.filter((t) => t.id !== tile.id && tileFace(t, okey).n === face.n).length;
-    const score = tileValue(tile, okey) - mates * 4;
-    if (score > worstScore) {
-      worst = tile;
-      worstScore = score;
-    }
-  }
-  return (worst || hand[hand.length - 1])?.id || null;
+/* ------------------------------------------------------------------ */
+/* Süre / otomatik oynatma                                              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Süresi dolan insan oyuncunun yerine hamle: yerden çek, en işe yaramaz taşı at.
+ * İki kez üst üste kaçırırsa koltuk "otomatik" olur ve bot oynar.
+ */
+function timeoutTurn(state: Kule101State): Kule101State {
+  const seat = state.turn;
+  // Hamleler oyuncunun kimliğiyle yapıldığı için sayaç, hamleden SONRA yazılır.
+  const played = forceTurn(state);
+  if (played.version === state.version) return state;
+  const count = (state.missed[seat] ?? 0) + 1;
+  const auto = count >= MISSED_LIMIT;
+  const missed = played.missed.map((m, i) => (i === seat ? count : m));
+  const seats = played.seats.map((s, i) => (i === seat ? { ...s, auto: s.auto || auto } : s));
+  return {
+    ...played,
+    missed,
+    seats,
+    lastText: auto ? `${state.seats[seat].name} yerine bot oynuyor.` : played.lastText,
+  };
 }
 
-export const BOT_TURN_MS = 2000;
+/** Sunucunun çağırdığı saat tıkı: süre dolmuşsa sıradakinin yerine oynar. */
+export function tick(state: Kule101State, now = Date.now()): Kule101State {
+  if (state.phase !== 'playing' || !state.indicator) return state;
+  if (state.turnDeadline - now > 300) return state;
+  const seat = state.seats[state.turn];
+  if (!seat) return state;
+  if (isBotSeat(seat)) return playBotTurn(state);
+  return timeoutTurn(state);
+}
 
-export function botThinks(_state: Kule101State) {
+export function botThinks() {
   return BOT_TURN_MS;
 }
+
+export { COLORS };

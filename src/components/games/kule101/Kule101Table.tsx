@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { autoOpenGroups, handMeldScore, matchOver, seatOf } from '@/lib/games/kule101/engine';
+import { autoMeldGroups, autoOpenGroups, handMeldScore, matchOver, seatOf } from '@/lib/games/kule101/engine';
+import { attachToMeld, swapWildInMeld } from '@/lib/games/kule101/melds';
 import { moveOnRack, packRack, RACK_SLOTS, syncRack } from '@/lib/games/kule101/rack';
 import { okeyFace, type Tile } from '@/lib/games/kule101/tiles';
 import type { Kule101Action, Kule101State } from '@/lib/games/kule101/types';
@@ -43,7 +44,7 @@ export function Kule101Table({
   const [slots, setSlots] = useState<(string | null)[]>(() => Array(RACK_SLOTS).fill(null));
   const [drag, setDrag] = useState<Drag | null>(null);
   const [menu, setMenu] = useState(false);
-  const [ask, setAsk] = useState<'end' | 'dissolve' | null>(null);
+  const [ask, setAsk] = useState<'end' | 'dissolve' | 'leave' | 'reset' | null>(null);
   const dragRef = useRef<Drag | null>(null);
   dragRef.current = drag;
 
@@ -110,12 +111,7 @@ export function Kule101Table({
       }
       if (kind === 'meld') {
         if (cur.from === 'discard') return;
-        onAction({
-          type: 'attach',
-          meldOwner: Number(zone.dataset.owner),
-          meldId: zone.dataset.meld || '',
-          tileId: cur.tileId,
-        });
+        dropOnMeld(Number(zone.dataset.owner), zone.dataset.meld || '', cur.tileId);
         return;
       }
     };
@@ -126,6 +122,19 @@ export function Kule101Table({
       window.removeEventListener('pointerup', up);
     };
   }, [drag, hand, my, myTurn, onAction, slots, state.mustDiscard, state.opened]);
+
+  const dropOnMeld = (owner: number, meldId: string, tileId: string) => {
+    if (!myTurn || !state.mustDiscard || !state.indicator) return;
+    const meld = state.table[owner]?.find((m) => m.id === meldId);
+    const tile = byId.get(tileId);
+    if (!meld || !tile) return;
+    // Okeyin yerine gerçek taşı koyup okeyi almak mümkünse önce onu dene
+    if (!attachToMeld(meld, tile, state.indicator) && swapWildInMeld(meld, tile, state.indicator)) {
+      onAction({ type: 'swap', meldOwner: owner, meldId, tileId });
+      return;
+    }
+    onAction({ type: 'attach', meldOwner: owner, meldId, tileId });
+  };
 
   const throwTile = (tileId: string) => {
     if (!myTurn || !state.mustDiscard) return;
@@ -141,6 +150,11 @@ export function Kule101Table({
   const openMode = (mode: 'series' | 'pairs') => {
     const plan = autoOpenGroups(state, my, mode);
     onAction({ type: 'open', groups: plan.groups });
+  };
+
+  const layMelds = () => {
+    const groups = autoMeldGroups(state, my);
+    if (groups.length) onAction({ type: 'meld', groups });
   };
 
   const dragTile = drag ? (drag.from === 'discard'
@@ -222,12 +236,22 @@ export function Kule101Table({
               {menu && (
                 <div className="k101-pop" role="menu">
                   <p>Masa</p>
-                  {!over && (
+                  {!over && state.hostId === userId && (
                     <button type="button" role="menuitem" onClick={() => { setMenu(false); setAsk('end'); }}>
                       Oyunu bitir
                     </button>
                   )}
-                  {onDissolve && (
+                  {state.hostId === userId && (
+                    <button type="button" role="menuitem" onClick={() => { setMenu(false); setAsk('reset'); }}>
+                      Oyunu sıfırla
+                    </button>
+                  )}
+                  {state.hostId !== userId && !over && (
+                    <button type="button" role="menuitem" onClick={() => { setMenu(false); setAsk('leave'); }}>
+                      Masadan ayrıl
+                    </button>
+                  )}
+                  {onDissolve && (state.hostId === userId || state.phase === 'finished') && (
                     <button type="button" role="menuitem" className="danger" onClick={() => { setMenu(false); setAsk('dissolve'); }}>
                       Masayı dağıt
                     </button>
@@ -241,7 +265,7 @@ export function Kule101Table({
 
       <div className={`k101-felt ${state.phase === 'playing' ? 'is-play' : ''}`}>
         <p className={`k101-turn ${myTurn ? 'mine' : ''}`}>{turnLine}</p>
-        <Seat player={left} active={state.phase === 'playing' && state.turn === viewSeats[3]} aim={throwing && traySeat === viewSeats[3]} score={state.totals[viewSeats[3]]} place="left" />
+        <Seat player={left} active={state.phase === 'playing' && state.turn === viewSeats[3]} aim={throwing && traySeat === viewSeats[3]} score={state.totals[viewSeats[3]]} count={state.hands[viewSeats[3]]?.length} place="left" />
         <div className="k101-melds">
           <MeldHalf melds={leftMelds} indicator={state.indicator} />
           <MeldHalf melds={rightMelds} indicator={state.indicator} />
@@ -283,8 +307,8 @@ export function Kule101Table({
             )}
           </button>
         )}
-        <Seat player={top} active={state.phase === 'playing' && state.turn === viewSeats[2]} aim={throwing && traySeat === viewSeats[2]} score={state.totals[viewSeats[2]]} place="across" />
-        <Seat player={right} active={state.phase === 'playing' && state.turn === viewSeats[1]} aim={throwing && traySeat === viewSeats[1]} score={state.totals[viewSeats[1]]} place="right" />
+        <Seat player={top} active={state.phase === 'playing' && state.turn === viewSeats[2]} aim={throwing && traySeat === viewSeats[2]} score={state.totals[viewSeats[2]]} count={state.hands[viewSeats[2]]?.length} place="across" />
+        <Seat player={right} active={state.phase === 'playing' && state.turn === viewSeats[1]} aim={throwing && traySeat === viewSeats[1]} score={state.totals[viewSeats[1]]} count={state.hands[viewSeats[1]]?.length} place="right" />
       </div>
 
       <section className={`k101-dock ${myTurn ? 'mine' : ''}`}>
@@ -339,9 +363,14 @@ export function Kule101Table({
             </button>
           )}
           {myTurn && state.mustDiscard && state.opened[my] && (
-            <button type="button" className="k101-sidebtn slim play" onClick={() => onAction({ type: 'autoAttach' })}>
-              <b>İşle</b>
-            </button>
+            <>
+              <button type="button" className="k101-sidebtn slim play" onClick={() => onAction({ type: 'autoAttach' })}>
+                <b>İşle</b>
+              </button>
+              <button type="button" className="k101-sidebtn slim play" onClick={layMelds}>
+                <b>Per Aç</b>
+              </button>
+            </>
           )}
           <button type="button" className="k101-sidebtn" onClick={() => arrange('series')}>
             <i />
@@ -350,6 +379,39 @@ export function Kule101Table({
         </div>
       </section>
       </div>
+
+      {state.phase === 'finished' && state.result && (
+        <div className="k101-sheet" role="dialog" aria-label="El sonucu">
+          <div className="k101-sheet-card k101-result">
+            <p>{over ? 'Oyun bitti' : `${state.handNo}. el bitti`}</p>
+            <h3>
+              {state.result.winner !== null
+                ? `${state.seats[state.result.winner]?.name} bitirdi${state.result.mult > 1 ? ' · puanlar 2 kat' : ''}`
+                : 'Istaka bitti'}
+            </h3>
+            <ul>
+              {state.seats.map((s, i) => (
+                <li key={i} className={i === my ? 'me' : ''}>
+                  <b>{s.name}</b>
+                  <span>{state.result!.add[i] > 0 ? '+' : ''}{state.result!.add[i]}</span>
+                  <em>{state.totals[i]}</em>
+                </li>
+              ))}
+            </ul>
+            <div className="k101-sheet-actions">
+              {!over && seated && (
+                <button type="button" className="k101-pill solid" onClick={() => onAction({ type: 'nextHand' })}>Sonraki el</button>
+              )}
+              {state.hostId === userId && (
+                <button type="button" className="k101-pill" onClick={() => setAsk('reset')}>Sıfırla</button>
+              )}
+              {over && onNewTable && (
+                <button type="button" className="k101-pill solid" onClick={onNewTable}>Yeni masa</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {ask && (
         <div
@@ -360,11 +422,17 @@ export function Kule101Table({
         >
           <div className="k101-sheet-card">
             <p>Kule101</p>
-            <h3>{ask === 'end' ? 'Oyunu bitir' : 'Masayı dağıt'}</h3>
+            <h3>
+              {ask === 'end' ? 'Oyunu bitir' : ask === 'leave' ? 'Masadan ayrıl' : ask === 'reset' ? 'Oyunu sıfırla' : 'Masayı dağıt'}
+            </h3>
             <span>
               {ask === 'end'
                 ? 'Bu el kapanır ve puanlar yazılır. Masa açık kalır.'
-                : 'Masa kapanır. Odadaki herkes listeye döner.'}
+                : ask === 'leave'
+                  ? 'Koltuğun bota kalır, oyun devam eder. İstersen sonra bir botun yerine tekrar oturabilirsin.'
+                  : ask === 'reset'
+                    ? 'Puanlar silinir. Aynı masada 1. el yeniden başlar.'
+                    : 'Masa kapanır. Odadaki herkes listeye döner.'}
             </span>
             <div className="k101-sheet-actions">
               <button type="button" className="k101-pill" onClick={() => setAsk(null)}>Vazgeç</button>
@@ -375,10 +443,14 @@ export function Kule101Table({
                   const next = ask;
                   setAsk(null);
                   if (next === 'end') onAction({ type: 'endMatch' });
-                  else onDissolve?.();
+                  else if (next === 'reset') onAction({ type: 'reset' });
+                  else if (next === 'leave') {
+                    onAction({ type: 'leave', userId });
+                    onNewTable?.();
+                  } else onDissolve?.();
                 }}
               >
-                {ask === 'end' ? 'Bitir' : 'Dağıt'}
+                {ask === 'end' ? 'Bitir' : ask === 'leave' ? 'Ayrıl' : ask === 'reset' ? 'Sıfırla' : 'Dağıt'}
               </button>
             </div>
           </div>
@@ -430,12 +502,13 @@ function placeOf(seat: number, my: number): 'me' | 'left' | 'right' | 'across' {
 }
 
 function Seat({
-  player, active, aim, score, place,
+  player, active, aim, score, count, place,
 }: {
   player?: { name: string };
   active: boolean;
   aim?: boolean;
   score: number;
+  count?: number;
   place: 'left' | 'right' | 'across';
 }) {
   const name = player?.name || '—';
@@ -444,7 +517,7 @@ function Seat({
       <span>{name.slice(0, 1)}</span>
       <div>
         <b>{name}</b>
-        <em>{score}</em>
+        <em>{score}{typeof count === 'number' ? ` · ${count} taş` : ''}</em>
       </div>
       {active && <i>Sıra</i>}
     </div>

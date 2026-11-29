@@ -1,41 +1,74 @@
-import { isWild, okeyFace, tileFace, type Tile } from './tiles';
+import { COLORS, isWild, okeyFace, tileFace, tileValue, type Tile, type TileColor } from './tiles';
 import type { Meld } from './types';
 
-/** 101 Plus: 13'ten sonra 1 ile seri döner (12-13-1). */
-const WRAP = true;
+/**
+ * 101 Okey Plus per kuralları:
+ *  - Seri: aynı renk, ardışık, en az 3 taş. 1, 13'ten sonra gelebilir (12-13-1) ama 13-1-2 olmaz.
+ *  - Grup: aynı sayı, farklı renkler, 3 ya da 4 taş.
+ *  - Çift: aynı renk ve sayıda iki taş.
+ *  - Okey (gösterge+1) her taşın yerine geçer, sahte okey okeyin yüzünü taşır.
+ */
 
-function okeyOf(indicator: Tile) {
-  return okeyFace(indicator);
+type Okey = { color: TileColor; n: number };
+
+const okeyOf = (indicator: Tile): Okey => okeyFace(indicator);
+/** 1..14 konumunu 1..13 sayıya çevirir (14 = yüksek as). */
+const faceN = (p: number) => (p > 13 ? p - 13 : p);
+
+export interface RunSlot {
+  tile: Tile;
+  n: number;
+  wild: boolean;
 }
 
-export function meldPoints(tiles: Tile[], indicator: Tile) {
+/** Seriyi çözer: taşları sıraya dizer, okeylerin hangi sayıyı temsil ettiğini bulur. */
+export function resolveRun(tiles: Tile[], indicator: Tile): RunSlot[] | null {
+  const len = tiles.length;
+  if (len < 3 || len > 13) return null;
   const okey = okeyOf(indicator);
-  return tiles.reduce((sum, tile) => {
-    if (isWild(tile, okey)) {
-      return sum + guessWildValue(tiles, tile, indicator);
-    }
-    return sum + (tile.fake ? okey.n : tile.n);
-  }, 0);
-}
-
-function guessWildValue(tiles: Tile[], wild: Tile, indicator: Tile) {
-  const okey = okeyOf(indicator);
-  const others = tiles.filter((t) => t.id !== wild.id).map((t) => tileFace(t, okey));
-  if (others.length >= 2 && others.every((f) => f.n === others[0].n)) return others[0].n;
-  const nums = others.map((f) => f.n).sort((a, b) => a - b);
-  if (nums.length >= 2) {
-    if (WRAP && nums.includes(12) && nums.includes(13)) return 1;
-    if (WRAP && nums.includes(13) && nums.includes(1)) return 12;
-    const hole = missingInRun(nums);
-    if (hole) return hole;
-    return Math.min(13, Math.max(1, nums[nums.length - 1] + 1));
+  const reals: { tile: Tile; color: TileColor; n: number }[] = [];
+  const wilds: Tile[] = [];
+  for (const tile of tiles) {
+    const f = tileFace(tile, okey);
+    if (f.wild) wilds.push(tile);
+    else reals.push({ tile, color: f.color, n: f.n });
   }
-  return okey.n;
+  if (!reals.length) return null;
+  const color = reals[0].color;
+  const byN = new Map<number, Tile>();
+  for (const r of reals) {
+    if (r.color !== color || byN.has(r.n)) return null;
+    byN.set(r.n, r.tile);
+  }
+  let best: RunSlot[] | null = null;
+  let bestPts = -1;
+  for (let s = 1; s + len - 1 <= 14; s++) {
+    let placed = 0;
+    let pts = 0;
+    for (let k = 0; k < len; k++) {
+      const n = faceN(s + k);
+      pts += n;
+      if (byN.has(n)) placed++;
+    }
+    if (placed !== reals.length || pts <= bestPts) continue;
+    const slots: RunSlot[] = [];
+    let w = 0;
+    for (let k = 0; k < len; k++) {
+      const n = faceN(s + k);
+      const real = byN.get(n);
+      slots.push(real ? { tile: real, n, wild: false } : { tile: wilds[w++], n, wild: true });
+    }
+    best = slots;
+    bestPts = pts;
+  }
+  return best;
 }
 
-function missingInRun(nums: number[]) {
-  for (let i = 1; i < nums.length; i++) {
-    if (nums[i] === nums[i - 1] + 2) return nums[i] - 1;
+function setNumber(tiles: Tile[], indicator: Tile): number {
+  const okey = okeyOf(indicator);
+  for (const t of tiles) {
+    const f = tileFace(t, okey);
+    if (!f.wild) return f.n;
   }
   return 0;
 }
@@ -43,44 +76,23 @@ function missingInRun(nums: number[]) {
 export function isValidSet(tiles: Tile[], indicator: Tile) {
   if (tiles.length < 3 || tiles.length > 4) return false;
   const okey = okeyOf(indicator);
-  const faces = tiles.map((t) => tileFace(t, okey));
-  const wilds = faces.filter((f) => f.wild).length;
-  const real = faces.filter((f) => !f.wild);
-  if (!real.length) return false;
-  const n = real[0].n;
   const colors = new Set<string>();
-  for (const f of real) {
-    if (f.n !== n) return false;
+  let n = 0;
+  let reals = 0;
+  for (const t of tiles) {
+    const f = tileFace(t, okey);
+    if (f.wild) continue;
+    if (n && f.n !== n) return false;
+    n = f.n;
     if (colors.has(f.color)) return false;
     colors.add(f.color);
+    reals++;
   }
-  return real.length + wilds >= 3 && real.length + wilds <= 4;
+  return reals >= 1;
 }
 
 export function isValidRun(tiles: Tile[], indicator: Tile) {
-  if (tiles.length < 3) return false;
-  const okey = okeyOf(indicator);
-  const faces = tiles.map((t) => tileFace(t, okey));
-  const wilds = faces.filter((f) => f.wild);
-  const real = faces.filter((f) => !f.wild);
-  if (!real.length) return false;
-  const color = real[0].color;
-  if (real.some((f) => f.color !== color)) return false;
-  const nums = real.map((f) => f.n).sort((a, b) => a - b);
-  if (new Set(nums).size !== nums.length) return false;
-  if (WRAP && nums.includes(1) && nums.includes(13)) {
-    return canWrapRun(nums, wilds.length, tiles.length);
-  }
-  let gaps = 0;
-  for (let i = 1; i < nums.length; i++) gaps += nums[i] - nums[i - 1] - 1;
-  return gaps <= wilds.length && real.length + wilds.length === tiles.length;
-}
-
-function canWrapRun(nums: number[], wilds: number, total: number) {
-  const high = nums.filter((n) => n >= 12);
-  const low = nums.filter((n) => n <= 2);
-  if (!high.length || !low.length) return false;
-  return high.length + low.length + wilds === total;
+  return resolveRun(tiles, indicator) !== null;
 }
 
 export function isValidPair(tiles: Tile[], indicator: Tile) {
@@ -99,146 +111,401 @@ export function isValidMeld(tiles: Tile[], indicator: Tile, prefer?: Meld['type'
   return isValidSet(tiles, indicator) || isValidRun(tiles, indicator);
 }
 
+function runPts(tiles: Tile[], indicator: Tile) {
+  const slots = resolveRun(tiles, indicator);
+  return slots ? slots.reduce((s, x) => s + x.n, 0) : -1;
+}
+
+function setPts(tiles: Tile[], indicator: Tile) {
+  return isValidSet(tiles, indicator) ? setNumber(tiles, indicator) * tiles.length : -1;
+}
+
 export function classifyMeld(tiles: Tile[], indicator: Tile): Meld['type'] | null {
   if (isValidPair(tiles, indicator)) return 'pair';
-  if (isValidSet(tiles, indicator)) return 'set';
-  if (isValidRun(tiles, indicator)) return 'run';
-  return null;
+  const s = setPts(tiles, indicator);
+  const r = runPts(tiles, indicator);
+  if (s < 0 && r < 0) return null;
+  return r > s ? 'run' : 'set';
+}
+
+/** Perin puanı: okey temsil ettiği sayı kadar sayılır. */
+export function meldPoints(tiles: Tile[], indicator: Tile) {
+  const type = classifyMeld(tiles, indicator);
+  if (type === 'run') return runPts(tiles, indicator);
+  if (type === 'set') return setPts(tiles, indicator);
+  const okey = okeyOf(indicator);
+  return tiles.reduce((sum, t) => sum + tileValue(t, okey), 0);
 }
 
 export function groupsPoints(groups: Tile[][], indicator: Tile) {
   return groups.reduce((sum, g) => sum + meldPoints(g, indicator), 0);
 }
 
-/** Eldeki perleri açgözlü tara: önce uzun seriler, sonra gruplar. */
-export function findAutoMelds(hand: Tile[], indicator: Tile, mode: 'series' | 'pairs'): Tile[][] {
-  if (mode === 'pairs') return findPairs(hand, indicator);
-  return findSeriesMelds(hand, indicator);
+/** Per taşlarını gösterim sırasına dizer ve tipini söyler. */
+export function arrangeMeld(tiles: Tile[], indicator: Tile): { type: Meld['type']; tiles: Tile[] } | null {
+  const type = classifyMeld(tiles, indicator);
+  if (!type) return null;
+  if (type === 'run') {
+    const slots = resolveRun(tiles, indicator);
+    if (slots) return { type, tiles: slots.map((s) => s.tile) };
+  }
+  if (type === 'set') {
+    const okey = okeyOf(indicator);
+    const order = (t: Tile) => {
+      const f = tileFace(t, okey);
+      return f.wild ? 99 : COLORS.indexOf(f.color);
+    };
+    return { type, tiles: [...tiles].sort((a, b) => order(a) - order(b)) };
+  }
+  return { type, tiles: [...tiles] };
 }
 
-function findPairs(hand: Tile[], indicator: Tile) {
-  const used = new Set<string>();
-  const pairs: Tile[][] = [];
-  for (let i = 0; i < hand.length; i++) {
-    if (used.has(hand[i].id)) continue;
-    for (let j = i + 1; j < hand.length; j++) {
-      if (used.has(hand[j].id)) continue;
-      if (isValidPair([hand[i], hand[j]], indicator)) {
-        pairs.push([hand[i], hand[j]]);
-        used.add(hand[i].id);
-        used.add(hand[j].id);
-        break;
+/** Taşı masadaki bir pere işler; olmuyorsa null. */
+export function attachToMeld(meld: Meld, tile: Tile, indicator: Tile): Tile[] | null {
+  if (meld.type === 'pair') return null;
+  const next = [...meld.tiles, tile];
+  if (meld.type === 'set') {
+    if (!isValidSet(next, indicator)) return null;
+    return arrangeMeld(next, indicator)?.tiles ?? null;
+  }
+  const slots = resolveRun(next, indicator);
+  return slots ? slots.map((s) => s.tile) : null;
+}
+
+/** Perdeki okeyin yerine gerçek taşı koyar; okeyi alır. */
+export function swapWildInMeld(
+  meld: Meld,
+  handTile: Tile,
+  indicator: Tile,
+): { tiles: Tile[]; wild: Tile } | null {
+  if (meld.type === 'pair') return null;
+  const okey = okeyOf(indicator);
+  if (isWild(handTile, okey)) return null;
+  const face = tileFace(handTile, okey);
+  const wilds = meld.tiles.filter((t) => isWild(t, okey));
+  if (!wilds.length) return null;
+
+  if (meld.type === 'run') {
+    const slots = resolveRun(meld.tiles, indicator);
+    if (!slots) return null;
+    const slot = slots.find((s) => s.wild && s.n === face.n);
+    if (!slot) return null;
+    const real = slots.find((s) => !s.wild);
+    if (!real || tileFace(real.tile, okey).color !== face.color) return null;
+    const tiles = meld.tiles.map((t) => (t.id === slot.tile.id ? handTile : t));
+    const next = resolveRun(tiles, indicator);
+    return next ? { tiles: next.map((s) => s.tile), wild: slot.tile } : null;
+  }
+
+  const n = setNumber(meld.tiles, indicator);
+  if (face.n !== n) return null;
+  const used = new Set(meld.tiles.filter((t) => !isWild(t, okey)).map((t) => tileFace(t, okey).color));
+  if (used.has(face.color)) return null;
+  const wild = wilds[0];
+  const tiles = meld.tiles.map((t) => (t.id === wild.id ? handTile : t));
+  if (!isValidSet(tiles, indicator)) return null;
+  return { tiles: arrangeMeld(tiles, indicator)?.tiles ?? tiles, wild };
+}
+
+/* ------------------------------------------------------------------ */
+/* Optimal per çözücü                                                  */
+/* ------------------------------------------------------------------ */
+
+interface Cand {
+  cells: number[];
+  k: number;
+  pts: number;
+}
+
+interface Node {
+  pts: number;
+  used: number;
+  cand: Cand | null;
+}
+
+const cellOf = (color: TileColor, n: number) => COLORS.indexOf(color) * 13 + (n - 1);
+
+function candidates(pivot: number, counts: number[], w: number): Cand[] {
+  const out: Cand[] = [];
+  const c = Math.floor(pivot / 13);
+  const n = (pivot % 13) + 1;
+
+  // Grup: pivot + diğer renklerden seçilenler (+ okey)
+  const others: number[] = [];
+  for (let d = 0; d < 4; d++) {
+    if (d !== c && counts[d * 13 + n - 1] > 0) others.push(d);
+  }
+  const m = others.length;
+  for (let mask = 0; mask < 1 << m; mask++) {
+    const picked: number[] = [];
+    for (let i = 0; i < m; i++) if (mask & (1 << i)) picked.push(others[i] * 13 + n - 1);
+    const size = 1 + picked.length;
+    for (let k = Math.max(0, 3 - size); k <= Math.min(w, 4 - size); k++) {
+      out.push({ cells: [pivot, ...picked], k, pts: n * (size + k) });
+    }
+  }
+
+  // Seri: pivotu içeren her pencere
+  const positions = n === 1 ? [1, 14] : [n];
+  for (const p0 of positions) {
+    for (let s = Math.max(1, p0 - 12); s <= p0; s++) {
+      for (let e = Math.max(p0, s + 2); e <= Math.min(14, s + 12); e++) {
+        const cells: number[] = [];
+        let k = 0;
+        let pts = 0;
+        let ok = true;
+        for (let q = s; q <= e; q++) {
+          const fn = faceN(q);
+          const cell = c * 13 + fn - 1;
+          pts += fn;
+          if (counts[cell] > 0) cells.push(cell);
+          else if (++k > w) {
+            ok = false;
+            break;
+          }
+        }
+        if (ok) out.push({ cells, k, pts });
       }
     }
+  }
+  return out;
+}
+
+interface Solver {
+  memo: Map<string, Node>;
+  counts: number[];
+}
+
+function dfs(solver: Solver, w: number): Node {
+  const { counts, memo } = solver;
+  let pivot = -1;
+  for (let i = 0; i < 52; i++) {
+    if (counts[i] > 0) {
+      pivot = i;
+      break;
+    }
+  }
+  if (pivot < 0) return { pts: 0, used: 0, cand: null };
+  const key = `${counts.join('')}|${w}`;
+  const hit = memo.get(key);
+  if (hit) return hit;
+
+  counts[pivot]--;
+  const skip = dfs(solver, w);
+  counts[pivot]++;
+  let best: Node = { pts: skip.pts, used: skip.used, cand: null };
+
+  for (const cand of candidates(pivot, counts, w)) {
+    for (const cell of cand.cells) counts[cell]--;
+    const rest = dfs(solver, w - cand.k);
+    for (const cell of cand.cells) counts[cell]++;
+    const pts = rest.pts + cand.pts;
+    const used = rest.used + cand.cells.length + cand.k;
+    if (pts > best.pts || (pts === best.pts && used > best.used)) best = { pts, used, cand };
+  }
+  memo.set(key, best);
+  return best;
+}
+
+export interface Solution {
+  groups: Tile[][];
+  points: number;
+  used: number;
+}
+
+const solveCache = new Map<string, Solution>();
+
+function handSignature(hand: Tile[], indicator: Tile, force: string) {
+  return `${indicator.id}|${force}|${hand.map((t) => t.id).sort().join(',')}`;
+}
+
+/**
+ * Eldeki taşlardan, toplam puanı en yüksek olacak şekilde ayrık perler kurar.
+ * force verilirse o taş mutlaka bir perin içinde olur (olamıyorsa null).
+ */
+export function solveHand(hand: Tile[], indicator: Tile, force?: Tile): Solution | null {
+  const sig = handSignature(hand, indicator, force?.id ?? '');
+  const cached = solveCache.get(sig);
+  if (cached) return cached;
+
+  const okey = okeyOf(indicator);
+  const counts = new Array<number>(52).fill(0);
+  const pools = new Map<number, Tile[]>();
+  const wildPool: Tile[] = [];
+  for (const tile of hand) {
+    const f = tileFace(tile, okey);
+    if (f.wild) {
+      wildPool.push(tile);
+      continue;
+    }
+    const cell = cellOf(f.color, f.n);
+    counts[cell]++;
+    const pool = pools.get(cell) ?? [];
+    if (force && tile.id === force.id) pool.unshift(tile);
+    else pool.push(tile);
+    pools.set(cell, pool);
+  }
+  const w = wildPool.length;
+  const solver: Solver = { memo: new Map(), counts };
+
+  const moves: Cand[] = [];
+  let rootPts = 0;
+  let rootUsed = 0;
+
+  if (force) {
+    const ff = tileFace(force, okey);
+    if (ff.wild) {
+      const free = solveHand(hand, indicator);
+      return free && free.groups.some((g) => g.some((t) => t.id === force.id)) ? free : null;
+    } else {
+      const pivot = cellOf(ff.color, ff.n);
+      let best: { pts: number; used: number; cand: Cand } | null = null;
+      for (const cand of candidates(pivot, counts, w)) {
+        for (const cell of cand.cells) counts[cell]--;
+        const rest = dfs(solver, w - cand.k);
+        for (const cell of cand.cells) counts[cell]++;
+        const pts = rest.pts + cand.pts;
+        const used = rest.used + cand.cells.length + cand.k;
+        if (!best || pts > best.pts || (pts === best.pts && used > best.used)) best = { pts, used, cand };
+      }
+      if (!best) return null;
+      moves.push(best.cand);
+      rootPts = best.cand.pts;
+      rootUsed = best.cand.cells.length + best.cand.k;
+      for (const cell of best.cand.cells) counts[cell]--;
+    }
+  }
+
+  let wLeft = w - moves.reduce((s, m) => s + m.k, 0);
+  const startCounts = [...counts];
+  dfs(solver, wLeft);
+  // Çözümü yeniden oku
+  const walkCounts = [...startCounts];
+  let guard = 0;
+  while (guard++ < 60) {
+    let pv = -1;
+    for (let i = 0; i < 52; i++) if (walkCounts[i] > 0) { pv = i; break; }
+    if (pv < 0) break;
+    const node = solver.memo.get(`${walkCounts.join('')}|${wLeft}`);
+    if (!node) break;
+    if (!node.cand) {
+      walkCounts[pv]--;
+      continue;
+    }
+    moves.push(node.cand);
+    for (const cell of node.cand.cells) walkCounts[cell]--;
+    wLeft -= node.cand.k;
+  }
+
+  const groups: Tile[][] = [];
+  for (const mv of moves) {
+    const tiles: Tile[] = [];
+    for (const cell of mv.cells) {
+      const t = pools.get(cell)?.shift();
+      if (t) tiles.push(t);
+    }
+    for (let i = 0; i < mv.k; i++) {
+      const t = wildPool.shift();
+      if (t) tiles.push(t);
+    }
+    const arranged = arrangeMeld(tiles, indicator);
+    if (arranged && arranged.type !== 'pair') groups.push(arranged.tiles);
+  }
+  groups.sort((a, b) => meldPoints(b, indicator) - meldPoints(a, indicator));
+  const points = groupsPoints(groups, indicator);
+  const used = groups.reduce((n, g) => n + g.length, 0);
+  const result: Solution = { groups, points, used };
+  if (solveCache.size > 4000) solveCache.clear();
+  solveCache.set(sig, result);
+  return result;
+}
+
+/** Çift açma: en çok çifti bulur. force verilirse o taş bir çiftin içinde olur. */
+export function solvePairs(hand: Tile[], indicator: Tile, force?: Tile): Tile[][] {
+  const okey = okeyOf(indicator);
+  const buckets = new Map<number, Tile[]>();
+  const wilds: Tile[] = [];
+  for (const tile of hand) {
+    const f = tileFace(tile, okey);
+    if (f.wild) {
+      wilds.push(tile);
+      continue;
+    }
+    const cell = cellOf(f.color, f.n);
+    const list = buckets.get(cell) ?? [];
+    list.push(tile);
+    buckets.set(cell, list);
+  }
+  const pairs: Tile[][] = [];
+  const singles: Tile[] = [];
+  for (const list of buckets.values()) {
+    if (force) list.sort((a, b) => (a.id === force.id ? -1 : b.id === force.id ? 1 : 0));
+    for (let i = 0; i + 1 < list.length; i += 2) pairs.push([list[i], list[i + 1]]);
+    if (list.length % 2) singles.push(list[list.length - 1]);
+  }
+  // Kalan tekleri okeylerle eşle (en yüksek değerliler önce)
+  singles.sort((a, b) => tileValue(b, okey) - tileValue(a, okey));
+  while (singles.length && wilds.length) pairs.push([singles.shift()!, wilds.shift()!]);
+  while (wilds.length >= 2) pairs.push([wilds.shift()!, wilds.shift()!]);
+  if (force && !pairs.some((p) => p.some((t) => t.id === force.id))) {
+    const f = tileFace(force, okey);
+    if (!f.wild || wilds.length === 0) return pairs;
   }
   return pairs;
 }
 
-function findSeriesMelds(hand: Tile[], indicator: Tile) {
-  const remaining = [...hand];
-  const groups: Tile[][] = [];
-  let guard = 0;
-  while (guard++ < 20) {
-    const found = bestMeld(remaining, indicator);
-    if (!found) break;
-    groups.push(found);
-    const ids = new Set(found.map((t) => t.id));
-    for (let i = remaining.length - 1; i >= 0; i--) {
-      if (ids.has(remaining[i].id)) remaining.splice(i, 1);
-    }
-  }
-  return groups;
-}
-
-function bestMeld(hand: Tile[], indicator: Tile): Tile[] | null {
-  const okey = okeyOf(indicator);
-  const wilds = hand.filter((t) => isWild(t, okey));
-  const normals = hand.filter((t) => !isWild(t, okey));
-  let best: Tile[] | null = null;
-  let bestScore = 0;
-
-  for (const color of ['yellow', 'red', 'black', 'blue'] as const) {
-    const ofColor = normals.filter((t) => tileFace(t, okey).color === color)
-      .sort((a, b) => tileFace(a, okey).n - tileFace(b, okey).n);
-    const unique: Tile[] = [];
-    const seen = new Set<number>();
-    for (const t of ofColor) {
-      const n = tileFace(t, okey).n;
-      if (seen.has(n)) continue;
-      seen.add(n);
-      unique.push(t);
-    }
-    const run = longestRun(unique, wilds, indicator);
-    if (run && meldPoints(run, indicator) + run.length > bestScore) {
-      best = run;
-      bestScore = meldPoints(run, indicator) + run.length;
-    }
-  }
-
-  for (let n = 1; n <= 13; n++) {
-    const same = normals.filter((t) => tileFace(t, okey).n === n);
-    const colors = new Set<string>();
-    const picked: Tile[] = [];
-    for (const t of same) {
-      const c = tileFace(t, okey).color;
-      if (colors.has(c)) continue;
-      colors.add(c);
-      picked.push(t);
-    }
-    const need = Math.max(0, 3 - picked.length);
-    if (picked.length + Math.min(need, wilds.length) >= 3) {
-      const set = [...picked, ...wilds.slice(0, need)];
-      const score = meldPoints(set, indicator) + set.length;
-      if (score > bestScore) {
-        best = set;
-        bestScore = score;
-      }
-    }
-  }
-
-  return best;
-}
-
-function longestRun(sorted: Tile[], wilds: Tile[], indicator: Tile): Tile[] | null {
-  const linear = collectRun(sorted, wilds, indicator, false);
-  const wrapped = WRAP ? collectRun(sorted, wilds, indicator, true) : null;
-  if (!linear) return wrapped;
-  if (!wrapped) return linear;
-  return wrapped.length > linear.length ? wrapped : linear;
-}
-
-function collectRun(sorted: Tile[], wilds: Tile[], indicator: Tile, wrap: boolean): Tile[] | null {
-  const okey = okeyOf(indicator);
-  const items = sorted
-    .map((t) => {
-      const n = tileFace(t, okey).n;
-      return { t, n: wrap && n <= 2 ? n + 13 : n };
-    })
-    .sort((a, b) => a.n - b.n);
-  let best: Tile[] | null = null;
-  for (let i = 0; i < items.length; i++) {
-    const acc = [items[i].t];
-    let last = items[i].n;
-    let wildUsed = 0;
-    for (let j = i + 1; j < items.length; j++) {
-      const cur = items[j].n;
-      const gap = cur - last - 1;
-      if (gap < 0) continue;
-      if (gap > wilds.length - wildUsed) break;
-      for (let k = 0; k < gap; k++) acc.push(wilds[wildUsed++]);
-      acc.push(items[j].t);
-      last = cur;
-    }
-    if (acc.length >= 3 && (!best || acc.length > best.length)) best = acc;
-  }
-  return best;
+export function findAutoMelds(hand: Tile[], indicator: Tile, mode: 'series' | 'pairs', force?: Tile): Tile[][] {
+  if (mode === 'pairs') return solvePairs(hand, indicator, force);
+  return solveHand(hand, indicator, force)?.groups ?? [];
 }
 
 export function canOpen(groups: Tile[][], indicator: Tile, mode: 'series' | 'pairs') {
-  if (mode === 'pairs') return groups.length >= 5 && groups.every((g) => isValidPair(g, indicator));
   if (!groups.length) return false;
-  if (!groups.every((g) => isValidSet(g, indicator) || isValidRun(g, indicator))) return false;
+  if (mode === 'pairs') return groups.length >= 5 && groups.every((g) => isValidPair(g, indicator));
+  if (!groups.every((g) => g.length >= 3 && (isValidSet(g, indicator) || isValidRun(g, indicator)))) return false;
   return groupsPoints(groups, indicator) >= 101;
+}
+
+/**
+ * Per kurmak/açmak elde hiç taş bırakmıyorsa, atacak bir taş kalsın diye
+ * bir taşı (ya da gerekirse bir peri) çıkarır. Mümkün değilse null.
+ */
+export function leaveOne(
+  groups: Tile[][],
+  handCount: number,
+  indicator: Tile,
+  mode: 'series' | 'pairs',
+  needPoints: boolean,
+): Tile[][] | null {
+  const total = groups.reduce((s, g) => s + g.length, 0);
+  if (total < handCount) return groups;
+  const ok = (g: Tile[][]) => (needPoints ? canOpen(g, indicator, mode) : g.every((x) => isValidMeld(x, indicator)));
+  let best: Tile[][] | null = null;
+  let bestPts = -1;
+  const consider = (candidate: Tile[][]) => {
+    if (!candidate.length || !ok(candidate)) return;
+    const pts = mode === 'pairs' ? candidate.length : groupsPoints(candidate, indicator);
+    if (pts > bestPts) {
+      best = candidate;
+      bestPts = pts;
+    }
+  };
+  groups.forEach((g, gi) => {
+    const without = groups.filter((_, i) => i !== gi);
+    consider(without);
+    if (mode === 'pairs') return;
+    if (g.length > 3) {
+      const trims = isValidSet(g, indicator) && !isValidRun(g, indicator)
+        ? g.map((_, i) => g.filter((__, j) => j !== i))
+        : [g.slice(1), g.slice(0, -1)];
+      for (const t of trims) {
+        if (!isValidMeld(t, indicator)) continue;
+        const arranged = arrangeMeld(t, indicator);
+        consider(groups.map((x, i) => (i === gi ? arranged?.tiles ?? t : x)));
+      }
+    }
+  });
+  return best;
 }
 
 export function sortHand(hand: Tile[], indicator: Tile, mode: 'color' | 'number') {
@@ -247,7 +514,6 @@ export function sortHand(hand: Tile[], indicator: Tile, mode: 'color' | 'number'
     const fa = tileFace(a, okey);
     const fb = tileFace(b, okey);
     if (mode === 'number') return fa.n - fb.n || fa.color.localeCompare(fb.color);
-    const order = ['yellow', 'red', 'black', 'blue'];
-    return order.indexOf(fa.color) - order.indexOf(fb.color) || fa.n - fb.n;
+    return COLORS.indexOf(fa.color) - COLORS.indexOf(fb.color) || fa.n - fb.n;
   });
 }

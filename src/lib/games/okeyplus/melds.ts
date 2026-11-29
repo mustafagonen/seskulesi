@@ -90,6 +90,19 @@ export function isValidRun(tiles: Tile[], indicator: Tile): boolean {
   return false;
 }
 
+/** Perdeki bir okeyi, yerine oturan gerçek taşla değiştir. Çift perden okey alınmaz. */
+export function swapWildInMeld(meld: Meld, handTile: Tile, indicator: Tile): { tiles: Tile[]; wild: Tile } | null {
+  if (meld.type === 'pair') return null;
+  const okey = okeyOf(indicator);
+  if (isWild(handTile, okey)) return null;
+  const prefer = meld.type === 'set' ? 'set' : 'run';
+  for (const wild of meld.tiles.filter((tile) => isWild(tile, okey))) {
+    const tiles = meld.tiles.map((tile) => (tile.id === wild.id ? handTile : tile));
+    if (isValidMeld(tiles, indicator, prefer)) return { tiles, wild };
+  }
+  return null;
+}
+
 export function isValidPair(tiles: Tile[], indicator: Tile): boolean {
   if (tiles.length !== 2) return false;
   const okey = okeyOf(indicator);

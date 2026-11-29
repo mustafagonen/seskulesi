@@ -45,7 +45,7 @@ export function botAction(state: OkeyPlusState): OkeyPlusAction | null {
 export function playBotTurn(state: OkeyPlusState): OkeyPlusState {
   let next = state;
   const seat = state.turn;
-  for (let step = 0; step < 15; step++) {
+  for (let step = 0; step < 24; step++) {
     if (next.phase !== 'playing' || next.turn !== seat) return next;
     const actor = next.seats[next.turn];
     if (!actor || actor.type !== 'bot') return next;
@@ -68,6 +68,7 @@ export function playBotTurn(state: OkeyPlusState): OkeyPlusState {
       next = forced;
     }
   }
+  if (next.phase === 'playing' && next.turn === seat) return forceDiscard(next);
   return next;
 }
 

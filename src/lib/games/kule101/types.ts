@@ -13,6 +13,15 @@ export interface SeatPlayer {
   type: 'human' | 'bot' | 'open';
   userId: string;
   name: string;
+  /** İnsan oyuncu üst üste süreyi kaçırınca bot onun yerine oynar; kendisi bir hamle yapınca geri alır. */
+  auto?: boolean;
+}
+
+export interface HandResult {
+  winner: number | null;
+  /** Bitiren okey attıysa ya da çiftle açıp bitirdiyse 2, değilse 1. */
+  mult: number;
+  add: number[];
 }
 
 export interface Kule101State {
@@ -36,6 +45,10 @@ export interface Kule101State {
   lastDrawnId: string | null;
   lastText: string;
   version: number;
+  /** Her koltuğun üst üste kaçırdığı süre sayısı. */
+  missed: number[];
+  /** Son bitmiş elin sonucu (puan tablosu için). */
+  result: HandResult | null;
 }
 
 export type Kule101Action =
@@ -44,7 +57,9 @@ export type Kule101Action =
   | { type: 'takeDiscard' }
   | { type: 'discard'; tileId: string }
   | { type: 'open'; groups: Tile[][] }
+  | { type: 'meld'; groups: Tile[][] }
   | { type: 'attach'; meldOwner: number; meldId: string; tileId: string; edge?: 'left' | 'right' }
+  | { type: 'swap'; meldOwner: number; meldId: string; tileId: string }
   | { type: 'autoAttach' }
   | { type: 'nextHand' }
   | { type: 'sit'; name: string }
@@ -52,5 +67,6 @@ export type Kule101Action =
   | { type: 'begin'; fillBots: boolean }
   | { type: 'vacate' }
   | { type: 'endMatch' }
+  | { type: 'reset' }
   | { type: 'hurry' }
   | { type: 'leave'; userId: string };

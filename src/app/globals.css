@@ -6858,3 +6858,41 @@ input[type="range"]::-moz-range-thumb:hover {
 .steam-live ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .steam-live li { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
 .steam-live li span { color: var(--text-secondary); }
+
+/* 101 el sonucu tablosu */
+.k101-result ul { list-style: none; margin: 14px 0 6px; padding: 0; display: grid; gap: 6px; }
+.k101-result li { display: grid; grid-template-columns: 1fr auto auto; gap: 14px; align-items: baseline; padding: 6px 10px; border-radius: 10px; background: rgba(255,255,255,0.05); }
+.k101-result li.me { background: rgba(255,255,255,0.12); }
+.k101-result li b { font-weight: 700; }
+.k101-result li span { font-variant-numeric: tabular-nums; opacity: 0.85; }
+.k101-result li em { font-style: normal; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 3ch; text-align: right; }
+
+.op-masa-menu { position: relative; }
+.op-masa-pop {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 40;
+  min-width: 168px;
+  padding: 6px;
+  border-radius: 12px;
+  background: #102830;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.op-masa-pop button {
+  border: none;
+  background: transparent;
+  color: #fff;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.op-masa-pop button.danger { color: #ffb4ae; }
+.op-masa-pop button:hover { background: rgba(255, 255, 255, 0.08); }
+.op-sheet-card > span { display: block; margin-top: 8px; color: rgba(255,255,255,0.72); font-size: 13px; line-height: 1.45; }

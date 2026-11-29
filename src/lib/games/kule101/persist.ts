@@ -1,4 +1,3 @@
-import { uniqueTileIds } from './engine';
 import type { Kule101State } from './types';
 
 export interface GameDoc {
@@ -29,11 +28,20 @@ export function fromGameDoc(data: Record<string, unknown> | undefined | null): K
   if (!data) return null;
   if (typeof data.payload === 'string') {
     try {
-      return uniqueTileIds(JSON.parse(data.payload) as Kule101State);
+      return normalize(JSON.parse(data.payload) as Kule101State);
     } catch {
       return null;
     }
   }
-  if (Array.isArray(data.hands)) return data as unknown as Kule101State;
+  if (Array.isArray(data.hands)) return normalize(data as unknown as Kule101State);
   return null;
+}
+
+/** Eski kayıtlarda olmayan alanları tamamlar. */
+function normalize(state: Kule101State): Kule101State {
+  return {
+    ...state,
+    missed: state.missed ?? [0, 0, 0, 0],
+    result: state.result ?? null,
+  };
 }

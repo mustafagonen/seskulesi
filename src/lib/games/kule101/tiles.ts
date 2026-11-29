@@ -56,9 +56,10 @@ export function tileFace(tile: Tile, okey: { color: TileColor; n: number }) {
   return { color: tile.color, n: tile.n, wild: false };
 }
 
+/** 101 ceza: normal taş yüzü kadar, okey ve sahte okey okeyin sayısı kadar. */
 export function tileValue(tile: Tile, okey: { color: TileColor; n: number }) {
-  if (isWild(tile, okey)) return 25;
-  return tile.fake ? okey.n : tile.n;
+  if (tile.fake || isWild(tile, okey)) return okey.n;
+  return tile.n;
 }
 
 export function sameTile(a: Tile, b: Tile) {

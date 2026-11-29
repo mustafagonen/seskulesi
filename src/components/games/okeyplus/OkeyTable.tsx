@@ -50,7 +50,7 @@ function PlayerCard({
   handCount,
   deadline,
   isMe,
-  chips,
+  score = 0,
   onSit,
   position,
 }: {
@@ -59,7 +59,7 @@ function PlayerCard({
   handCount: number;
   deadline?: number;
   isMe?: boolean;
-  chips?: string;
+  score?: number;
   onSit?: () => void;
   position?: 'left' | 'across' | 'right';
 }) {
@@ -88,9 +88,7 @@ function PlayerCard({
               </span>
             )}
           </div>
-          <span className="op-player-chips">
-            <span className="op-coin-icon">🪙</span> {chips || (isBot ? '10.000' : '54.241')}
-          </span>
+          <span className="op-player-chips">{score} puan</span>
         </div>
         {onSit && (
           <button type="button" className="op-sit-btn" onClick={onSit}>
@@ -176,6 +174,8 @@ export function OkeyTable({
   const [dragOverSlot, setDragOverSlot] = useState<number | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
   const [scoreBoard, setScoreBoard] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [ask, setAsk] = useState<'reset' | 'end' | 'leave' | 'dissolve' | null>(null);
 
   const handKey = hand.map((t) => t.id).sort().join(',');
   const dealKey = `${state.handNo}-${state.phase === 'playing'}`;
@@ -364,20 +364,14 @@ export function OkeyTable({
       {/* ── Üst Başlık Çubuğu ── */}
       <header className="op-topbar">
         <div className="op-topbar-left">
-          <div className="op-chip-pill">
-            <span className="op-chip-badge">🪙</span>
-            <span className="op-chip-amount">20.000</span>
-          </div>
-          <button type="button" className="op-bonus-btn">
-            <span className="op-bonus-chest">🎁</span> Bonus Al
-          </button>
+          <span className="op-topbar-user-name">{userName}</span>
+          <span className="op-topbar-mode-pill el-count">{state.handNo || 1}/11</span>
         </div>
 
         <div className="op-topbar-center">
           <div className="op-topbar-user">
             <span className="op-topbar-user-icon">👤</span>
             <span className="op-topbar-user-name">{userName}</span>
-            <span className="op-topbar-charm" title="Uğur">☂️</span>
           </div>
 
           <div className="op-mode-badges-topbar">
@@ -398,17 +392,40 @@ export function OkeyTable({
         </div>
 
         <div className="op-topbar-right">
-          <button type="button" className="op-buy-btn">
-            <span className="op-buy-coins">🪙</span> SATIN AL
-          </button>
           <button
             type="button"
             className="op-topbar-tool-btn"
             onClick={() => setScoreBoard(true)}
-            title="Puan Tablosu"
+            title="Puan tablosu"
           >
-            📊
+            Puan
           </button>
+          {seated && (
+            <div className="op-masa-menu">
+              <button
+                type="button"
+                className="op-topbar-tool-btn highlight"
+                aria-expanded={menu}
+                onClick={() => setMenu((v) => !v)}
+              >
+                Masa
+              </button>
+              {menu && (
+                <div className="op-masa-pop" role="menu">
+                  {state.hostId === userId && (
+                    <button type="button" onClick={() => { setMenu(false); setAsk('reset'); }}>Oyunu sıfırla</button>
+                  )}
+                  {state.hostId === userId && state.phase === 'playing' && (
+                    <button type="button" onClick={() => { setMenu(false); setAsk('end'); }}>Oyunu bitir</button>
+                  )}
+                  <button type="button" onClick={() => { setMenu(false); setAsk('leave'); }}>Masadan ayrıl</button>
+                  {onDissolve && state.hostId === userId && (
+                    <button type="button" className="danger" onClick={() => { setMenu(false); setAsk('dissolve'); }}>Masayı dağıt</button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {over && onNewTable && (
             <button type="button" className="op-topbar-tool-btn highlight" onClick={onNewTable}>
               Yeni Masa
@@ -426,6 +443,7 @@ export function OkeyTable({
             player={leftPlayer}
             active={state.phase === 'playing' && state.turn === leftSeatIdx}
             handCount={state.hands[leftSeatIdx]?.length || 0}
+            score={state.totals[leftSeatIdx]}
             deadline={state.turnDeadline}
             onSit={!seated && leftPlayer?.type === 'bot' ? () => onAction({ type: 'sit', name: userName }) : undefined}
           />
@@ -438,6 +456,7 @@ export function OkeyTable({
             player={acrossPlayer}
             active={state.phase === 'playing' && state.turn === acrossSeatIdx}
             handCount={state.hands[acrossSeatIdx]?.length || 0}
+            score={state.totals[acrossSeatIdx]}
             deadline={state.turnDeadline}
             onSit={!seated && acrossPlayer?.type === 'bot' ? () => onAction({ type: 'sit', name: userName }) : undefined}
           />
@@ -450,69 +469,16 @@ export function OkeyTable({
             player={rightPlayer}
             active={state.phase === 'playing' && state.turn === rightSeatIdx}
             handCount={state.hands[rightSeatIdx]?.length || 0}
+            score={state.totals[rightSeatIdx]}
             deadline={state.turnDeadline}
             onSit={!seated && rightPlayer?.type === 'bot' ? () => onAction({ type: 'sit', name: userName }) : undefined}
           />
         </div>
 
-        {/* ── 3D Masa Üstü 101 KULE Amblemi ── */}
-        <div className="op-3d-emblem-banner" aria-hidden>
-          <div className="op-emblem-sunburst" />
-          <div className="op-emblem-101">
-            <span className="op-emblem-digit">1</span>
-            <span className="op-emblem-digit zero">0</span>
-            <span className="op-emblem-digit">1</span>
-          </div>
-          <div className="op-emblem-ribbon">
-            <span className="op-emblem-ribbon-tail left" />
-            <span className="op-emblem-ribbon-text">KULE</span>
-            <span className="op-emblem-ribbon-tail right" />
-          </div>
-        </div>
-
-        {/* ── Karşı Oyuncu 3D Ahşap Istakası & Taş Desteleri (Görseldeki Arka Raf) ── */}
-        <div className="op-3d-across-shelf-row">
-          <div className="op-3d-tile-pack left-pack">
-            <span className="op-tile-stack-layer l3" />
-            <span className="op-tile-stack-layer l2" />
-            <span className="op-tile-stack-layer l1">5</span>
-          </div>
-          <div className="op-3d-rack-across">
-            <div className="op-3d-rack-across-back">
-              <span className="op-3d-across-stamp">101 KULE</span>
-            </div>
-          </div>
-          <div className="op-3d-tile-pack right-pack">
-            <span className="op-tile-stack-layer l3" />
-            <span className="op-tile-stack-layer l2" />
-            <span className="op-tile-stack-layer l1">5</span>
-          </div>
-        </div>
-
-        {/* ── Yan Oyuncuların 3D Ahşap Istaka Kanatları (Görseldeki Sol ve Sağ Istaka Yan Profili) ── */}
-        <div className="op-3d-side-rack left">
-          <div className="op-3d-side-wood-block">
-            <div className="op-3d-side-step top" />
-            <div className="op-3d-side-step bottom" />
-          </div>
-          <div className="op-3d-side-metal-trim" />
-        </div>
-        <div className="op-3d-side-rack right">
-          <div className="op-3d-side-wood-block">
-            <div className="op-3d-side-step top" />
-            <div className="op-3d-side-step bottom" />
-          </div>
-          <div className="op-3d-side-metal-trim" />
-        </div>
-
-        {/* ── Ortadaki Üç Bölmeli Izgara & Per Alanı (Görseldeki Su Yolu Izgarası) ── */}
+        {/* Perler */}
         <div className="op-center-stage">
           <div className="op-grid-board">
             <div className="op-grid-panel left">
-              <div className="op-grid-watermark">
-                <span className="op-watermark-title">101</span>
-                <span className="op-watermark-sub">KULE</span>
-              </div>
               <div className="op-melds-container">
                 {allMelds.slice(0, Math.ceil(allMelds.length / 3)).map((meld) => (
                   <MeldGroup
@@ -532,10 +498,6 @@ export function OkeyTable({
             <div className="op-grid-divider" />
 
             <div className="op-grid-panel center">
-              <div className="op-grid-watermark">
-                <span className="op-watermark-title">101</span>
-                <span className="op-watermark-sub">KULE</span>
-              </div>
               <div className="op-melds-container">
                 {allMelds.slice(Math.ceil(allMelds.length / 3), Math.ceil((allMelds.length * 2) / 3)).map((meld) => (
                   <MeldGroup
@@ -555,10 +517,6 @@ export function OkeyTable({
             <div className="op-grid-divider" />
 
             <div className="op-grid-panel right">
-              <div className="op-grid-watermark">
-                <span className="op-watermark-title">101</span>
-                <span className="op-watermark-sub">KULE</span>
-              </div>
               <div className="op-melds-container">
                 {allMelds.slice(Math.ceil((allMelds.length * 2) / 3)).map((meld) => (
                   <MeldGroup
@@ -687,9 +645,9 @@ export function OkeyTable({
       <footer className="op-rack-footer">
         <div className="op-me-bar">
           <div className={`op-me-chip-box ${myTurn ? 'is-turn' : ''}`}>
-            <span className="op-me-avatar">👤</span>
-            <span className="op-me-chips">🪙 54.241</span>
-            <span className="op-me-charm">🌰</span>
+            <span className="op-me-avatar">{(mePlayer?.name || userName).slice(0, 1)}</span>
+            <span className="op-me-chips">{mePlayer?.name || userName}</span>
+            <span className="op-me-charm">{state.totals[my]}</span>
           </div>
           <div className={`op-turn-notice ${myTurn ? 'mine' : ''}`}>
             {state.phase !== 'playing'
@@ -716,8 +674,9 @@ export function OkeyTable({
             type="button"
             className={`op-side-wood-btn left ${canOpenPairs ? 'ready-to-open' : ''}`}
             onClick={() => {
+              if (!state.indicator) return;
               if (canOpenPairs) openMode('pairs');
-              else setSlots(packRack(hand, state.indicator!, 'pairs'));
+              else setSlots(packRack(hand, state.indicator, 'pairs'));
             }}
           >
             <div className="op-side-btn-icon-pair">
@@ -736,9 +695,7 @@ export function OkeyTable({
 
             {/* ÜST KAT RAF (Slot 0 - 12) */}
             <div className="op-rack-tier top-tier">
-              <div className="op-rack-tier-wood-bg">
-                <span className="op-tier-stamp-logo">101 KULE</span>
-              </div>
+              <div className="op-rack-tier-wood-bg" />
               <div className="op-rack-tier-slots">
                 {slots.slice(0, ROW_SLOTS).map((id, idx) => {
                   const tile = id ? byId.get(id) : null;
@@ -827,8 +784,9 @@ export function OkeyTable({
               type="button"
               className={`op-side-wood-btn right ${canOpenSeries ? 'ready-to-open' : ''}`}
               onClick={() => {
+                if (!state.indicator) return;
                 if (canOpenSeries) openMode('series');
-                else setSlots(packRack(hand, state.indicator!, 'series'));
+                else setSlots(packRack(hand, state.indicator, 'series'));
               }}
             >
               <div className="op-side-btn-icon-series">
@@ -881,6 +839,45 @@ export function OkeyTable({
                 {state.handNo >= 11 ? '🔄 YENİ OYUN BAŞLAT' : `▶ SONRAKİ ELE GEÇ (${state.handNo + 1}/11)`}
               </button>
               <span className="op-auto-advance-hint">8 saniye içinde otomatik başlayacak…</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {ask && (
+        <div className="op-sheet" role="dialog" aria-modal onClick={(e) => { if (e.target === e.currentTarget) setAsk(null); }}>
+          <div className="op-sheet-card">
+            <p>Masa</p>
+            <h3>
+              {ask === 'reset' ? 'Oyunu sıfırla' : ask === 'end' ? 'Oyunu bitir' : ask === 'leave' ? 'Masadan ayrıl' : 'Masayı dağıt'}
+            </h3>
+            <span>
+              {ask === 'reset'
+                ? 'Puanlar silinir. Aynı masada 1. el yeniden başlar.'
+                : ask === 'end'
+                  ? 'Bu el kapanır, puanlar yazılır.'
+                  : ask === 'leave'
+                    ? 'Yerin bota kalır. İstersen sonra tekrar oturursun.'
+                    : 'Masa kapanır.'}
+            </span>
+            <div className="op-sheet-actions">
+              <button type="button" className="op-pill" onClick={() => setAsk(null)}>Vazgeç</button>
+              <button
+                type="button"
+                className="op-pill solid"
+                onClick={() => {
+                  const next = ask;
+                  setAsk(null);
+                  if (next === 'reset') onAction({ type: 'reset' });
+                  else if (next === 'end') onAction({ type: 'endMatch' });
+                  else if (next === 'leave') {
+                    onAction({ type: 'leave', userId });
+                    onNewTable?.();
+                  } else onDissolve?.();
+                }}
+              >
+                {ask === 'reset' ? 'Sıfırla' : ask === 'end' ? 'Bitir' : ask === 'leave' ? 'Ayrıl' : 'Dağıt'}
+              </button>
             </div>
           </div>
         </div>

@@ -69,5 +69,6 @@ export type OkeyPlusAction =
   | { type: 'autoAttach' }
   | { type: 'nextHand' }
   | { type: 'endMatch' }
+  | { type: 'reset' }
   | { type: 'hurry' }
   | { type: 'leave'; userId: string };

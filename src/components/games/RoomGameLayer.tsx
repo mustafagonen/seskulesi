@@ -20,7 +20,7 @@ export function RoomGameLayer({
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const userName = session?.user?.nickname || session?.user?.name || 'Oyuncu';
-  const { tables, table, selectTable, dispatch, createTable, closeTable, dissolve, runBot } = useRoomGame(roomId, userId);
+  const { tables, table, selectTable, dispatch, createTable, closeTable, dissolve, tick } = useRoomGame(roomId, userId);
   const resume = useRef(true);
 
   useEffect(() => {
@@ -37,21 +37,33 @@ export function RoomGameLayer({
     resume.current = false;
   }, [open, selectTable, tables, userId]);
 
+  // Süre ve bot sırası sunucuda işlenir. Masadaki her insan oyuncu, süre dolunca sunucuyu dürter;
+  // aynı anda gelen çağrılardan yalnızca biri hamle yapar, diğerleri etkisiz kalır.
+  const mySeat = table ? table.seats.findIndex((s) => s.type === 'human' && s.userId === userId) : -1;
+  const playing = table?.phase === 'playing';
+  const deadline = table?.turnDeadline || 0;
+  const tableVersion = table?.version ?? 0;
   useEffect(() => {
-    if (!table || table.phase !== 'playing') return;
-    const seat = table.seats[table.turn];
-    const deadline = table.turnDeadline || 0;
-    const budget = seat?.type === 'bot' ? 2000 : 30000;
-    const wait = deadline > 0 ? Math.max(0, deadline - Date.now()) : budget;
-    const version = table.version;
-    const turn = table.turn;
-    const mine = seat?.userId === userId;
-    const t = window.setTimeout(() => {
-      if (seat?.type === 'bot') runBot(version, turn).catch(() => {});
-      else if (mine) dispatch({ type: 'hurry' }).catch(() => {});
-    }, wait);
-    return () => window.clearTimeout(t);
-  }, [dispatch, runBot, table, userId]);
+    if (!playing || mySeat < 0) return;
+    let stopped = false;
+    let timer = 0;
+    const schedule = (delay: number) => {
+      timer = window.setTimeout(async () => {
+        if (stopped) return;
+        try {
+          const moved = await tick();
+          if (!moved && !stopped) schedule(900);
+        } catch {
+          if (!stopped) schedule(2500);
+        }
+      }, delay);
+    };
+    schedule(Math.max(0, deadline - Date.now()) + 150 + mySeat * 250);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
+  }, [playing, mySeat, deadline, tableVersion, tick]);
 
   const act = async (action: Parameters<typeof dispatch>[0]) => {
     try {
@@ -82,7 +94,7 @@ export function RoomGameLayer({
           }}
           onCreate={async () => {
             try {
-              await createTable(userName);
+              await createTable();
             } catch (e) {
               toast.error(e instanceof Error ? e.message : 'Masa kurulamadı.');
             }
