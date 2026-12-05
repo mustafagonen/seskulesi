@@ -20,8 +20,8 @@ import { registerSuperCommanders, normalizeEmail, SUPER_COMMANDER_EMAIL } from '
 export const SETTINGS_COLLECTION = 'systemSettings';
 export const AUDIT_COLLECTION = 'systemSettingsAudit';
 
-/** Önbellek ömrü (ms). Netlify fonksiyonları kısa ömürlü olduğundan düşük tutulur. */
-const CACHE_TTL_MS = 30_000;
+/** Önbellek ömrü. Ayarlar seyrek değişir; her oturum isteğinde okumak kotayı yer. */
+const CACHE_TTL_MS = 10 * 60_000;
 
 // ─── Tipler ────────────────────────────────────────────────────────────────
 
@@ -283,6 +283,11 @@ export async function readSection<K extends SectionKey>(key: K, opts?: { fresh?:
       }
     } catch (err) {
       lastAdminError = describeAdminError(err);
+      if (cached?.record.source === 'database') {
+        cache.set(key, { record: cached.record, expires: now + CACHE_TTL_MS });
+        if (key === 'access') registerSuperCommanders((cached.record.data as AccessSettings).superCommanderEmails);
+        return cached.record;
+      }
       console.error(`[systemSettings] "${key}" okunamadı, env yedeğine düşülüyor:`, err);
       record = {
         data: fallback,
@@ -290,6 +295,9 @@ export async function readSection<K extends SectionKey>(key: K, opts?: { fresh?:
         updatedAt: null,
         updatedBy: null,
       };
+      cache.set(key, { record, expires: now + 60_000 });
+      if (key === 'access') registerSuperCommanders((record.data as AccessSettings).superCommanderEmails);
+      return record;
     }
   } else {
     record = {

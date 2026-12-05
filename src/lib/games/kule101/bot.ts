@@ -1,12 +1,13 @@
 import {
   applyAction,
   attachTargets,
+  islekTile,
+  matchOver,
   autoMeldGroups,
   autoOpenGroups,
   canTakeDiscard,
   findAttach,
   findSwap,
-  isBotSeat,
   MISSED_LIMIT,
   releaseTakenDiscard,
   BOT_TURN_MS,
@@ -70,7 +71,8 @@ function pickDiscard(state: Kule101State, seat: number): string | null {
     if (state.drewFromDiscard && tile.id === state.lastDrawnId) continue;
     const rest = hand.filter((t) => t.id !== tile.id);
     let score = evaluate(rest, indicator, state.opened[seat]);
-    if (isWild(tile, okey)) score -= 60;
+    if (isWild(tile, okey)) score -= 220;
+    else if (islekTile(state, tile)) score -= 90;
     if (nextOpened && attachTargets({ ...state, opened: state.opened.map((o, i) => (i === nextSeat ? true : o)) }, nextSeat, tile).length) {
       score -= 9;
     }
@@ -159,8 +161,18 @@ function forceTurn(state: Kule101State): Kule101State {
   let cur = state;
   const seat = state.turn;
   if (cur.drewFromDiscard && (!cur.opened[seat] || cur.hands[seat].some((t) => t.id === cur.lastDrawnId))) {
+    const opened = cur.opened[seat];
     const back = releaseTakenDiscard(cur);
-    if (back.version !== cur.version) cur = back;
+    if (back.version !== cur.version) {
+      cur = back;
+      if (!opened) {
+        const penalties = [...(cur.penalties ?? [0, 0, 0, 0])];
+        penalties[seat] += 101;
+        const penaltyNotes = [0, 1, 2, 3].map((i) => [...(cur.penaltyNotes?.[i] ?? [])]);
+        penaltyNotes[seat].push('Yanlış el açtı');
+        cur = { ...cur, penalties, penaltyNotes, lastText: `${state.seats[seat].name} açamadı. +101.` };
+      }
+    }
   }
   if (!cur.mustDiscard) {
     const drawn = step(cur, { type: 'drawPile' });
@@ -209,8 +221,54 @@ export function tick(state: Kule101State, now = Date.now()): Kule101State {
   if (state.turnDeadline - now > 300) return state;
   const seat = state.seats[state.turn];
   if (!seat) return state;
-  if (isBotSeat(seat)) return playBotTurn(state);
+  // Bot elini kendisi açabilir. İnsan oyuncunun eli, süre dolsa da açılmaz; yalnız taş çekilip atılır.
+  if (seat.type === 'bot') return playBotTurn(state);
   return timeoutTurn(state);
+}
+
+const LOBBY_IDLE_MS = 15 * 60_000;
+const FINISHED_IDLE_MS = 25_000;
+const LATE_MS = 20_000;
+const MAX_CATCHUP = 40;
+
+/**
+ * Kimse masayı izlemese de süre dolunca taş çekilip sıra geçer.
+ * El biter, maç biter ya da masa terk edilirse kayıt kalkar.
+ */
+export function settle(state: Kule101State, now: number, updatedAt: number, maxSteps = 4): Kule101State | 'drop' | 'keep' {
+  const human = state.seats.some((s) => s.type === 'human');
+  if (state.phase === 'lobby') {
+    if (!human || now - updatedAt > LOBBY_IDLE_MS) return 'drop';
+    return 'keep';
+  }
+  if (!human && state.phase !== 'playing') return 'drop';
+
+  if (state.phase === 'finished') {
+    if (now - updatedAt < FINISHED_IDLE_MS) return 'keep';
+    if (!human || matchOver(state)) return 'drop';
+    const actor = state.seats.find((s) => s.type === 'human')?.userId || state.hostId;
+    try {
+      return applyAction(state, { type: 'nextHand' }, actor);
+    } catch {
+      return 'drop';
+    }
+  }
+
+  let cur = state;
+  const abandoned = !human || now - (state.turnDeadline || updatedAt) > LATE_MS;
+  for (let i = 0; i < (abandoned ? Math.min(MAX_CATCHUP, maxSteps) : 1); i++) {
+    if (cur.phase !== 'playing') break;
+    if (!abandoned && cur.turnDeadline - now > 300) break;
+    const clock = abandoned ? Math.max(now, (cur.turnDeadline || now) + 1) : now;
+    const next = tick(cur, clock);
+    if (next.version === cur.version) return abandoned ? 'drop' : 'keep';
+    cur = next;
+    if (!abandoned) break;
+  }
+  if (abandoned && cur.phase !== 'playing') return 'drop';
+  if (!human && cur.phase !== 'playing') return 'drop';
+  if (cur.version === state.version) return 'keep';
+  return cur;
 }
 
 export function botThinks() {

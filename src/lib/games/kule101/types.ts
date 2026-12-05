@@ -19,9 +19,12 @@ export interface SeatPlayer {
 
 export interface HandResult {
   winner: number | null;
-  /** Bitiren okey attıysa ya da çiftle açıp bitirdiyse 2, değilse 1. */
+  /** El katsayısı: normal 1, okeyle / çiftle / elden bitiş 2, ikisi birden 4. */
   mult: number;
+  /** Bu elde yazboza işlenen puan (cezalar dahil). */
   add: number[];
+  /** Katlanmayan +101 cezaları: işlek taş ve bitirmeden atılan okey. */
+  fines: number[];
 }
 
 export interface Kule101State {
@@ -40,8 +43,24 @@ export interface Kule101State {
   hands: Tile[][];
   opened: boolean[];
   openMode: OpenMode[];
+  /** Açılış puanı. Seride sayı, çiftte çift adedi. Açmamışsa 0. */
+  openPoints: number[];
   table: Meld[][];
   totals: number[];
+  /** Eski kayıt. Artık el sayısı `handLimit` ile belirlenir. */
+  limit: number;
+  /** Seçilen el sayısı. Bu kadar el bitince sıralama yapılır. */
+  handLimit: number;
+  /** Her yeni dağıtımda artar; ıstaka bu değere göre yeniden dizilir. */
+  dealId: number;
+  /** Bitmiş ellerin yazboz satırları. Her satır dört oyuncunun o el puanı. */
+  sheet: number[][];
+  /** Bu elde yazılmış, el sonunda eklenecek +101 cezaları. */
+  penalties: number[];
+  /** Bu eldeki cezaların kısa sebepleri, koltuk başına. */
+  penaltyNotes: string[][];
+  /** Bu turda eli açtıysa true. Elden bitişi ayırmak için. */
+  freshOpen: boolean[];
   handNo: number;
   turnDeadline: number;
   lastDrawnId: string | null;
@@ -65,9 +84,9 @@ export type Kule101Action =
   | { type: 'returnDiscard' }
   | { type: 'autoAttach' }
   | { type: 'nextHand' }
-  | { type: 'sit'; name: string }
+  | { type: 'sit'; name: string; seat?: number }
   | { type: 'join'; name: string }
-  | { type: 'begin'; fillBots: boolean }
+  | { type: 'begin'; fillBots: boolean; hands?: number }
   | { type: 'vacate' }
   | { type: 'endMatch' }
   | { type: 'reset' }

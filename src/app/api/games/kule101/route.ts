@@ -1,13 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { deleteRoomMatches, sweepMatches } from '@/lib/games/linkup/server';
 import {
   actOnTable,
+  canClearGames,
   createTable,
+  deleteRoomTables,
   dissolveTable,
   GAME_KEYS,
   GameError,
   ID_RE,
+  noteQuota,
+  sweepTables,
   viewTable,
 } from '@/lib/games/kule101/server';
 
@@ -19,8 +24,11 @@ interface Body {
   game?: string;
   roomId?: string;
   tableId?: string;
-  op?: 'create' | 'act' | 'view' | 'dissolve';
+  op?: 'create' | 'act' | 'view' | 'dissolve' | 'sweep' | 'clear';
   action?: Record<string, unknown>;
+  permissions?: boolean;
+  games?: string[];
+  linkup?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -57,7 +65,7 @@ export async function POST(request: NextRequest) {
       }
       case 'view': {
         if (!tableId) throw new GameError('Masa seçili değil.');
-        const state = await viewTable(game, roomId, tableId, userId);
+        const state = await viewTable(game, roomId, tableId, userId, [session.user.id || '', session.user.email || '']);
         return NextResponse.json({ ok: true, state, serverNow: Date.now() }, { headers: NO_STORE });
       }
       case 'act': {
@@ -70,12 +78,36 @@ export async function POST(request: NextRequest) {
         await dissolveTable(game, roomId, tableId, userId);
         return NextResponse.json({ ok: true }, { headers: NO_STORE });
       }
+      case 'sweep': {
+        const canClear = await canClearGames(userId, session.user.email, roomId);
+        if (!body.permissions) {
+          const games = Array.isArray(body.games)
+            ? GAME_KEYS.filter((key) => body.games?.includes(key))
+            : GAME_KEYS;
+          await Promise.all([
+            sweepTables(roomId, games),
+            body.linkup === false ? Promise.resolve() : sweepMatches(roomId),
+          ]);
+        }
+        return NextResponse.json({ ok: true, canClear }, { headers: NO_STORE });
+      }
+      case 'clear': {
+        if (!await canClearGames(userId, session.user.email, roomId)) {
+          throw new GameError('Açık oyunları yalnızca komutan kapatabilir.', 403);
+        }
+        const tables = await deleteRoomTables(roomId);
+        const matches = await deleteRoomMatches(roomId);
+        return NextResponse.json({ ok: true, canClear: true, removed: tables + matches }, { headers: NO_STORE });
+      }
       default:
         throw new GameError('Bilinmeyen işlem.');
     }
   } catch (e) {
     if (e instanceof GameError) {
       return NextResponse.json({ error: e.message }, { status: e.status, headers: NO_STORE });
+    }
+    if (noteQuota(e)) {
+      return NextResponse.json({ error: 'Sunucu biraz yoğun. El az sonra açılır.' }, { status: 429, headers: NO_STORE });
     }
     console.error('kule101 route error:', e);
     return NextResponse.json({ error: 'Hamle uygulanamadı.' }, { status: 500, headers: NO_STORE });

@@ -48,7 +48,15 @@ function normalize(state: Kule101State): Kule101State {
   return {
     ...state,
     missed: state.missed ?? [0, 0, 0, 0],
-    result: state.result ?? null,
+    result: state.result ? { ...state.result, fines: state.result.fines ?? [0, 0, 0, 0] } : null,
     discardBy: state.discardBy ?? [],
+    limit: state.limit ?? 0,
+    handLimit: state.handLimit || 11,
+    dealId: state.dealId ?? 0,
+    sheet: state.sheet ?? [],
+    penalties: state.penalties ?? [0, 0, 0, 0],
+    penaltyNotes: state.penaltyNotes ?? [[], [], [], []],
+    freshOpen: state.freshOpen ?? [false, false, false, false],
+    openPoints: state.openPoints ?? [0, 0, 0, 0],
   };
 }

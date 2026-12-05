@@ -70,6 +70,11 @@ import { MicPermissionBanner } from '@/components/room/MicPermissionBanner';
 import { useRoomChat } from '@/providers/RoomChatProvider';
 import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
 import { OkeyPlusGameLayer } from '@/components/games/OkeyPlusGameLayer';
+import { LinkupGameLayer } from '@/components/games/LinkupGameLayer';
+import { GamesStore } from '@/components/games/GamesStore';
+import { useServerGame } from '@/hooks/useServerGame';
+import { useLinkupGame } from '@/hooks/useLinkupGame';
+import { matchOver } from '@/lib/games/okeyplus/engine';
 import { AttachmentCard } from '@/components/messages/AttachmentCard';
 import {
   attachmentKindLabel,
@@ -1396,7 +1401,7 @@ function RoomChat({
           onClick={sendMessage}
           disabled={!canSend}
           className="btn btn-primary btn-sm"
-          style={{ padding: '0 12px', borderRadius: 8, height: 34 }}
+          style={{ padding: '0 10px', borderRadius: 8, height: 30, flexShrink: 0 }}
         >
           {sending ? '…' : <Send size={13} />}
         </button>
@@ -1447,6 +1452,108 @@ function RoomChat({
 }
 
 function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
-  const { showGame, setShowGame } = useOkeyPlusUi();
-  return <OkeyPlusGameLayer roomId={roomId} open={showGame} onClose={() => setShowGame(false)} />;
+  const { view, setView } = useOkeyPlusUi();
+  const { data: session } = useSession();
+  const userId = session?.user?.id || session?.user?.email || '';
+  const { tables } = useServerGame('okeyplus', 'okeytables', roomId, userId);
+  const { matches } = useLinkupGame(roomId);
+  const seated = (seats: { type: string; userId: string }[]) =>
+    !!userId && seats.some((s) => s.type === 'human' && s.userId === userId);
+  const active = {
+    okey: tables.some((t) => seated(t.state.seats) && !matchOver(t.state)),
+    linkup: matches.some((m) => seated(m.state.seats) && m.state.phase !== 'finished'),
+  };
+  const [canClear, setCanClear] = useState(false);
+  const phaseSeen = useRef(new Map<string, { phase: string; at: number }>());
+  useEffect(() => {
+    let stop = false;
+    fetch('/api/games/kule101', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, op: 'sweep', permissions: true }),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (!stop && typeof data.canClear === 'boolean') setCanClear(data.canClear);
+      })
+      .catch(() => {});
+    return () => { stop = true; };
+  }, [roomId]);
+  useEffect(() => {
+    const now = Date.now();
+    let next = Infinity;
+    const arm = (key: string, phase: string, wait: number) => {
+      const prev = phaseSeen.current.get(key);
+      if (!prev || prev.phase !== phase) phaseSeen.current.set(key, { phase, at: now });
+      next = Math.min(next, (phaseSeen.current.get(key)?.at ?? now) + wait);
+    };
+    let okey = false;
+    let idle = false;
+    for (const table of tables) {
+      const phase = table.state.phase;
+      if (phase === 'playing' && table.state.turnDeadline) {
+        okey = true;
+        next = Math.min(next, table.state.turnDeadline + 200);
+      } else if (phase === 'finished') {
+        okey = true;
+        idle = true;
+        arm(`ok:${table.id}`, phase, 25_000);
+      } else if (phase === 'lobby') {
+        okey = true;
+        idle = true;
+        arm(`ok:${table.id}`, phase, 15 * 60_000);
+      }
+    }
+    let linkup = false;
+    for (const match of matches) {
+      const state = match.state;
+      if (state.phase === 'playing' || state.phase === 'roundEnd') {
+        linkup = true;
+        const due = state.phase === 'roundEnd' ? state.nextAt : state.deadline;
+        const plan = state.plan?.at ?? Infinity;
+        next = Math.min(next, due + 200, plan + 200);
+      } else if (state.phase === 'finished') {
+        linkup = true;
+        idle = true;
+        arm(`lu:${match.id}`, state.phase, 45_000);
+      } else if (state.phase === 'lobby') {
+        linkup = true;
+        idle = true;
+        arm(`lu:${match.id}`, state.phase, 15 * 60_000);
+      }
+    }
+    if (!okey && !linkup) return;
+    let stop = false;
+    const id = window.setTimeout(() => {
+      if (stop) return;
+      const games = okey ? (idle ? ['okeyplus', 'kule101'] : ['okeyplus']) : [];
+      fetch('/api/games/kule101', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomId, op: 'sweep', games, linkup }),
+      })
+        .then((res) => res.json())
+        .then((data) => {
+          if (!stop && typeof data.canClear === 'boolean') setCanClear(data.canClear);
+        })
+        .catch(() => {});
+    }, Math.max(400, next - Date.now()));
+    return () => { stop = true; window.clearTimeout(id); };
+  }, [roomId, tables, matches]);
+  const clearGames = async () => {
+    const res = await fetch('/api/games/kule101', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, op: 'clear' }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Oyunlar kapatılamadı.');
+  };
+  return (
+    <>
+      <GamesStore open={view === 'store'} onPlay={(id) => setView(id)} onClose={() => setView('closed')} active={active} />
+      <OkeyPlusGameLayer roomId={roomId} open={view === 'okey'} onClose={() => setView('store')} canClear={canClear} onClear={clearGames} />
+      <LinkupGameLayer roomId={roomId} open={view === 'linkup'} onClose={() => setView('store')} canClear={canClear} onClear={clearGames} />
+    </>
+  );
 }

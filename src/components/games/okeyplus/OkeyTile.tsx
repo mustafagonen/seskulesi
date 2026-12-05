@@ -12,6 +12,13 @@ interface OkeyTileProps {
   small?: boolean;
   /** Tıklanamaz, sadece görüntü (masadaki perler, gösterge). */
   decorative?: boolean;
+  /** Masadaki bir pere işlenebilir. */
+  playable?: boolean;
+  /** Okey eldeyken yüzü değil arkası görünür. */
+  closed?: boolean;
+  /** Çift tıklanınca kısa süre yüzü açık. */
+  peek?: boolean;
+  fresh?: boolean;
   onClick?: () => void;
   onPointerDown?: (e: React.PointerEvent) => void;
 }
@@ -27,10 +34,10 @@ const INK: Record<string, { ink: string; light: string }> = {
  * Porselen 101 taşı. Boyut `font-size` ile ölçeklenir (1em = taş genişliği),
  * bu yüzden ıstakada, masada ve göstergede aynı taş farklı boyda kusursuz görünür.
  */
-export function OkeyTile({ tile, indicator, selected, dim, ghost, small, decorative, onClick, onPointerDown }: OkeyTileProps) {
+export function OkeyTile({ tile, indicator, selected, dim, ghost, small, decorative, playable, fresh, closed, peek, onClick, onPointerDown }: OkeyTileProps) {
   const okey = indicator ? okeyFace(indicator) : { color: 'yellow' as const, n: 1 };
   const face = tileFace(tile, okey);
-  const hidden = tile.n === 0 && !tile.fake;
+  const hidden = !!closed || (tile.n === 0 && !tile.fake);
   const fake = tile.fake;
   const realOkey = isWild(tile, okey) && !fake;
   const ink = INK[face.color] ?? INK.black;
@@ -44,17 +51,30 @@ export function OkeyTile({ tile, indicator, selected, dim, ghost, small, decorat
         selected ? 'is-selected' : '',
         dim ? 'is-dim' : '',
         ghost ? 'is-ghost' : '',
-        hidden ? 'is-hidden' : '',
+        hidden && !closed ? 'is-hidden' : '',
+        closed ? 'is-closed' : '',
         fake ? 'is-fake' : '',
         !hidden && !fake && String(face.n).length > 1 ? 'is-wide' : '',
-        realOkey ? 'is-okey' : '',
+        !hidden && realOkey ? 'is-okey' : '',
+        playable && !closed ? 'is-playable' : '',
+        fresh ? 'is-fresh' : '',
         interactive ? 'is-interactive' : '',
       ].filter(Boolean).join(' ')}
+      title={playable ? 'İşlek taş' : undefined}
       style={{ '--ink': ink.ink, '--ink-light': ink.light } as React.CSSProperties}
       onClick={interactive ? onClick : undefined}
       onPointerDown={interactive ? onPointerDown : undefined}
     >
-      {hidden ? (
+      {closed ? (
+        <span className={`ok-flip ${peek ? 'is-open' : ''}`}>
+          <span className="ok-flip-face ok-flip-back" aria-hidden />
+          <span className="ok-flip-face ok-flip-front">
+            <span className="ok-tile-star" aria-hidden>★</span>
+            <span className="ok-tile-num">{face.n}</span>
+            <span className="ok-tile-ring" />
+          </span>
+        </span>
+      ) : hidden ? (
         <span className="ok-tile-back" aria-hidden />
       ) : fake ? (
         <>

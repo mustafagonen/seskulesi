@@ -18,8 +18,9 @@ import { buildDeck, isWild, okeyFace, shuffle, tileValue, type Tile } from './ti
 import type { HandResult, Kule101Action, Kule101State, Meld, SeatPlayer } from './types';
 
 export const HANDS = 11;
-export const HUMAN_TURN_MS = 30_000;
-export const BOT_TURN_MS = 1_800;
+export const HAND_CHOICES = [3, 5, 7, 9, 11] as const;
+export const HUMAN_TURN_MS = 20_000;
+export const BOT_TURN_MS = 5_000;
 /** Üst üste bu kadar süre kaçıran oyuncunun yerine bot oynar. */
 export const MISSED_LIMIT = 2;
 
@@ -30,7 +31,8 @@ export function isBotSeat(seat: SeatPlayer | undefined) {
 }
 
 export function deadlineFor(seat?: SeatPlayer) {
-  return Date.now() + (isBotSeat(seat) ? BOT_TURN_MS : HUMAN_TURN_MS);
+  // Gerçek oyuncunun süresi, otomatik oynasa bile her tur 20 saniyedir.
+  return Date.now() + (seat?.type === 'bot' ? BOT_TURN_MS : HUMAN_TURN_MS);
 }
 
 export function emptyLobby(hostId: string, seats: SeatPlayer[]): Kule101State {
@@ -49,8 +51,16 @@ export function emptyLobby(hostId: string, seats: SeatPlayer[]): Kule101State {
     hands: [[], [], [], []],
     opened: [false, false, false, false],
     openMode: [null, null, null, null],
+    openPoints: [0, 0, 0, 0],
     table: [[], [], [], []],
     totals: [0, 0, 0, 0],
+    limit: 0,
+    handLimit: HANDS,
+    dealId: 0,
+    sheet: [],
+    penalties: [0, 0, 0, 0],
+    penaltyNotes: [[], [], [], []],
+    freshOpen: [false, false, false, false],
     handNo: 0,
     turnDeadline: 0,
     lastDrawnId: null,
@@ -120,9 +130,14 @@ export function dealHand(state: Kule101State, rand: () => number = Math.random):
     hands,
     opened: [false, false, false, false],
     openMode: [null, null, null, null],
+    openPoints: [0, 0, 0, 0],
     table: [[], [], [], []],
     lastDrawnId: null,
     missed: [0, 0, 0, 0],
+    penalties: [0, 0, 0, 0],
+    penaltyNotes: [[], [], [], []],
+    freshOpen: [false, false, false, false],
+    dealId: (state.dealId ?? 0) + 1,
     result: null,
     turnDeadline: deadlineFor(seats[starter]),
     lastText: `${seats[starter].name} eli başlatır.`,
@@ -145,6 +160,14 @@ function take(hand: Tile[], id: string) {
   const next = [...hand];
   next.splice(i, 1);
   return { tile, next };
+}
+
+function addFine(state: Kule101State, seat: number, reason: string) {
+  const penalties = [...(state.penalties ?? [0, 0, 0, 0])];
+  penalties[seat] += 101;
+  const penaltyNotes = [0, 1, 2, 3].map((i) => [...(state.penaltyNotes?.[i] ?? [])]);
+  penaltyNotes[seat].push(reason);
+  return { penalties, penaltyNotes };
 }
 
 function cloneHands(hands: Tile[][]) {
@@ -206,6 +229,18 @@ export function attachTargets(state: Kule101State, seat: number, tile: Tile): At
     }
   }
   return hits;
+}
+
+/** Masadaki bir seriye ya da küte işlenebilen taş. Çiftin eşi ve okeyin yerini tutan taş sayılmaz. Açmamış olmak cezayı kaldırmaz. */
+export function islekTile(state: Kule101State, tile: Tile) {
+  const indicator = state.indicator;
+  if (!indicator || isWild(tile, okeyFace(indicator))) return false;
+  for (const row of state.table) {
+    for (const meld of row) {
+      if (attachToMeld(meld, tile, indicator)) return true;
+    }
+  }
+  return false;
 }
 
 export function findAttach(state: Kule101State, seat: number): Extract<Kule101Action, { type: 'attach' }> | null {
@@ -282,7 +317,8 @@ export function handMeldScore(state: Kule101State, seat: number) {
 }
 
 export function matchOver(state: Kule101State) {
-  return state.phase === 'finished' && state.handNo >= HANDS;
+  const hands = state.handLimit || HANDS;
+  return state.phase === 'finished' && state.handNo >= hands;
 }
 
 /* ------------------------------------------------------------------ */
@@ -344,15 +380,16 @@ function applyInner(state: Kule101State, action: Kule101Action, actorId: string)
       if (!action.fillBots && humans < 4) throw new Error('Dört oyuncu yok. Botla doldurarak başlatabilirsin.');
       const seats = action.fillBots ? fillBots(state.seats) : state.seats;
       if (seats.some((s) => s.type === 'open')) throw new Error('Önce dört oyuncu gelsin ya da botla doldur.');
-      return dealHand({ ...state, seats, handNo: 1, totals: [0, 0, 0, 0], dealer: 0 });
+      const handLimit = HAND_CHOICES.includes(action.hands as 3 | 5 | 7 | 9 | 11) ? action.hands! : HANDS;
+      return dealHand({ ...state, seats, handNo: 1, totals: [0, 0, 0, 0], sheet: [], dealer: 0, handLimit });
     }
 
     case 'nextHand': {
       if (state.phase !== 'finished') throw new Error('El bitmedi.');
       if (!state.seats.some((s) => s.userId === actorId)) throw new Error('Bu masada değilsin.');
       // 11. el bittiyse yeni bir oyun başlar.
-      if (state.handNo >= HANDS) {
-        return dealHand({ ...state, totals: [0, 0, 0, 0], dealer: (state.dealer + 3) % 4, handNo: 1 });
+      if (matchOver(state)) {
+        return dealHand({ ...state, totals: [0, 0, 0, 0], sheet: [], dealer: (state.dealer + 3) % 4, handNo: 1 });
       }
       return dealHand({ ...state, dealer: (state.dealer + 3) % 4, handNo: state.handNo + 1 });
     }
@@ -413,10 +450,13 @@ function applyInner(state: Kule101State, action: Kule101Action, actorId: string)
     }
 
     case 'sit': {
-      if (state.phase === 'lobby') throw new Error('Önce masa kurulsun.');
+      if (state.phase === 'lobby') throw new Error('Oyun başlayınca bir botun yerine oturabilirsin.');
       if (seatOf(state, actorId) >= 0) return state;
-      const bot = state.seats.findIndex((s) => s.type === 'bot');
-      if (bot < 0) throw new Error('Boş koltuk yok.');
+      const wanted = action.seat;
+      const bot = wanted !== undefined
+        ? (state.seats[wanted]?.type === 'bot' ? wanted : -1)
+        : state.seats.findIndex((s) => s.type === 'bot');
+      if (bot < 0) throw new Error(wanted !== undefined ? 'Bu koltukta bot yok.' : 'Boş koltuk yok.');
       const name = action.name || 'Oyuncu';
       const old = state.seats[bot].name;
       const seats = state.seats.map((s, i) => (
@@ -434,7 +474,7 @@ function applyInner(state: Kule101State, action: Kule101Action, actorId: string)
     case 'reset': {
       if (state.hostId !== actorId) throw new Error('Oyunu masayı kuran sıfırlar.');
       if (state.phase === 'lobby') throw new Error('Oyun daha başlamadı.');
-      const dealt = dealHand({ ...state, handNo: 1, totals: [0, 0, 0, 0], dealer: 0 });
+      const dealt = dealHand({ ...state, handNo: 1, totals: [0, 0, 0, 0], sheet: [], dealer: 0 });
       return { ...dealt, lastText: 'Oyun başa alındı.' };
     }
 
@@ -446,7 +486,7 @@ function applyInner(state: Kule101State, action: Kule101Action, actorId: string)
       return {
         ...done,
         phase: 'finished',
-        handNo: HANDS,
+        handNo: state.handLimit || HANDS,
         turnDeadline: 0,
         lastText: `${who?.name || 'Oyuncu'} oyunu bitirdi.`,
         version: done.version + 1,
@@ -493,9 +533,7 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
       if (state.mustDiscard) throw new Error('Önce taş at.');
       const top = state.discard[state.discard.length - 1];
       if (!top) throw new Error('Ortada atılan taş yok.');
-      if (!canTakeDiscard(state, seat)) {
-        throw new Error(state.opened[seat] ? 'Bu taş işine yaramaz.' : 'Bu taşla açılamaz.');
-      }
+      if (state.opened[seat] && !canTakeDiscard(state, seat)) throw new Error('Bu taş işine yaramaz.');
       const hands = cloneHands(state.hands);
       hands[seat] = [...hand, top];
       return {
@@ -516,7 +554,13 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
         throw new Error('Geri bırakılacak taş yok.');
       }
       const back = releaseTakenDiscard(state);
-      return { ...back, turnDeadline: deadlineFor(state.seats[seat]) };
+      if (state.opened[seat]) return { ...back, turnDeadline: deadlineFor(state.seats[seat]) };
+      return {
+        ...back,
+        ...addFine(back, seat, 'Yanlış el açtı'),
+        turnDeadline: deadlineFor(state.seats[seat]),
+        lastText: `${name} açamadı. +101.`,
+      };
     }
 
     case 'open': {
@@ -550,10 +594,14 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
       });
       const opened = state.opened.map((o, i) => (i === seat ? true : o));
       const openMode = state.openMode.map((m, i) => (i === seat ? mode : m));
+      const openPoints = [0, 1, 2, 3].map((i) => (
+        i === seat ? (pairs ? groups.length : groupsPoints(groups, indicator)) : (state.openPoints?.[i] ?? 0)
+      ));
+      const freshOpen = [0, 1, 2, 3].map((i) => (i === seat ? true : !!(state.freshOpen ?? [])[i]));
       const lastText = pairs
         ? `${name} ${groups.length} çift ile açtı.`
         : `${name} ${groupsPoints(groups, indicator)} puan ile açtı.`;
-      return { ...state, hands, table, opened, openMode, lastText, version: state.version + 1 };
+      return { ...state, hands, table, opened, openMode, openPoints, freshOpen, lastText, version: state.version + 1 };
     }
 
     case 'meld': {
@@ -630,17 +678,34 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
       if (!state.mustDiscard) throw new Error('Önce taş çek.');
       const pulled = take(hand, action.tileId);
       if (!pulled) throw new Error('Taş elinde değil.');
-      if (state.drewFromDiscard && state.lastDrawnId && hand.some((t) => t.id === state.lastDrawnId)) {
-        throw new Error(state.opened[seat] ? 'Aldığın taşı işlemelisin.' : 'Aldığın taşla açman gerekir.');
+      const heldTaken = !!(state.drewFromDiscard && state.lastDrawnId && hand.some((t) => t.id === state.lastDrawnId));
+      if (heldTaken && pulled.tile.id !== state.lastDrawnId) {
+        throw new Error(state.opened[seat] ? 'Aldığın taşı işlemelisin.' : 'Açamazsan aldığın taşı geri at.');
       }
       const hands = cloneHands(state.hands);
       hands[seat] = pulled.next;
       const discard = [...state.discard, pulled.tile];
       const discardBy = [...(state.discardBy ?? []).slice(0, state.discard.length), seat];
-      const lastText = `${name} ${labelTile(pulled.tile, indicator)} attı.`;
-      if (!pulled.next.length) {
-        const okeyOut = isWild(pulled.tile, okeyFace(indicator));
-        return finishHand({ ...state, hands, discard, discardBy, lastText }, seat, okeyOut);
+      const finishing = pulled.next.length === 0;
+      const okeyOut = isWild(pulled.tile, okeyFace(indicator));
+      let fine = '';
+      let marked = { penalties: [...(state.penalties ?? [0, 0, 0, 0])], penaltyNotes: state.penaltyNotes ?? [[], [], [], []] };
+      const failedOpen = heldTaken && !state.opened[seat];
+      if (failedOpen) {
+        marked = addFine({ ...state, ...marked }, seat, 'Yanlış el açtı');
+        fine = ' +101 açamadı.';
+      } else if (!finishing && okeyOut) {
+        marked = addFine({ ...state, ...marked }, seat, 'Okey attı');
+        fine = ' +101 okey cezası.';
+      } else if (!finishing && islekTile(state, pulled.tile)) {
+        marked = addFine({ ...state, ...marked }, seat, 'İşlek taş attı');
+        fine = ' +101 işlek cezası.';
+      }
+      const penalties = marked.penalties;
+      const penaltyNotes = marked.penaltyNotes;
+      const lastText = `${name} ${labelTile(pulled.tile, indicator)} attı.${fine}`;
+      if (finishing) {
+        return finishHand({ ...state, hands, discard, discardBy, penalties, penaltyNotes, lastText }, seat, okeyOut);
       }
       const nextSeat = NEXT(seat);
       return {
@@ -648,6 +713,9 @@ function playAction(state: Kule101State, action: Kule101Action, actorId: string)
         hands,
         discard,
         discardBy,
+        penalties,
+        penaltyNotes,
+        freshOpen: [false, false, false, false],
         turn: nextSeat,
         mustDiscard: false,
         drewFromDiscard: false,
@@ -678,37 +746,56 @@ function checkGroupsInHand(hand: Tile[], groups: Tile[][]) {
 /* ------------------------------------------------------------------ */
 
 /**
- * Bitiren -101 alır. Elini açmamış herkes 202, açanlar elde kalan taş toplamını yazar
- * (çiftle açanın cezası 2 katı). Bitiren okey atarak ya da çiftle açıp bitirdiyse
- * tüm puanlar 2 katına çıkar. Yer biterse kazanan yoktur.
+ * Bitiren −101. Okeyle bitiş ve elden bitiş bunu ve cezaları 2’ye çıkarır; ikisi birden 4.
+ * Elden: oyuncu o turda, daha önce açmadan, taşlarını indirip biter.
+ * Açan, ıstakasında kalan sayıların toplamını yazar. Açmayan 202 yazar, ele bakılmaz.
+ * El sonunda ıstakada kalan puanlar artı yazılır. Açmayan 202. Ceza puanları da artıdır: +101.
+ * Bitiren −101; okeyle veya elden −202, ikisi birden −404. Seçilen el sayısında en düşük toplam kazanır.
  */
 export function finishHand(state: Kule101State, winner: number | null, okeyOut = false): Kule101State {
   const okey = state.indicator ? okeyFace(state.indicator) : { color: 'yellow' as const, n: 1 };
-  const add = [0, 0, 0, 0];
-  const mult = winner !== null && (okeyOut || state.openMode[winner] === 'pairs') ? 2 : 1;
+  const fines = [...(state.penalties ?? [0, 0, 0, 0])];
+  const elden = winner !== null
+    && !!(state.freshOpen ?? [])[winner]
+    && state.openMode[winner] !== 'pairs';
+  let mult = 1;
+  if (winner !== null && okeyOut) mult *= 2;
+  if (elden) mult *= 2;
   const rest = (i: number) => {
-    const sum = state.hands[i].reduce((s, t) => s + tileValue(t, okey), 0);
-    return state.openMode[i] === 'pairs' ? sum * 2 : sum;
+    const hand = state.hands[i];
+    const wilds = hand.filter((t) => isWild(t, okey)).length;
+    const sum = hand.reduce((s, t) => (isWild(t, okey) ? s : s + tileValue(t, okey)), 0);
+    return sum * mult + wilds * 101;
   };
+  const add = [0, 0, 0, 0];
   if (winner !== null) {
-    add[winner] = -101 * mult;
+    add[winner] = -101 * mult + fines[winner];
     for (let i = 0; i < 4; i++) {
       if (i === winner) continue;
-      add[i] = (state.opened[i] ? rest(i) : 202) * mult;
+      add[i] = (state.opened[i] ? rest(i) : 202 * mult) + fines[i];
     }
   } else if (state.opened.some(Boolean)) {
-    for (let i = 0; i < 4; i++) add[i] = state.opened[i] ? rest(i) : 202;
+    for (let i = 0; i < 4; i++) add[i] = (state.opened[i] ? rest(i) : 202) + fines[i];
+  } else {
+    for (let i = 0; i < 4; i++) add[i] = fines[i];
   }
   const totals = state.totals.map((n, i) => n + add[i]);
-  const result: HandResult = { winner, mult, add };
+  const sheet = [...(state.sheet ?? []), add];
+  const result: HandResult = { winner, mult, add, fines };
   const line = add.map((n, i) => `${state.seats[i].name} ${n > 0 ? '+' : ''}${n}`).join(' · ');
-  const how = winner === null
-    ? ''
-    : okeyOut ? ' (okey ile, puanlar 2 kat)' : state.openMode[winner] === 'pairs' ? ' (çiftle, puanlar 2 kat)' : '';
+  const tags = [
+    okeyOut ? 'okeyle' : '',
+    elden ? 'elden' : '',
+  ].filter(Boolean);
+  const how = tags.length ? ` (${tags.join(' ve ')} bitirdi, puanlar ${mult} kat)` : '';
   return {
     ...state,
     phase: 'finished',
     totals,
+    sheet,
+    penalties: [0, 0, 0, 0],
+    penaltyNotes: [[], [], [], []],
+    freshOpen: [false, false, false, false],
     result,
     lastDrawnId: null,
     mustDiscard: false,

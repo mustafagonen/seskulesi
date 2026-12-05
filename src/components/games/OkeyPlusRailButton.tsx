@@ -1,8 +1,9 @@
 'use client';
 
+import { Gamepad2 } from 'lucide-react';
 import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
-import { OkeyPlusMark } from './OkeyPlusMark';
 
+/** Sol menüdeki "Oyunlar" butonu: oyun mağazasını açar. */
 export function OkeyPlusRailButton({
   variant = 'rail',
   onNavigate,
@@ -10,23 +11,24 @@ export function OkeyPlusRailButton({
   variant?: 'rail' | 'drawer';
   onNavigate?: () => void;
 }) {
-  const { showGame, toggleGame } = useOkeyPlusUi();
+  const { view, toggleStore } = useOkeyPlusUi();
+  const on = view !== 'closed';
 
   return (
     <button
       type="button"
-      className={`rail-k101 ${variant} ${showGame ? 'on' : ''} ready okeyplus`}
+      className={`rail-k101 ${variant} ${on ? 'on' : ''} ready okeyplus games`}
       onClick={() => {
-        toggleGame();
+        toggleStore();
         onNavigate?.();
       }}
-      aria-label="101Kule oyna"
-      aria-pressed={showGame}
+      aria-label="Oyunlar"
+      aria-pressed={on}
     >
-      <span className="rail-k101-mark" aria-hidden>
-        <OkeyPlusMark />
+      <span className="rail-k101-mark games-mark" aria-hidden>
+        <Gamepad2 size={variant === 'drawer' ? 24 : 22} strokeWidth={2.2} />
       </span>
-      <span className="rail-k101-label">101Kule</span>
+      <span className="rail-k101-label">Oyunlar</span>
     </button>
   );
 }

@@ -478,9 +478,9 @@ function Dots() {
 
 function TurnClock({ deadline, bot }: { deadline: number; bot: boolean }) {
   const [now, setNow] = useState(() => Date.now());
-  const fallback = useRef(Date.now() + (bot ? 2000 : 30000));
+  const fallback = useRef(Date.now() + (bot ? 5000 : 20000));
   useEffect(() => {
-    fallback.current = Date.now() + (bot ? 2000 : 30000);
+    fallback.current = Date.now() + (bot ? 5000 : 20000);
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
   }, [bot, deadline]);
