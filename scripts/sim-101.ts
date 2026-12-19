@@ -39,7 +39,7 @@ const indicator = face('yellow', 5, 'ind');
 const bad = [face('red', 13, 'a'), face('red', 1, 'b'), face('red', 2, 'c')];
 const good = [face('red', 12, 'd'), face('red', 13, 'e'), face('red', 1, 'f')];
 if (isValidRun(bad, indicator)) fails.push('13-1-2 kabul edildi');
-if (!isValidRun(good, indicator)) fails.push('12-13-1 reddedildi');
+if (isValidRun(good, indicator)) fails.push('12-13-1 kabul edildi');
 
 const okey = okeyFace(face('blue', 7, 'g'));
 if (tileValue({ id: 'j', fake: true, color: 'yellow', n: 0 }, okey) !== 8) fails.push('sahte okey puanı');

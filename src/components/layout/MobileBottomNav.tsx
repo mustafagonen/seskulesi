@@ -105,7 +105,7 @@ export function MobileBottomNav() {
           </div>
         );
 
-        const itemTyped = item as any;
+        const itemTyped = item as { href: string; label: string; icon: React.ComponentType<{ size?: number }>; onClick?: () => void };
         if (itemTyped.onClick) {
           return (
             <button 

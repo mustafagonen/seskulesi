@@ -27,6 +27,12 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
 
   // Üyenin dahil olduğu kuleleri getir
   useEffect(() => {
+    if (!db) {
+      setLoading(false);
+      return;
+    }
+    const firestore = db;
+
     if (!session?.user?.id && !session?.user?.email) {
       setJoinedTowers([]);
       setPublicTowers([]);
@@ -38,7 +44,7 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
 
     // TowerMembers koleksiyonunu dinle
     const qMembers = query(
-      collection(db, 'towerMembers'),
+      collection(firestore, 'towerMembers'),
       where('userId', '==', userId)
     );
 
@@ -63,7 +69,7 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
       }
 
       const qTowers = query(
-        collection(db, 'towers'),
+        collection(firestore, 'towers'),
         where('id', 'in', towerIds.slice(0, 10))
       );
 
@@ -89,6 +95,7 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
 
   // Genel kule listesini (Public) getir
   useEffect(() => {
+    if (!db) return;
     const q = query(
       collection(db, 'towers'),
       where('isPublic', '==', true)
@@ -104,6 +111,10 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
 
   const joinTower = async (towerId: string) => {
     if (!session?.user?.id && !session?.user?.email) return;
+    if (!db) {
+      console.error('Firestore is not configured.');
+      return;
+    }
     const userId = session.user.id || session.user.email || '';
 
     try {
@@ -147,6 +158,10 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
 
   const leaveTower = async (towerId: string) => {
     if (!session?.user?.id && !session?.user?.email) return;
+    if (!db) {
+      console.error('Firestore is not configured.');
+      return;
+    }
     const userId = session.user.id || session.user.email || '';
 
     try {

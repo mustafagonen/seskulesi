@@ -23,6 +23,7 @@ export function RoomCard({ room, index, isTowerMember = false, canManage = false
 
   // Real-time katılımcı listesi — odaya girmeden kimler var göster
   useEffect(() => {
+    if (!db) return;
     const q = query(collection(db, 'roomPresences'), where('roomId', '==', room.id));
     return onSnapshot(q, (snap) => {
       const active = snap.docs

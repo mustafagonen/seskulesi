@@ -2,8 +2,8 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { autoMeldGroups, handMeldScore, islekTile, matchOver, seatOf } from '@/lib/games/okeyplus/engine';
-import { attachToMeld, canOpen, swapWildInMeld } from '@/lib/games/okeyplus/melds';
+import { autoMeldGroups, islekTile, matchOver, seatOf } from '@/lib/games/okeyplus/engine';
+import { arrangedMeldPoints, attachToMeld, canOpen, swapWildInMeld } from '@/lib/games/okeyplus/melds';
 import { moveOnRack, packRack, rackGroups, RACK_SLOTS, ROW_SLOTS, syncRack, type Rack } from '@/lib/games/okeyplus/rack';
 import { isWild, okeyFace, type Tile } from '@/lib/games/okeyplus/tiles';
 import type { OkeyPlusAction, OkeyPlusState } from '@/lib/games/okeyplus/types';
@@ -322,7 +322,6 @@ export function OkeyTable({
   const realHand = hand.length > 0 && !concealed;
   const dealRef = useRef<number | null>(null);
   const handRef = useRef(hand);
-  handRef.current = hand;
   const pendingThrow = useRef<string | null>(null);
   const throwRef = useRef<(tileId: string) => void>(() => {});
   const drawnRef = useRef(state.lastDrawnId);
@@ -332,11 +331,16 @@ export function OkeyTable({
   const [pendingDraw, setPendingDraw] = useState<number | null>(null);
   const [peek, setPeek] = useState<Set<string>>(() => new Set());
   const peekTimers = useRef<Map<string, number>>(new Map());
+  useEffect(() => {
+    handRef.current = hand;
+  }, [hand]);
   useEffect(() => () => {
     peekTimers.current.forEach((t) => window.clearTimeout(t));
   }, []);
   const peekRef = useRef(peek);
-  peekRef.current = peek;
+  useEffect(() => {
+    peekRef.current = peek;
+  }, [peek]);
   const peekOkey = (id: string) => {
     const old = peekTimers.current.get(id);
     if (old) window.clearTimeout(old);
@@ -366,10 +370,11 @@ export function OkeyTable({
 
   useEffect(() => {
     if (!playing || !indicator) return;
-    if (!realHand) {
-      setSlots(Array(RACK_SLOTS).fill(null));
-      return;
-    }
+    const frame = window.requestAnimationFrame(() => {
+      if (!realHand) {
+        setSlots(Array(RACK_SLOTS).fill(null));
+        return;
+      }
     const dealId = state.dealId ?? 0;
     if (dealRef.current !== dealId) {
       dealRef.current = dealId;
@@ -389,13 +394,18 @@ export function OkeyTable({
       return next;
     });
     if (drawSlotRef.current == null) setPendingDraw(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [handKey, state.dealId, state.lastDrawnId, hand, indicator, playing, realHand]);
 
   useEffect(() => {
     if (state.phase !== 'finished' || over) return;
-    setCountdown(NEXT_HAND_SECONDS);
+    const frame = window.requestAnimationFrame(() => setCountdown(NEXT_HAND_SECONDS));
     const id = window.setInterval(() => setCountdown((c) => c - 1), 1000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearInterval(id);
+    };
   }, [state.phase, state.handNo, over]);
   useEffect(() => {
     if (state.phase === 'finished' && !over && seated && countdown <= 0) onAction({ type: 'nextHand' });
@@ -415,8 +425,8 @@ export function OkeyTable({
     }
     return ids;
   }, [hand, handKey, indicator, realHand, state]);
-  const score = seated && indicator ? handMeldScore(state, viewer) : 0;
   const rackSets = indicator ? rackGroups(slots, hand) : [];
+  const score = seated && indicator ? arrangedMeldPoints(rackSets, indicator) : 0;
   const rackSeries = rackSets.filter((g) => g.length >= 3);
   const rackPairs = rackSets.filter((g) => g.length === 2);
   const rackSeriesOk = !!indicator && canOpen(rackSeries, indicator, 'series');
@@ -492,7 +502,10 @@ export function OkeyTable({
     }
     const from = state.drewFromDiscard ? takePileRef.current : deckRef.current;
     if (!from) return;
-    launch(tile, from.getBoundingClientRect(), to.getBoundingClientRect());
+    const frame = window.requestAnimationFrame(() => {
+      launch(tile, from.getBoundingClientRect(), to.getBoundingClientRect());
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [state.lastDrawnId, handKey, slots]);
 
   const clickSlot = (idx: number) => {
@@ -515,10 +528,12 @@ export function OkeyTable({
   const armRef = useRef<(Drag & { sx: number; sy: number; moved: boolean; overSlot: number | null; overMeld: string | null; overDiscard: boolean; raf: number }) | null>(null);
   const ghostRef = useRef<HTMLDivElement | null>(null);
   const actionRef = useRef(onAction);
-  actionRef.current = onAction;
-  throwRef.current = throwTile;
   const ctxRef = useRef({ canPlay, canTake, canDraw, dropOnMeld });
-  ctxRef.current = { canPlay, canTake, canDraw, dropOnMeld };
+  useEffect(() => {
+    actionRef.current = onAction;
+    throwRef.current = throwTile;
+    ctxRef.current = { canPlay, canTake, canDraw, dropOnMeld };
+  }, [onAction, canPlay, canTake, canDraw, dropOnMeld]);
 
   const arm = (tileId: string, from: Drag['from'], e: React.PointerEvent) => {
     if (e.button !== 0) return;

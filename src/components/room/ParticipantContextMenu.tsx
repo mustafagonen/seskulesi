@@ -9,6 +9,7 @@ import {
 import type { TowerMember, TowerRole, SteamGamePresence } from '@/types';
 import { isSuper, hasPermission, canManage, getRoleLabel, getRoleColor } from '@/lib/roles';
 import { UserAvatar, type AvatarPortrait } from '@/components/ui/UserAvatar';
+import type { LucideIcon } from 'lucide-react';
 
 export interface ParticipantContextMenuProps {
   menuRef?: React.RefObject<HTMLDivElement | null>;
@@ -22,7 +23,7 @@ export interface ParticipantContextMenuProps {
     isLocal?: boolean;
   };
   targetMember: TowerMember | null;
-  currentUserMember: any;
+  currentUserMember: TowerMember | null;
   currentUserEmail?: string | null;
   currentVolume: number;
   portrait?: AvatarPortrait;
@@ -64,14 +65,14 @@ export function ParticipantContextMenu({
   const isPunished = targetMember?.role === 'sefil' || targetMember?.role === 'harbis';
 
   // Menü ekran dışına taşmasın
-  const [pos, setPos] = useState({ left: x, top: y });
-  useEffect(() => {
-    const width = 280;
-    const height = 440;
-    const newLeft = x + width > window.innerWidth ? Math.max(10, x - width) : x;
-    const newTop = y + height > window.innerHeight ? Math.max(10, y - height) : y;
-    setPos({ left: newLeft, top: newTop });
-  }, [x, y]);
+  const width = 280;
+  const height = 440;
+  const pos = typeof window === 'undefined'
+    ? { left: x, top: y }
+    : {
+        left: x + width > window.innerWidth ? Math.max(10, x - width) : x,
+        top: y + height > window.innerHeight ? Math.max(10, y - height) : y,
+      };
 
   const volumePresets = [0, 25, 50, 75, 100];
 
@@ -81,7 +82,7 @@ export function ParticipantContextMenu({
     confirmText: string;
     buttonColor: string;
     buttonTextColor?: string;
-    icon: any;
+    icon: LucideIcon;
     onConfirm: () => void;
   } | null>(null);
 

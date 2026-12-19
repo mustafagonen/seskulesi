@@ -3,7 +3,7 @@
 import { X } from 'lucide-react';
 import { OkeyPlusMark } from './OkeyPlusMark';
 
-export type StoreGameId = 'okey' | 'linkup';
+export type StoreGameId = 'okey' | 'linkup' | 'blackjack' | 'batak';
 
 interface StoreGame {
   id: StoreGameId;
@@ -37,6 +37,46 @@ function LinkupArt() {
   );
 }
 
+function BatakArt() {
+  return (
+    <svg viewBox="0 0 80 80" aria-hidden>
+      <defs>
+        <radialGradient id="bt-art-bg" cx="35%" cy="28%" r="85%">
+          <stop offset="0%" stopColor="#d83a3a" />
+          <stop offset="60%" stopColor="#a31818" />
+          <stop offset="100%" stopColor="#5a0c0c" />
+        </radialGradient>
+      </defs>
+      <circle cx="40" cy="40" r="40" fill="url(#bt-art-bg)" />
+      <g transform="rotate(-22 40 62)"><rect x="22" y="16" width="24" height="34" rx="3.5" fill="#fff" /><text x="34" y="40" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="20" fill="#14110f">K</text><text x="27" y="27" fontSize="8" fill="#14110f">♠</text></g>
+      <g transform="rotate(0 40 62)"><rect x="28" y="12" width="24" height="34" rx="3.5" fill="#fff" /><text x="40" y="36" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="20" fill="#c62828">A</text><text x="33" y="23" fontSize="8" fill="#c62828">♥</text></g>
+      <g transform="rotate(22 40 62)"><rect x="34" y="16" width="24" height="34" rx="3.5" fill="#fff" /><text x="46" y="40" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="20" fill="#14110f">Q</text><text x="39" y="27" fontSize="8" fill="#14110f">♣</text></g>
+      <rect x="14" y="56" width="52" height="12" rx="6" fill="#fff" />
+      <text x="40" y="65" textAnchor="middle" fontFamily="Outfit, Inter, sans-serif" fontWeight="800" fontSize="8" letterSpacing="1" fill="#14110f">BATAK</text>
+    </svg>
+  );
+}
+
+function BlackjackArt() {
+  return (
+    <svg viewBox="0 0 80 80" aria-hidden>
+      <defs>
+        <radialGradient id="bj-art-bg" cx="35%" cy="28%" r="85%">
+          <stop offset="0%" stopColor="#1f8a52" />
+          <stop offset="60%" stopColor="#0d4a2a" />
+          <stop offset="100%" stopColor="#06281a" />
+        </radialGradient>
+      </defs>
+      <circle cx="40" cy="40" r="40" fill="url(#bj-art-bg)" />
+      <circle cx="40" cy="40" r="35" fill="none" stroke="#e8c46a" strokeOpacity=".7" strokeWidth="1.5" />
+      <g transform="rotate(-14 30 38)"><rect x="16" y="18" width="26" height="36" rx="3.5" fill="#fff" /><text x="29" y="43" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="22" fill="#14110f">A</text><text x="21" y="30" fontSize="9" fill="#14110f">♠</text></g>
+      <g transform="rotate(10 50 40)"><rect x="38" y="20" width="26" height="36" rx="3.5" fill="#fff" /><text x="51" y="45" textAnchor="middle" fontFamily="Georgia, serif" fontWeight="700" fontSize="20" fill="#c62828">K</text><text x="43" y="32" fontSize="9" fill="#c62828">♥</text></g>
+      <circle cx="40" cy="62" r="9" fill="#c62828" stroke="#fff" strokeWidth="2" strokeDasharray="3 2.2" />
+      <text x="40" y="65.5" textAnchor="middle" fontFamily="Outfit, sans-serif" fontWeight="800" fontSize="9" fill="#fff">21</text>
+    </svg>
+  );
+}
+
 const GAMES: StoreGame[] = [
   {
     id: 'okey',
@@ -53,6 +93,22 @@ const GAMES: StoreGame[] = [
     desc: 'İki kulübün ortak futbolcusunu rakibinden önce bul. 3 turu alan kazanır. Karşılıklı ya da bilgisayara karşı.',
     tags: ['2 kişi', 'Bilgisayara karşı', '4 mod'],
     art: <LinkupArt />,
+  },
+  {
+    id: 'blackjack',
+    name: 'Blackjack 21',
+    tagline: 'Kumarhane masası · 1–7 oyuncu',
+    desc: 'Otomatik krupiyeli gerçek 6 desteli masa. Sigorta, katlama ve bölme dahil; blackjack 3:2 öder.',
+    tags: ['1–7 kişi', 'Krupiye PC', '3:2'],
+    art: <BlackjackArt />,
+  },
+  {
+    id: 'batak',
+    name: 'Batak',
+    tagline: 'Tekli ve Eşli · 4 oyuncu',
+    desc: 'İhale, koz ve el toplama. Botlarla ya da arkadaşlarınla oyna; isteyen bir botun yerine geçebilir.',
+    tags: ['4 kişi', 'Tekli · Eşli', 'Botlu'],
+    art: <BatakArt />,
   },
 ];
 

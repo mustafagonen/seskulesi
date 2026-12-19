@@ -9,6 +9,7 @@ import { Castle, X, Save, ShieldAlert } from 'lucide-react';
 import { isPremiumUser } from '@/lib/roles';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
+import { useRouter } from 'next/navigation';
 
 interface CreateTowerModalProps {
   onClose: () => void;
@@ -28,14 +29,18 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
   const [towerCount, setTowerCount] = useState(0);
   const [checkingLimit, setCheckingLimit] = useState(true);
   
-  const router = require('next/navigation').useRouter();
+  const router = useRouter();
 
-  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
+  const userFlags = session?.user as { isPremium?: boolean; isGuest?: boolean } | undefined;
+  const isPremium = isPremiumUser(session?.user?.email, userFlags?.isPremium);
 
   // Check current tower count
   useEffect(() => {
     async function checkLimit() {
-      if (!userId) return;
+      if (!db || !userId) {
+        setCheckingLimit(false);
+        return;
+      }
       try {
         const q = query(collection(db, 'towers'), where('ownerId', '==', userId));
         const snap = await getDocs(q);
@@ -63,13 +68,17 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
 
   const handleCreate = async () => {
     if (!name.trim()) return;
-    const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+    const isGuest = session?.user?.id?.startsWith('guest_') || userFlags?.isGuest;
     if (isGuest) {
       toast.error('Kule oluşturmak için lütfen Google hesabınızla giriş yapın.');
       onClose();
       return;
     }
     if (!isPremium && towerCount >= 1) return;
+    if (!db) {
+      toast.error('Firebase yapılandırması kullanılamıyor.');
+      return;
+    }
     setCreating(true);
 
     try {
@@ -389,7 +398,7 @@ export function CreateTowerModal({ onClose, userId, userName }: CreateTowerModal
             <div>
               <p style={{ fontSize: 13, fontWeight: 700, color: '#EF4444', margin: '0 0 4px' }}>Kule Limiti Aşıldı</p>
               <p style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
-                Standart hesaplar en fazla 1 kule sahibi olabilir. Yeni bir kule kurmak için mevcut kulenizi silmeniz veya Premium'a geçmeniz gerekir.
+                Standart hesaplar en fazla 1 kule sahibi olabilir. Yeni bir kule kurmak için mevcut kulenizi silmeniz veya Premium&apos;a geçmeniz gerekir.
               </p>
             </div>
           </div>

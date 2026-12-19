@@ -28,6 +28,7 @@ export function SteamRosterDialog({ roomId, onClose }: { roomId: string; onClose
   const [queryText, setQueryText] = useState('');
 
   useEffect(() => {
+    if (!db) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -36,8 +37,10 @@ export function SteamRosterDialog({ roomId, onClose }: { roomId: string; onClose
   }, [onClose]);
 
   useEffect(() => {
+    if (!db) return;
+    const firestore = db;
     return onSnapshot(
-      query(collection(db, 'roomVisits'), where('roomId', '==', roomId)),
+      query(collection(firestore, 'roomVisits'), where('roomId', '==', roomId)),
       async (snap) => {
         const byId = new Map<string, Person>();
         snap.docs.forEach((d) => {

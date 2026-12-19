@@ -1,4 +1,4 @@
-import NextAuth, { DefaultSession } from 'next-auth';
+import type { DefaultSession } from 'next-auth';
 import { UserSettings } from './index';
 
 declare module 'next-auth' {
@@ -24,5 +24,7 @@ declare module 'next-auth/jwt' {
     uniqueId: string;
     nickname?: string;
     settings?: UserSettings;
+    isGuest?: boolean;
+    isPremium?: boolean;
   }
 }

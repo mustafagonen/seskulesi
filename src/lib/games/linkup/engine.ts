@@ -1,7 +1,9 @@
+import { SUPER_LIG } from './clubs';
 import {
   CLUB_BY_CODE,
   CLUBS,
   COUNTRIES,
+  norm,
   PLAYERS,
   PLAYER_BY_ID,
   playersWithClubCountry,
@@ -29,32 +31,85 @@ const pick = <T,>(list: readonly T[], rng: Rng): T => list[Math.floor(rng() * li
 const between = (lo: number, hi: number, rng: Rng) => lo + rng() * (hi - lo);
 
 /* ── Soru havuzları (bir kez hesaplanır) ── */
+interface Tagged {
+  n: number;
+  tr: boolean;
+}
 interface Pools {
-  pairs: { a: string; b: string; n: number }[];
-  countryQs: { club: string; country: string; n: number }[];
-  longCareers: Footballer[];
+  pairs: ({ a: string; b: string } & Tagged)[];
+  countryQs: ({ club: string; country: string } & Tagged)[];
 }
 let pools: Pools | null = null;
+
+/** Kolay kariyer / ters soruları: herkesin aklına gelen adlar. */
+const FAMOUS = new Set([
+  'Cristiano Ronaldo', 'Lionel Messi', 'Neymar', 'Zinedine Zidane', 'Ronaldinho', 'Ronaldo Nazário',
+  'Thierry Henry', 'Andrés Iniesta', 'Xavi Hernández', 'Luka Modrić', 'Toni Kroos', 'Robert Lewandowski',
+  'Erling Haaland', 'Kylian Mbappé', 'Mohamed Salah', 'Kevin De Bruyne', 'Harry Kane', 'Wayne Rooney',
+  'David Beckham', 'Steven Gerrard', 'Frank Lampard', 'Didier Drogba', 'Samuel Eto\'o', 'Sergio Agüero',
+  'Luis Suárez', 'Zlatan Ibrahimović', 'Kaká', 'Roberto Carlos', 'Hakan Şükür', 'Emre Belözoğlu',
+  'Arda Turan', 'Alex de Souza', 'Burak Yılmaz', 'Gheorghe Hagi', 'Guti', 'Wesley Sneijder',
+  'Arjen Robben', 'Robin van Persie', 'Dirk Kuyt', 'Mesut Özil', 'İlkay Gündoğan', 'Hakan Çalhanoğlu',
+  'Arda Güler', 'Mauro Icardi', 'Edin Džeko', 'Radamel Falcao', 'Mario Gómez', 'Ricardo Quaresma',
+  'Pepe', 'Nani', 'Luís Figo', 'Deco', 'Franck Ribéry', 'Karim Benzema', 'Paul Pogba', 'Eden Hazard',
+  'Sergio Ramos', 'Iker Casillas', 'Fernando Torres', 'David Villa', 'David Silva', 'Cesc Fàbregas',
+  'Juan Mata', 'Xabi Alonso', 'Andrea Pirlo', 'Gianluigi Buffon', 'Fabio Cannavaro', 'Patrick Vieira',
+  'Ruud van Nistelrooy', 'Clarence Seedorf', 'Michael Ballack', 'Miroslav Klose', 'Lukas Podolski',
+  'Petr Čech', 'Son Heung-min', 'Jay-Jay Okocha', 'Nihat Kahveci', 'Tuncay Şanlı', 'Rüştü Reçber',
+  'Sergen Yalçın', 'Volkan Demirel', 'Selçuk İnan', 'Okan Buruk', 'Mario Jardel', 'Harry Kewell',
+  'Ryan Babel', 'Fred', 'Yaya Touré', 'Gabriel Batistuta', 'Carlos Tevez', 'Bafetimbi Gomis',
+  'Vincent Aboubakar', 'Fernando Muslera', 'Felipe Melo', 'Pierre van Hooijdonk',
+].map((name) => norm(name).replace(/ /g, '-')));
+
+const touchesLig = (clubs: string[]) => clubs.some((c) => SUPER_LIG.has(c));
+
+function inBand(level: BotLevel, n: number, kind: 'pair' | 'country') {
+  if (kind === 'pair') {
+    if (level === 1) return n >= 4;
+    if (level === 2) return n >= 2 && n <= 6;
+    return n >= 2 && n <= 3;
+  }
+  if (level === 1) return n >= 3;
+  if (level === 2) return n >= 2 && n <= 4;
+  return n === 1;
+}
+
+function careerPool(level: BotLevel): Footballer[] {
+  if (level === 1) return PLAYERS.filter((p) => p.clubs.length >= 3 && FAMOUS.has(p.id));
+  if (level === 3) return PLAYERS.filter((p) => p.clubs.length >= 4 && !FAMOUS.has(p.id));
+  return PLAYERS.filter((p) => p.clubs.length >= 4);
+}
+
+/** Kalanlar arasında Süper Lig payını korur. */
+function pickHalf<T extends { tr: boolean }>(list: T[], rng: Rng): T {
+  const tr = list.filter((x) => x.tr);
+  const rest = list.filter((x) => !x.tr);
+  const pool = rng() < 0.5 ? (tr.length ? tr : list) : (rest.length ? rest : list);
+  return pick(pool, rng);
+}
+
 function getPools(): Pools {
   if (pools) return pools;
   const codes = CLUBS.map((c) => c.code);
+  const countrySize = new Map(COUNTRIES.map((c) => [c, PLAYERS.filter((p) => p.country === c).length]));
   const pairs: Pools['pairs'] = [];
   for (let i = 0; i < codes.length; i += 1) {
     for (let j = i + 1; j < codes.length; j += 1) {
       const n = playersWithClubs([codes[i], codes[j]]).length;
-      if (n >= 2 && n <= 12) pairs.push({ a: codes[i], b: codes[j], n });
+      if (n >= 2) pairs.push({ a: codes[i], b: codes[j], n, tr: SUPER_LIG.has(codes[i]) || SUPER_LIG.has(codes[j]) });
     }
   }
-  const bigCountries = COUNTRIES.filter((c) => PLAYERS.filter((p) => p.country === c).length >= 8);
   const countryQs: Pools['countryQs'] = [];
-  for (const country of bigCountries) {
+  for (const country of COUNTRIES) {
     for (const club of codes) {
       const n = playersWithClubCountry(club, country).length;
-      if (n >= 1 && n <= 5) countryQs.push({ club, country, n });
+      if (n < 1) continue;
+      const tr = SUPER_LIG.has(club);
+      if (!tr && (countrySize.get(country) ?? 0) < 6) continue;
+      countryQs.push({ club, country, n, tr });
     }
   }
-  const longCareers = PLAYERS.filter((p) => p.clubs.length >= 4);
-  pools = { pairs, countryQs, longCareers };
+  pools = { pairs, countryQs };
   return pools;
 }
 
@@ -67,36 +122,53 @@ export function validAnswers(q: Question): Footballer[] {
   }
 }
 
+function pairKey(a: string, b: string) {
+  return a < b ? `c:${a}-${b}` : `c:${b}-${a}`;
+}
+
+function canonKey(key: string) {
+  if (!key.startsWith('c:')) return key;
+  const [a, b] = key.slice(2).split('-');
+  return a && b ? pairKey(a, b) : key;
+}
+
 function questionKey(q: Question) {
   switch (q.kind) {
-    case 'classic': return `c:${q.a}-${q.b}`;
+    case 'classic': return pairKey(q.a, q.b);
     case 'country': return `y:${q.club}-${q.country}`;
     case 'career': return `k:${q.pid}`;
     case 'reverse': return `r:${q.pid}`;
   }
 }
 
-export function makeQuestion(mode: LinkupMode, used: string[], rng: Rng, now: number): Question {
+function freshBand<T extends Tagged>(list: T[], level: BotLevel, kind: 'pair' | 'country', seen: Set<string>, keyOf: (x: T) => string) {
+  const unused = list.filter((x) => !seen.has(keyOf(x)));
+  const band = unused.filter((x) => inBand(level, x.n, kind));
+  return band.length ? band : unused;
+}
+
+export function makeQuestion(mode: LinkupMode, used: string[], rng: Rng, now: number, level: BotLevel = 2): Question {
+  const seen = new Set(used.map(canonKey));
   const p = getPools();
-  for (let tries = 0; tries < 60; tries += 1) {
-    let q: Question;
-    if (mode === 'classic') {
-      const s = pick(p.pairs, rng);
-      q = rng() < 0.5 ? { kind: 'classic', a: s.a, b: s.b } : { kind: 'classic', a: s.b, b: s.a };
-    } else if (mode === 'country') {
-      const s = pick(p.countryQs, rng);
-      q = { kind: 'country', club: s.club, country: s.country };
-    } else if (mode === 'career') {
-      const player = pick(p.longCareers, rng);
-      q = { kind: 'career', pid: player.id, path: player.clubs.slice(0, 8), shown: 1, nextAt: now + CAREER_STEP_MS };
-    } else {
-      const player = pick(p.longCareers, rng);
-      q = { kind: 'reverse', pid: player.id, need: Math.min(3, player.clubs.length - 1), found: [] };
-    }
-    if (!used.includes(questionKey(q))) return q;
+  if (mode === 'classic') {
+    const list = freshBand(p.pairs, level, 'pair', seen, (s) => pairKey(s.a, s.b));
+    const s = pickHalf(list.length ? list : p.pairs, rng);
+    return rng() < 0.5 ? { kind: 'classic', a: s.a, b: s.b } : { kind: 'classic', a: s.b, b: s.a };
   }
-  const fallback = pick(p.pairs, rng);
-  return { kind: 'classic', a: fallback.a, b: fallback.b };
+  if (mode === 'country') {
+    const list = freshBand(p.countryQs, level, 'country', seen, (s) => `y:${s.club}-${s.country}`);
+    const s = pickHalf(list.length ? list : p.countryQs, rng);
+    return { kind: 'country', club: s.club, country: s.country };
+  }
+  const prefix = mode === 'career' ? 'k:' : 'r:';
+  const band = careerPool(level).filter((pl) => !seen.has(prefix + pl.id));
+  const wider = PLAYERS.filter((pl) => pl.clubs.length >= 3 && !seen.has(prefix + pl.id));
+  const list = (band.length ? band : wider.length ? wider : careerPool(level)).map((pl) => ({ ...pl, tr: touchesLig(pl.clubs) }));
+  const player = pickHalf(list, rng);
+  if (mode === 'career') {
+    return { kind: 'career', pid: player.id, path: player.clubs.slice(0, 8), shown: 1, nextAt: now + CAREER_STEP_MS };
+  }
+  return { kind: 'reverse', pid: player.id, need: Math.min(3, player.clubs.length - 1), found: [] };
 }
 
 /* ── Durum kurucuları ── */
@@ -150,7 +222,7 @@ function planBot(state: LinkupState, now: number, rng: Rng): LinkupState['plan']
 }
 
 function startRound(state: LinkupState, now: number, rng: Rng): LinkupState {
-  const q = makeQuestion(state.mode, state.used, rng, now);
+  const q = makeQuestion(state.mode, state.used, rng, now, state.level);
   const next: LinkupState = {
     ...state,
     phase: 'playing',
@@ -161,7 +233,7 @@ function startRound(state: LinkupState, now: number, rng: Rng): LinkupState {
     nextAt: 0,
     lockUntil: [0, 0],
     result: null,
-    used: [...state.used, questionKey(q)].slice(-60),
+    used: [...new Set([...state.used.map(canonKey), questionKey(q)])],
     lastText: `${state.round + 1}. tur başladı.`,
     version: state.version + 1,
   };
@@ -374,7 +446,7 @@ export function applyAction(state: LinkupState, action: LinkupAction, userId: st
         seats = [seats[0], { type: 'bot', userId: '', name: BOT_NAMES[lvl] }];
       }
       const mode = (['classic', 'career', 'country', 'reverse'] as const).includes(action.mode) ? action.mode : 'classic';
-      return startRound({ ...state, seats, mode, level: lvl, score: [0, 0], round: 0, used: [], wrong: [0, 0], winner: null }, now, rng);
+      return startRound({ ...state, seats, mode, level: lvl, score: [0, 0], round: 0, wrong: [0, 0], winner: null }, now, rng);
     }
     case 'answer': {
       if (seat < 0) throw new Error('Bu masada yerin yok.');
@@ -384,7 +456,7 @@ export function applyAction(state: LinkupState, action: LinkupAction, userId: st
       if (seat < 0) throw new Error('Bu masada yerin yok.');
       if (state.phase !== 'finished') throw new Error('Maç henüz bitmedi.');
       if (state.seats.some((s) => s.type === 'open')) throw new Error('Rakip masadan ayrıldı.');
-      return startRound({ ...state, score: [0, 0], round: 0, used: [], wrong: [0, 0], winner: null }, now, rng);
+      return startRound({ ...state, score: [0, 0], round: 0, wrong: [0, 0], winner: null }, now, rng);
     }
     case 'hurry': {
       if (seat < 0) throw new Error('Bu masada yerin yok.');

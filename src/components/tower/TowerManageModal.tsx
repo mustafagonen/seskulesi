@@ -13,6 +13,11 @@ import {
   MicOff, Ban, Clock, CheckCircle, ChevronLeft, MoreHorizontal, Info, ShieldAlert, Check
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+
+function requireDb() {
+  if (!db) throw new Error('Firebase yapılandırması kullanılamıyor.');
+  return db;
+}
 import Image from 'next/image';
 import { useSession } from 'next-auth/react';
 import { isSuper, canManage, hasPermission, getRoleLabel, getRoleColor } from '@/lib/roles';
@@ -45,8 +50,10 @@ export function TowerManageModal({
 
   // Üye listesini getir
   useEffect(() => {
+    if (!db) return;
+    const firestore = requireDb();
     const q = query(
-      collection(db, 'towerMembers'),
+      collection(firestore, 'towerMembers'),
       where('towerId', '==', tower.id)
     );
 
@@ -68,9 +75,10 @@ export function TowerManageModal({
 
   // Af taleplerini dinle
   useEffect(() => {
-    if (!tower.id) return;
+    if (!db || !tower.id) return;
+    const firestore = requireDb();
     const q = query(
-      collection(db, 'amnestyRequests'),
+      collection(firestore, 'amnestyRequests'),
       where('towerId', '==', tower.id),
       where('status', '==', 'pending')
     );
@@ -84,14 +92,16 @@ export function TowerManageModal({
 
   // Modal içinden af talebini onayla
   const handleApproveAmnesty = async (req: AmnestyRequest) => {
+    if (!db) return;
+    const firestore = requireDb();
     try {
       const memberId = `${req.towerId}_${req.userId}`;
-      const memberRef = doc(db, 'towerMembers', memberId);
+      const memberRef = doc(firestore, 'towerMembers', memberId);
       await updateDoc(memberRef, { role: 'cadet', punishmentEnd: null });
       
       try {
         const kicksQuery = query(
-          collection(db, 'roomKicks'),
+          collection(firestore, 'roomKicks'),
           where('towerId', '==', req.towerId),
           where('userId', '==', req.userId)
         );
@@ -101,7 +111,7 @@ export function TowerManageModal({
         console.warn('Room kick cleanup error in modal:', kickErr);
       }
 
-      await updateDoc(doc(db, 'amnestyRequests', req.id), {
+      await updateDoc(doc(firestore, 'amnestyRequests', req.id), {
         status: 'approved',
         reviewedBy: userId,
         reviewedByName: session?.user?.nickname || session?.user?.name || 'Yetkili',
@@ -114,8 +124,10 @@ export function TowerManageModal({
 
   // Modal içinden af talebini reddet
   const handleRejectAmnesty = async (req: AmnestyRequest) => {
+    if (!db) return;
+    const firestore = requireDb();
     try {
-      await updateDoc(doc(db, 'amnestyRequests', req.id), {
+      await updateDoc(doc(firestore, 'amnestyRequests', req.id), {
         status: 'rejected',
         reviewedBy: userId,
         reviewedByName: session?.user?.nickname || session?.user?.name || 'Yetkili',
@@ -127,16 +139,18 @@ export function TowerManageModal({
   };
 
   const handleLeave = async () => {
+    if (!db) return;
+    const firestore = requireDb();
     setProcessing(true);
     try {
       // towerMembers'dan kullanıcıyı sil
       const q = query(
-        collection(db, 'towerMembers'),
+        collection(firestore, 'towerMembers'),
         where('towerId', '==', tower.id),
         where('userId', '==', userId)
       );
       const snap = await getDocs(q);
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       snap.docs.forEach(d => batch.delete(d.ref));
       await batch.commit();
       onLeave();
@@ -148,25 +162,27 @@ export function TowerManageModal({
   };
 
   const handleDelete = async () => {
+    if (!db) return;
+    const firestore = requireDb();
     setProcessing(true);
     try {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
 
       // 1. Tüm towerMembers belgelerini sil
       const membersSnap = await getDocs(
-        query(collection(db, 'towerMembers'), where('towerId', '==', tower.id))
+        query(collection(firestore, 'towerMembers'), where('towerId', '==', tower.id))
       );
       membersSnap.docs.forEach(d => batch.delete(d.ref));
 
       // 2. Tüm odaları sil
       const roomsSnap = await getDocs(
-        query(collection(db, 'rooms'), where('towerId', '==', tower.id))
+        query(collection(firestore, 'rooms'), where('towerId', '==', tower.id))
       );
       roomsSnap.docs.forEach(d => batch.delete(d.ref));
 
       // 3. Kuleyi sil (docId'yi bul: id alanına göre)
       const towerSnap = await getDocs(
-        query(collection(db, 'towers'), where('id', '==', tower.id))
+        query(collection(firestore, 'towers'), where('id', '==', tower.id))
       );
       towerSnap.docs.forEach(d => batch.delete(d.ref));
 
@@ -188,10 +204,12 @@ export function TowerManageModal({
   ].filter(t => !t.hidden);
 
   const handleUpdateRole = async (member: TowerMember, newRole: TowerRole, durationHours: number | null = null) => {
+    if (!db) return;
+    const firestore = requireDb();
     setProcessing(true);
     try {
-      const memberRef = doc(db, 'towerMembers', member.id);
-      const updates: any = {
+      const memberRef = doc(firestore, 'towerMembers', member.id);
+      const updates: Record<string, unknown> = {
         role: newRole,
       };
 

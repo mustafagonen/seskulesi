@@ -14,20 +14,29 @@ import { motion } from 'framer-motion';
 import { formatTimestamp } from '@/lib/utils';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { getRoleColor, getRoleLabel } from '@/lib/roles';
+import type { UserProfile } from '@/types';
+import type { ReactNode } from 'react';
+
+type PublicProfileData = Partial<UserProfile> & { name?: string | null };
 
 export default function PublicProfilePage({ params }: { params: Promise<{ uid: string }> }) {
   const { uid } = use(params);
   const { data: session } = useSession();
-  const [userData, setUserData] = useState<any>(null);
+  const [userData, setUserData] = useState<PublicProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
   useEffect(() => {
     const fetchUser = async () => {
       try {
+        if (!db) {
+          setError(true);
+          return;
+        }
+
         const userDoc = await getDoc(doc(db, 'users', uid));
         if (userDoc.exists()) {
-          setUserData(userDoc.data());
+          setUserData(userDoc.data() as PublicProfileData);
         } else {
           setError(true);
         }
@@ -213,7 +222,7 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
             </div>
             
             <p style={{ marginTop: 24, fontSize: 14, color: 'var(--text-muted)', lineHeight: '1.6' }}>
-               Bu kullanıcının detaylı aktivite dökümü yakında Kule Arşivleri'ne eklenecektir.
+               Bu kullanıcının detaylı aktivite dökümü yakında Kule Arşivleri&apos;ne eklenecektir.
             </p>
           </motion.div>
         </div>
@@ -223,7 +232,7 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
   );
 }
 
-function AchievementBadge({ icon, label, active = false }: { icon: any, label: string, active?: boolean }) {
+function AchievementBadge({ icon, label, active = false }: { icon: ReactNode; label: string; active?: boolean }) {
   return (
     <div style={{ 
       display: 'flex', 

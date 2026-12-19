@@ -1,5 +1,6 @@
 import { adminDb } from './firebase-admin';
 import admin from 'firebase-admin';
+import { Timestamp } from 'firebase/firestore';
 import type { UserProfile, UserStatus, UserSettings } from '@/types';
 
 /**
@@ -35,12 +36,6 @@ export async function generateUniqueId(displayName: string): Promise<string> {
 export async function ensureUserProfile(user: { id: string; name?: string | null; email?: string | null; image?: string | null }): Promise<UserProfile> {
   if (user.id?.startsWith('guest_')) {
     const now = new Date();
-    const mockTimestamp = {
-      toDate: () => now,
-      toMillis: () => now.getTime(),
-      seconds: Math.floor(now.getTime() / 1000),
-      nanoseconds: 0,
-    };
     return {
       uid: user.id,
       displayName: user.name || 'Misafir',
@@ -49,8 +44,8 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
       photoURL: undefined,
       uniqueId: `GUEST#${Math.floor(1000 + Math.random() * 9000)}`,
       status: 'online',
-      createdAt: mockTimestamp,
-      lastSeen: mockTimestamp,
+      createdAt: Timestamp.fromDate(now),
+      lastSeen: Timestamp.fromDate(now),
       settings: {
         noiseSuppression: true,
         theme: 'dark',
@@ -59,7 +54,7 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
         pushToTalk: false,
       },
       isPremium: false
-    } as any;
+    };
   }
 
   if (!adminDb) {
@@ -70,12 +65,6 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
     console.error('---------------------------------------------------------');
     // Return a mock profile if DB is not available
     const now = new Date();
-    const mockTimestamp = {
-      toDate: () => now,
-      toMillis: () => now.getTime(),
-      seconds: Math.floor(now.getTime() / 1000),
-      nanoseconds: 0,
-    };
     
     return {
       uid: user.id || 'unknown',
@@ -84,8 +73,8 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
       photoURL: user.image || undefined,
       uniqueId: `${(user.name || 'user').toLowerCase().replace(/\s+/g, '')}#0000`,
       status: 'online',
-      createdAt: mockTimestamp,
-      lastSeen: mockTimestamp,
+      createdAt: Timestamp.fromDate(now),
+      lastSeen: Timestamp.fromDate(now),
       settings: {
         noiseSuppression: true,
         theme: 'dark',
@@ -94,7 +83,7 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
         pushToTalk: false,
       },
       isPremium: false
-    } as any;
+    };
   }
 
   try {
@@ -140,7 +129,7 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
       pushToTalk: false,
     };
 
-    const newProfile: any = {
+    const newProfile = {
       uid: stableId,
       displayName: user.name || 'İsimsiz',
       email: user.email || '',
@@ -158,9 +147,9 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
     const createdDate = new Date();
     return {
       ...newProfile,
-      createdAt: createdDate,
-      lastSeen: createdDate,
-    } as any;
+      createdAt: Timestamp.fromDate(createdDate),
+      lastSeen: Timestamp.fromDate(createdDate),
+    };
   } catch (error) {
     console.error('[UserServer] ❌ ensureUserProfile Error:', error);
     throw error;

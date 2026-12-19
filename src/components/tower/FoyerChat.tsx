@@ -12,15 +12,27 @@ import Link from 'next/link';
 import { formatTimestamp } from '@/lib/utils';
 import { isSuper, getRoleLabel, getRoleColor, hasPermission } from '@/lib/roles';
 import { toast } from 'sonner';
+import type { TowerRole } from '@/types';
 
 interface FoyerChatProps {
   towerId: string;
   userRole?: string;
 }
 
+interface FoyerMessage {
+  id: string;
+  text?: string;
+  senderId?: string;
+  senderEmail?: string;
+  senderName?: string;
+  senderRole?: string;
+  type?: 'system' | 'message';
+  createdAt?: { toDate?: () => Date };
+}
+
 export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
   const { data: session } = useSession();
-  const [messages, setMessages] = useState<any[]>([]);
+  const [messages, setMessages] = useState<FoyerMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -32,11 +44,13 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
 
   const myId = session?.user?.id || session?.user?.email;
   const canAnnounce = isSuper(session?.user?.email) || userRole === 'founder' || userRole === 'commander' || userRole === 'officer';
-  const canDeleteAny = hasPermission((userRole as any) || 'cadet', 'delete_messages', session?.user?.email);
+  const canDeleteAny = hasPermission((userRole as TowerRole) || 'cadet', 'delete_messages', session?.user?.email);
 
   useEffect(() => {
+    if (!db) return;
+    const firestore = db;
     const q = query(
-      collection(db, 'towers', towerId, 'foyerMessages'),
+      collection(firestore, 'towers', towerId, 'foyerMessages'),
       orderBy('createdAt', 'asc'),
       limit(50)
     );
@@ -51,9 +65,14 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
 
   const sendMessage = async () => {
     if (!input.trim() || !session || sending || !canAnnounce) return;
+    if (!db) {
+      toast.error('Firebase yapılandırması kullanılamıyor.');
+      return;
+    }
+    const firestore = db;
     setSending(true);
     try {
-      await addDoc(collection(db, 'towers', towerId, 'foyerMessages'), {
+      await addDoc(collection(firestore, 'towers', towerId, 'foyerMessages'), {
         text: input.trim(),
         senderId: session.user.id || session.user.email,
         senderEmail: session.user.email,
@@ -71,8 +90,10 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
 
   // Tekli Mesaj Silme
   const handleDeleteSingle = async (msgId: string) => {
+    if (!db) return;
+    const firestore = db;
     try {
-      await deleteDoc(doc(db, 'towers', towerId, 'foyerMessages', msgId));
+      await deleteDoc(doc(firestore, 'towers', towerId, 'foyerMessages', msgId));
       toast.success('Mesaj silindi.');
     } catch (err) {
       console.error('Mesaj silinemedi:', err);
@@ -83,11 +104,13 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
   // Çoklu Mesaj Silme (Batch)
   const handleDeleteSelected = async () => {
     if (selectedMsgIds.length === 0 || deleting) return;
+    if (!db) return;
+    const firestore = db;
     setDeleting(true);
     try {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       selectedMsgIds.forEach((id) => {
-        batch.delete(doc(db, 'towers', towerId, 'foyerMessages', id));
+        batch.delete(doc(firestore, 'towers', towerId, 'foyerMessages', id));
       });
       await batch.commit();
       toast.success(`${selectedMsgIds.length} mesaj silindi.`);
@@ -291,7 +314,7 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
                           borderRadius: '4px',
                           border: `1px solid ${getRoleColor('general', msg.senderEmail)}30`,
                           textTransform: 'uppercase'
-                        }}>{getRoleLabel(msg.senderRole || 'cadet', msg.senderEmail)}</span>
+                        }}>{getRoleLabel((msg.senderRole as TowerRole) || 'cadet', msg.senderEmail)}</span>
                       )}
                       <span>{msg.createdAt?.toDate ? formatTimestamp(msg.createdAt.toDate()) : ''}</span>
                     </div>

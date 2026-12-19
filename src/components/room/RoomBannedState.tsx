@@ -43,9 +43,10 @@ export function RoomBannedState({
 
   // Af talebini anlık dinle (yetkili onayladığı anda canlı olarak haberimiz olsun)
   useEffect(() => {
-    if (!towerId || !userId) return;
+    if (!db || !towerId || !userId) return;
+    const firestore = db;
 
-    const requestRef = doc(db, 'amnestyRequests', requestId);
+    const requestRef = doc(firestore, 'amnestyRequests', requestId);
     const unsub = onSnapshot(requestRef, (snap) => {
       if (snap.exists()) {
         const data = snap.data() as AmnestyRequest;
@@ -63,9 +64,14 @@ export function RoomBannedState({
     e.preventDefault();
     if (submitting) return;
 
+    if (!db) {
+      toast.error('Firebase yapılandırması kullanılamıyor.');
+      return;
+    }
+    const firestore = db;
     setSubmitting(true);
     try {
-      const requestRef = doc(db, 'amnestyRequests', requestId);
+      const requestRef = doc(firestore, 'amnestyRequests', requestId);
       await setDoc(requestRef, {
         id: requestId,
         towerId,
@@ -91,8 +97,10 @@ export function RoomBannedState({
   };
 
   const handleCancelAppeal = async () => {
+    if (!db) return;
+    const firestore = db;
     try {
-      await deleteDoc(doc(db, 'amnestyRequests', requestId));
+      await deleteDoc(doc(firestore, 'amnestyRequests', requestId));
       toast.info('Af talebi iptal edildi.');
     } catch (err) {
       console.error('Af iptal hatası:', err);

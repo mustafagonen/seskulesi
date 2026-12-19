@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTracks, useLocalParticipant, VideoTrack } from '@livekit/components-react';
-import { Track } from 'livekit-client';
+import { Track, type Participant } from 'livekit-client';
 import type { TrackReference } from '@livekit/components-core';
 import { Monitor, X, Minimize2, Maximize2, Expand, Shrink, Users } from 'lucide-react';
 
@@ -26,13 +26,10 @@ export function ScreenShareViewer({ onStopSharing, isLocalSharing }: ScreenShare
   const containerRef = useRef<HTMLDivElement>(null);
   const [mounted, setMounted] = useState(false);
 
-  useEffect(() => { setMounted(true); }, []);
-
   useEffect(() => {
-    if (activeIndex >= screenTracks.length && screenTracks.length > 0) {
-      setActiveIndex(screenTracks.length - 1);
-    }
-  }, [screenTracks.length, activeIndex]);
+    const frame = window.requestAnimationFrame(() => setMounted(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   useEffect(() => {
     const handler = () => {
@@ -44,7 +41,10 @@ export function ScreenShareViewer({ onStopSharing, isLocalSharing }: ScreenShare
 
   if (!mounted || screenTracks.length === 0) return null;
 
-  const activeTrackRef = screenTracks[Math.min(activeIndex, screenTracks.length - 1)];
+  const clampedActiveIndex = screenTracks.length > 0
+    ? Math.min(activeIndex, screenTracks.length - 1)
+    : 0;
+  const activeTrackRef = screenTracks[clampedActiveIndex];
 
   const toggleFullscreen = async () => {
     if (!document.fullscreenElement) {
@@ -180,7 +180,7 @@ export function ScreenShareViewer({ onStopSharing, isLocalSharing }: ScreenShare
                 <Thumbnail
                   key={ref.publication?.trackSid ?? i}
                   trackRef={ref}
-                  isActive={i === activeIndex}
+                  isActive={i === clampedActiveIndex}
                   onClick={() => setActiveIndex(i)}
                   localParticipant={localParticipant}
                 />
@@ -196,7 +196,7 @@ export function ScreenShareViewer({ onStopSharing, isLocalSharing }: ScreenShare
 }
 
 function Thumbnail({ trackRef, isActive, onClick, localParticipant }: {
-  trackRef: TrackReference; isActive: boolean; onClick: () => void; localParticipant: any;
+  trackRef: TrackReference; isActive: boolean; onClick: () => void; localParticipant: Participant;
 }) {
   const isLocal = trackRef.participant?.identity === localParticipant?.identity;
   const name = trackRef.participant?.name || trackRef.participant?.identity || '?';
@@ -234,7 +234,7 @@ function Thumbnail({ trackRef, isActive, onClick, localParticipant }: {
   );
 }
 
-function ParticipantLabel({ trackRef, localParticipant }: { trackRef: TrackReference; localParticipant: any }) {
+function ParticipantLabel({ trackRef, localParticipant }: { trackRef: TrackReference; localParticipant: Participant }) {
   const isLocal = trackRef.participant?.identity === localParticipant?.identity;
   if (isLocal) return <span style={{ color: '#f59e0b', fontWeight: 800 }}>Sen</span>;
   return <span style={{ color: '#fff' }}>{trackRef.participant?.name || trackRef.participant?.identity || '?'}</span>;

@@ -22,18 +22,30 @@ export default function SetNicknameModal() {
     
     // 1. Basic Validation First (Length, Restricted, etc.)
     const validation = validateNickname(nick);
+    if (!db) {
+      queueMicrotask(() => {
+        setAvailability('idle');
+        setError('Firebase yapılandırması kullanılamıyor.');
+      });
+      return;
+    }
+    const firestore = db;
     if (!validation.isValid) {
-      setAvailability('idle');
-      setError(validation.error || 'Geçersiz karakterler.');
+      queueMicrotask(() => {
+        setAvailability('idle');
+        setError(validation.error || 'Geçersiz karakterler.');
+      });
       return;
     }
 
-    setAvailability('checking');
-    setError('');
+    queueMicrotask(() => {
+      setAvailability('checking');
+      setError('');
+    });
 
     const timer = setTimeout(async () => {
       try {
-        const q = query(collection(db, 'users'), where('nickname', '==', nick));
+        const q = query(collection(firestore, 'users'), where('nickname', '==', nick));
         const snap = await getDocs(q);
         
         if (!snap.empty && snap.docs[0].id !== session?.user?.id) {
@@ -66,12 +78,17 @@ export default function SetNicknameModal() {
       return;
     }
     
-    let nick = nickname.trim();
+    const nick = nickname.trim();
+    if (!db) {
+      setError('Firebase yapılandırması kullanılamıyor.');
+      return;
+    }
+    const firestore = db;
     setLoading(true);
 
     try {
       // Çift Güvenlik (Submit Anında Son Kontrol)
-      const q = query(collection(db, 'users'), where('nickname', '==', nick));
+      const q = query(collection(firestore, 'users'), where('nickname', '==', nick));
       const snap = await getDocs(q);
       if (!snap.empty && snap.docs[0].id !== session.user.id) {
         setError('Tüh! Bu ad saniyeler önce başkası tarafından alındı.');
@@ -82,7 +99,7 @@ export default function SetNicknameModal() {
 
       // Firestore Güncellemesi
       const targetId = session.user.id;
-      const userRef = doc(db, 'users', targetId);
+      const userRef = doc(firestore, 'users', targetId);
       
       console.log(`[SetNickname] Saving nickname "${nick}" to users/${targetId}`);
       
@@ -107,7 +124,7 @@ export default function SetNicknameModal() {
         window.location.href = '/'; // Root'a yönlendirerek temiz bir başlangıç sağla
       }, 500);
 
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error(err);
       setError('Bir hata oluştu, lütfen tekrar deneyin.');
       setLoading(false);
@@ -170,7 +187,7 @@ export default function SetNicknameModal() {
           Takma Adını Belirle
         </h1>
         <p style={{ color: 'var(--text-secondary)', fontSize: '14px', lineHeight: 1.6, marginBottom: '32px' }}>
-          Ses Kulesi'nde Google isminiz yerine bir oyun/topluluk etiketi kullanacaksınız. 
+          Ses Kulesi&apos;nde Google isminiz yerine bir oyun/topluluk etiketi kullanacaksınız.
           Lütfen diğer kule üyelerinin sizi tanıyacağı bir lakap girin.
         </p>
 

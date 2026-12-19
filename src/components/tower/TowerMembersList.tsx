@@ -7,20 +7,31 @@ import Link from 'next/link';
 import { getRoleColor, getRoleLabel, isSuper } from '@/lib/roles';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { Shield, Users, User, Scroll, Gavel } from 'lucide-react';
-import type { TowerRole } from '@/types';
+import type { TowerRole, TowerMember } from '@/types';
 
 interface TowerMembersListProps {
   towerId: string;
 }
 
+type MemberRecord = TowerMember & {
+  id: string;
+  email?: string;
+  name?: string;
+  nickname?: string;
+};
+
 export function TowerMembersList({ towerId }: TowerMembersListProps) {
-  const [members, setMembers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [members, setMembers] = useState<MemberRecord[]>([]);
+  const [loading, setLoading] = useState(!db);
 
   useEffect(() => {
-    const q = query(collection(db, 'towerMembers'), where('towerId', '==', towerId));
+    if (!db) {
+      return;
+    }
+    const firestore = db;
+    const q = query(collection(firestore, 'towerMembers'), where('towerId', '==', towerId));
     const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      const data = snap.docs.map(d => ({ id: d.id, ...d.data() } as MemberRecord));
       setMembers(data);
       setLoading(false);
     });
@@ -36,7 +47,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
   }
 
   // Gruplandırma
-  const grouped = members.reduce((acc, member: any) => {
+  const grouped = members.reduce((acc, member: MemberRecord) => {
     let role: TowerRole = member.role || 'cadet';
     
     // Email bazlı General kontrolü
@@ -47,7 +58,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
     if (!acc[role]) acc[role] = [];
     acc[role].push(member);
     return acc;
-  }, {} as Record<TowerRole, any[]>);
+  }, {} as Record<TowerRole, MemberRecord[]>);
 
   // Görüntüleme sırasına göre filtrele
   const renderGroup = (roleKey: TowerRole, title: string, icon: React.ReactNode) => {
@@ -90,7 +101,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
-          {list.map((member: any) => (
+          {list.map((member: MemberRecord) => (
             <MemberItem key={member.id} member={member} roleKey={roleKey} />
           ))}
         </div>
@@ -115,12 +126,12 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
   );
 }
 
-function MemberItem({ member, roleKey }: { member: any, roleKey: TowerRole }) {
+function MemberItem({ member, roleKey }: { member: MemberRecord, roleKey: TowerRole }) {
     const [status, setStatus] = useState<string>('offline');
     const userId = member.userId || member.id;
 
     useEffect(() => {
-        if (!userId) return;
+        if (!db || !userId) return;
         const unsub = onSnapshot(doc(db, 'users', userId), (snap) => {
             if (snap.exists()) {
                 const userData = snap.data();

@@ -8,6 +8,7 @@ import { Leaf, X, Save, MessageSquare, Sparkles, Lock, ShieldAlert } from 'lucid
 import { isPremiumUser } from '@/lib/roles';
 import { useSession } from 'next-auth/react';
 import { useEffect } from 'react';
+import { toast } from 'sonner';
 
 interface CreateGardenModalProps {
   onClose: () => void;
@@ -23,23 +24,28 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
   const [description, setDescription] = useState(editGarden?.description || '');
   const [creating, setCreating] = useState(false);
 
-  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
+  const isPremium = isPremiumUser(session?.user?.email, (session?.user as { isPremium?: boolean } | undefined)?.isPremium);
 
   const handleCreate = async () => {
     if (!name.trim()) return;
+    if (!db) {
+      toast.error('Firebase yapılandırması kullanılamıyor.');
+      return;
+    }
+    const firestore = db;
     setCreating(true);
 
     try {
       if (editGarden) {
         // Düzenleme modu
-        const gardenRef = doc(db, 'innerGardens', editGarden.id);
+        const gardenRef = doc(firestore, 'innerGardens', editGarden.id);
         await updateDoc(gardenRef, {
           name: name.trim(),
           description: description.trim(),
         });
       } else {
         // Yeni oluşturma modu
-        await addDoc(collection(db, 'innerGardens'), {
+        await addDoc(collection(firestore, 'innerGardens'), {
           towerId,
           name: name.trim(),
           description: description.trim(),
@@ -253,7 +259,7 @@ export function CreateGardenModal({ onClose, userId, userName, towerId, editGard
             </div>
             <h3 style={{ fontSize: 20, fontWeight: 900, marginBottom: 12 }}>Premium Özellik</h3>
             <p style={{ fontSize: 14, color: 'var(--text-muted)', lineHeight: 1.6, marginBottom: 32 }}>
-              İç Bahçeler (Yazılı Kanallar) sadece Premium kulelere özeldir. <br/>Topluluğunu bir üst seviyeye taşımak için Premium'a geç.
+              İç Bahçeler (Yazılı Kanallar) sadece Premium kulelere özeldir. <br/>Topluluğunu bir üst seviyeye taşımak için Premium&apos;a geç.
             </p>
             <button 
               onClick={onClose}

@@ -67,7 +67,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
 
   // Kullanıcının Firestore'daki durumunu gerçek zamanlı dinle
   useEffect(() => {
-    if (!userId || userId.startsWith('guest_')) return;
+    if (!db || !userId || userId.startsWith('guest_')) return;
     const unsub = onSnapshot(doc(db, 'users', userId), (snap) => {
       const data = snap.data();
       if (data?.status) setStatus(data.status);

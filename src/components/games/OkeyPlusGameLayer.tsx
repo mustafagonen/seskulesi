@@ -292,7 +292,7 @@ function TableList({
           <div className="ok-modal small" onClick={(e) => e.stopPropagation()}>
             <span className="ok-modal-kicker">Masalar</span>
             <h2>Açık oyunları kapat</h2>
-            <p>Bu odadaki bütün 101 ve LinkUp masaları silinir. Devam edilsin mi?</p>
+            <p>Bu odadaki bütün 101, LinkUp, Blackjack ve Batak masaları silinir. Devam edilsin mi?</p>
             <div className="ok-modal-actions">
               <button type="button" className="ok-cta ghost" disabled={busy} onClick={() => setConfirmClear(false)}>Vazgeç</button>
               <button

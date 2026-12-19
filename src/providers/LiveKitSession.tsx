@@ -164,7 +164,7 @@ function VoiceSync({
 
   // Kuledeki roomPresences'ları dinle ve steamPresences haritasını anlık güncelle
   useEffect(() => {
-    if (!activeTowerId) return;
+    if (!db || !activeTowerId) return;
     const q = query(collection(db, 'roomPresences'), where('towerId', '==', activeTowerId));
     const unsub = onSnapshot(q, (snap) => {
       const presences: Record<string, SteamGamePresence> = {};
@@ -181,14 +181,15 @@ function VoiceSync({
 
   // Komutanın bağladığı Steam profilleri: kullanıcı kendi profilini yazmasa da canlı oyun çekilir.
   useEffect(() => {
-    if (!activeTowerId) return;
+    if (!db || !activeTowerId) return;
+    const firestore = db;
     let stop = false;
     const tick = async () => {
       try {
-        const presSnap = await getDocs(query(collection(db, 'roomPresences'), where('towerId', '==', activeTowerId)));
+        const presSnap = await getDocs(query(collection(firestore, 'roomPresences'), where('towerId', '==', activeTowerId)));
         const userIds = [...new Set(presSnap.docs.map((d) => String(d.data().userId || '')).filter(Boolean))];
         const links = (await Promise.all(userIds.map(async (userId) => {
-          const snap = await getDoc(doc(db, 'steamLinks', userId));
+          const snap = await getDoc(doc(firestore, 'steamLinks', userId));
           const steamId = snap.exists() ? String(snap.data().steamId || '') : '';
           return steamId ? { userId, steamId } : null;
         }))).filter((row): row is { userId: string; steamId: string } => !!row);
@@ -222,9 +223,10 @@ function VoiceSync({
 
   useEffect(() => {
     const userId = session?.user?.id || session?.user?.email;
-    if (!userId || userId.startsWith('guest_')) return;
+    if (!db || !userId || userId.startsWith('guest_')) return;
+    const firestore = db;
 
-    const unsub = onSnapshot(doc(db, 'users', userId), (snap) => {
+    const unsub = onSnapshot(doc(firestore, 'users', userId), (snap) => {
       if (snap.exists()) {
         const s = snap.data().settings;
         if (s) {
@@ -241,6 +243,8 @@ function VoiceSync({
       localSteamPresenceRef.current = null;
       return;
     }
+    if (!db) return;
+    const firestore = db;
 
     const fetchMySteam = async () => {
       try {
@@ -261,7 +265,7 @@ function VoiceSync({
           const userId = session?.user?.id || session?.user?.email;
           if (activeRoomId && activeTowerId && userId) {
             const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
-            updateDoc(doc(db, 'roomPresences', presenceId), { steamPresence: presence }).catch(() => {});
+            updateDoc(doc(firestore, 'roomPresences', presenceId), { steamPresence: presence }).catch(() => {});
           }
         }
       } catch (err) {
@@ -284,6 +288,8 @@ function VoiceSync({
   deafenRef.current = isDeafened;
 
   useEffect(() => {
+    if (!db) return;
+    const firestore = db;
     const userId = session?.user?.id || session?.user?.email || '';
     const nextId = activeRoomId && activeTowerId && session?.user && userId
       ? `${activeTowerId}_${activeRoomId}_${userId}`
@@ -292,7 +298,7 @@ function VoiceSync({
     const prevId = presenceIdRef.current;
     const prevVisit = visitIdRef.current;
     if (prevId && prevId !== nextId) {
-      deleteDoc(doc(db, 'roomPresences', prevId)).catch(() => {});
+      deleteDoc(doc(firestore, 'roomPresences', prevId)).catch(() => {});
     }
     if (prevVisit && prevId !== nextId) {
       closeVisit(prevVisit).catch(() => {});
@@ -301,7 +307,7 @@ function VoiceSync({
     presenceIdRef.current = nextId;
     if (!nextId || !activeRoomId || !activeTowerId || !session?.user) return;
 
-    const presenceRef = doc(db, 'roomPresences', nextId);
+    const presenceRef = doc(firestore, 'roomPresences', nextId);
     const avatarId = ensureVisitAvatar(activeRoomId, userId);
     const write = () => {
       const payload: Record<string, unknown> = {
@@ -342,7 +348,7 @@ function VoiceSync({
     }, 20_000);
 
     const flush = () => {
-      deleteDoc(doc(db, 'roomPresences', nextId)).catch(() => {});
+      deleteDoc(doc(firestore, 'roomPresences', nextId)).catch(() => {});
       const visitId = visitIdRef.current;
       if (visitId) closeVisit(visitId).catch(() => {});
     };
@@ -357,7 +363,7 @@ function VoiceSync({
         if (presenceGenRef.current !== gen) return;
         clearVisitAvatar(activeRoomId, userId);
         if (presenceIdRef.current === leavingId) {
-          deleteDoc(doc(db, 'roomPresences', leavingId)).catch(() => {});
+          deleteDoc(doc(firestore, 'roomPresences', leavingId)).catch(() => {});
         }
         if (leavingVisit && visitIdRef.current === leavingVisit) {
           closeVisit(leavingVisit).catch(() => {});
@@ -369,7 +375,7 @@ function VoiceSync({
 
   useEffect(() => {
     const presenceId = presenceIdRef.current;
-    if (!presenceId) return;
+    if (!db || !presenceId) return;
     const patch: Record<string, unknown> = {
       isMuted: isMicMuted,
       isDeafened,

@@ -9,13 +9,14 @@ import {
   useLocalParticipant,
   RoomAudioRenderer,
 } from '@livekit/components-react';
+import type { Participant } from 'livekit-client';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   collection, onSnapshot, query, where, doc, addDoc, serverTimestamp, orderBy, limit,
-  getDoc, updateDoc, deleteDoc, getDocs, increment, setDoc, writeBatch
+  getDoc, updateDoc, deleteDoc, getDocs, increment, setDoc, writeBatch, Timestamp
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { MessageAttachment, RoomMessage, TowerMember } from '@/types';
+import type { MessageAttachment, Room, RoomMessage, SteamGamePresence, Tower, TowerMember } from '@/types';
 import { toast } from 'sonner';
 import {
   Mic, MicOff, PhoneOff,
@@ -71,9 +72,13 @@ import { useRoomChat } from '@/providers/RoomChatProvider';
 import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
 import { OkeyPlusGameLayer } from '@/components/games/OkeyPlusGameLayer';
 import { LinkupGameLayer } from '@/components/games/LinkupGameLayer';
+import { BlackjackGameLayer } from '@/components/games/BlackjackGameLayer';
 import { GamesStore } from '@/components/games/GamesStore';
 import { useServerGame } from '@/hooks/useServerGame';
 import { useLinkupGame } from '@/hooks/useLinkupGame';
+import { useBlackjackGame } from '@/hooks/useBlackjackGame';
+import { useBatakGame } from '@/hooks/useBatakGame';
+import { BatakGameLayer } from '@/components/games/BatakGameLayer';
 import { matchOver } from '@/lib/games/okeyplus/engine';
 import { AttachmentCard } from '@/components/messages/AttachmentCard';
 import {
@@ -92,21 +97,21 @@ export default function RoomPage() {
   const router = useRouter();
 
   const roomId = params.roomId as string;
-  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest || searchParams.get('guest') === 'true';
+  const isGuest = session?.user?.id?.startsWith('guest_') || session?.user?.isGuest || searchParams.get('guest') === 'true';
   const guestName = searchParams.get('name') || session?.user?.name || 'Misafir';
 
   const [token, setToken] = useState<string | null>(null);
   const [tokenRoomId, setTokenRoomId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [roomData, setRoomData] = useState<any>(null);
-  const [towerData, setTowerData] = useState<any>(null);
+  const [roomData, setRoomData] = useState<Partial<Room> | null>(null);
+  const [towerData, setTowerData] = useState<Partial<Tower> | null>(null);
   const [isBanned, setIsBanned] = useState(false);
   const [isKicked, setIsKicked] = useState(false);
   const { setActiveTowerId } = useTower();
   const { showLoading, hideLoading } = useLoading();
 
-  const [userMember, setUserMember] = useState<any>(null);
+  const [userMember, setUserMember] = useState<TowerMember | null>(null);
 
   const participantName = session?.user?.nickname || session?.user?.name || guestName || 'Kullanıcı';
   const participantId = session?.user?.id || session?.user?.email || `user_${Date.now()}`;
@@ -127,7 +132,7 @@ export default function RoomPage() {
 
   // Kick durumunu real-time dinle
   useEffect(() => {
-    if (!roomId || !participantId) return;
+    if (!db || !roomId || !participantId) return;
     const kickDocRef = doc(db, 'roomKicks', `${roomId}_${participantId}`);
     return onSnapshot(kickDocRef, (snap) => {
       setIsKicked(snap.exists());
@@ -156,6 +161,8 @@ export default function RoomPage() {
     const fetchRoomAndToken = async () => {
       showLoading('Odaya bağlanılıyor...');
       try {
+        if (!db) throw new Error('Firebase bağlantısı kullanılamıyor.');
+
         // Oda verisi ve token'ı paralel al
         const [roomSnap, tokenRes] = await Promise.all([
           getDocs(query(collection(db, 'rooms'), where('id', '==', roomId))),
@@ -185,10 +192,10 @@ export default function RoomPage() {
               onSnapshot(doc(db, 'towerMembers', memberId), (mSnap) => {
                 if (mSnap.exists()) {
                   const mData = mSnap.data();
-                  setUserMember(mData);
+                  setUserMember(mData as TowerMember);
                   setIsBanned(mData.role === 'harbis' && !isSuper(userEmail));
                 } else {
-                  setUserMember({ role: 'cadet' });
+                  setUserMember(null);
                 }
               });
             }
@@ -206,8 +213,8 @@ export default function RoomPage() {
         const data = await tokenRes.json();
         setTokenRoomId(roomId);
         setToken(data.token);
-      } catch (e: any) {
-        setError(e?.message || 'Odaya bağlanılamadı. Lütfen tekrar deneyin.');
+      } catch (e: unknown) {
+        setError(e instanceof Error ? e.message : 'Odaya bağlanılamadı. Lütfen tekrar deneyin.');
       } finally {
         setLoading(false);
         hideLoading();
@@ -278,7 +285,16 @@ function RoomInner({
   towerData,
   userMember,
   setToken,
-}: any) {
+}: {
+  roomId: string;
+  participantName: string;
+  participantId: string;
+  isGuest: boolean;
+  roomData: Partial<Room> | null;
+  towerData: Partial<Tower> | null;
+  userMember: TowerMember | null;
+  setToken: React.Dispatch<React.SetStateAction<string | null>>;
+}) {
   const {
     participants, isMuted, setIsMuted, isDeafened, setIsDeafened,
     audioInputs, audioOutputs, refreshDevices, leaveRoom,
@@ -311,7 +327,7 @@ function RoomInner({
   const [towerMembers, setTowerMembers] = useState<TowerMember[]>([]);
 
   useEffect(() => {
-    if (!towerData?.id) return;
+    if (!db || !towerData?.id) return;
     const q = query(collection(db, 'towerMembers'), where('towerId', '==', towerData.id));
     const unsub = onSnapshot(q, (snap) => {
       const members = snap.docs.map(d => ({ id: d.id, ...d.data() } as TowerMember));
@@ -321,7 +337,7 @@ function RoomInner({
   }, [towerData?.id]);
 
   // Sağ tık context menu state
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: any } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: Participant } | null>(null);
 
   // Mikrofon izni uyarı banner göster mi?
   const showMicBanner = micPermission === 'denied';
@@ -370,7 +386,7 @@ function RoomInner({
   // Admin kick işlemi (Odadan at)
   // Admin kick işlemi (Odadan at)
   const kickParticipant = useCallback(async (identity: string) => {
-    if (!towerData?.id) return;
+    if (!db || !towerData?.id) return;
     try {
       const res = await fetch('/api/livekit/kick', {
         method: 'POST',
@@ -405,11 +421,11 @@ function RoomInner({
       toast.error('Bir hata oluştu.');
     }
     setContextMenu(null);
-  }, [roomId, towerData?.id, towerData?.name, roomData?.name, session?.user]);
+  }, [roomId, towerData, roomData, session]);
 
   // Rol / Ceza Güncelleme (Sefil / Harbiş / Ceza Kaldır)
   const handlePunish = useCallback(async (targetUserId: string, newRole: TowerRole, durationHours: number | null = null) => {
-    if (!towerData?.id) return;
+    if (!db || !towerData?.id) return;
     try {
       const memberId = `${towerData.id}_${targetUserId}`;
       const memberRef = doc(db, 'towerMembers', memberId);
@@ -421,14 +437,14 @@ function RoomInner({
       }
 
       const mData = memberSnap.data() as TowerMember;
-      const updates: any = { role: newRole };
+      const updates: Partial<TowerMember> = { role: newRole };
 
       if (newRole === 'sefil' || newRole === 'harbis') {
         updates.originalRole = mData.role === 'sefil' || mData.role === 'harbis' ? mData.originalRole : mData.role;
         if (durationHours) {
           const end = new Date();
           end.setHours(end.getHours() + durationHours);
-          updates.punishmentEnd = end;
+          updates.punishmentEnd = Timestamp.fromDate(end);
         } else {
           updates.punishmentEnd = null;
         }
@@ -460,11 +476,11 @@ function RoomInner({
       toast.error('Ceza işlemi uygulanamadı.');
     }
     setContextMenu(null);
-  }, [towerData?.id, roomId, kickParticipant]);
+  }, [towerData, roomId, kickParticipant]);
 
   // Kuleden Tamamen Atma (Ban / Kick from Tower)
   const handleRemoveFromTower = useCallback(async (targetUserId: string) => {
-    if (!towerData?.id) return;
+    if (!db || !towerData?.id) return;
     try {
       const memberId = `${towerData.id}_${targetUserId}`;
       await deleteDoc(doc(db, 'towerMembers', memberId));
@@ -483,14 +499,22 @@ function RoomInner({
       toast.error('Kullanıcı kuleden çıkarılamadı.');
     }
     setContextMenu(null);
-  }, [towerData?.id, kickParticipant]);
+  }, [towerData, kickParticipant]);
 
   const [presenceAvatars, setPresenceAvatars] = useState<Record<string, string>>({});
   const myId = session?.user?.id || session?.user?.email || participantId || '';
-  const myVisitRef = useRef('');
-  if (myId && !myVisitRef.current) myVisitRef.current = ensureVisitAvatar(roomId, myId);
+  const [myVisitId, setMyVisitId] = useState('');
 
   useEffect(() => {
+    if (!myId) return;
+    const visitId = ensureVisitAvatar(roomId, myId);
+    const frameId = window.requestAnimationFrame(() => setMyVisitId(visitId));
+    return () => window.cancelAnimationFrame(frameId);
+  }, [roomId, myId]);
+
+  useEffect(() => {
+    if (!db) return;
+
     const q = query(collection(db, 'roomPresences'), where('roomId', '==', roomId));
     const unsub = onSnapshot(q, (snap) => {
       const next: Record<string, string> = {};
@@ -504,7 +528,7 @@ function RoomInner({
   }, [roomId]);
 
   const portraitFor = (identity: string, isLocal?: boolean) => {
-    if ((isLocal || identity === myId) && myVisitRef.current) return avatarById(myVisitRef.current);
+    if ((isLocal || identity === myId) && myVisitId) return avatarById(myVisitId);
     const published = presenceAvatars[identity];
     return published ? avatarById(published) : avatarFor(identity);
   };
@@ -787,11 +811,11 @@ function RoomInner({
 }
 
 function ParticipantTile({ participant, portrait, currentVolume, steamPresence, onContextMenu }: {
-  participant: any;
+  participant: Participant;
   portrait?: import('@/components/ui/UserAvatar').AvatarPortrait;
   currentVolume: number;
-  steamPresence?: any;
-  onContextMenu: (e: React.MouseEvent, p: any) => void;
+  steamPresence?: SteamGamePresence;
+  onContextMenu: (e: React.MouseEvent, p: Participant) => void;
 }) {
   const isSpeaking = participant.isSpeaking;
   const isMuted = !participant.isMicrophoneEnabled;
@@ -984,7 +1008,7 @@ function RoomChat({
 }: {
   roomId: string;
   participantName: string;
-  userRole?: string;
+  userRole?: TowerRole;
   userEmail?: string | null;
   userId?: string | null;
   portraits: Record<string, AvatarPortrait>;
@@ -1019,9 +1043,11 @@ function RoomChat({
   const [selectedMsgIds, setSelectedMsgIds] = useState<string[]>([]);
   const [deleting, setDeleting] = useState(false);
 
-  const canDeleteAny = hasPermission((userRole as any) || 'cadet', 'delete_messages', userEmail);
+  const canDeleteAny = hasPermission(userRole || 'cadet', 'delete_messages', userEmail);
 
   useEffect(() => {
+    if (!db) return;
+
     const q = query(collection(db, 'rooms', roomId, 'messages'), orderBy('createdAt', 'asc'), limit(100));
     return onSnapshot(q, (snap) => {
       setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() } as RoomMessage)));
@@ -1067,6 +1093,10 @@ function RoomChat({
   const sendMessage = async () => {
     const text = input.trim();
     if ((!text && pending.length === 0) || sending) return;
+    if (!db) {
+      toast.error('Firebase bağlantısı kullanılamıyor.');
+      return;
+    }
     setSending(true);
     try {
       const attachments: MessageAttachment[] = [];
@@ -1127,6 +1157,8 @@ function RoomChat({
 
   // Tekli Mesaj Silme
   const handleDeleteSingle = async (msgId: string) => {
+    if (!db) return;
+
     try {
       const msg = messages.find((item) => item.id === msgId);
       await deleteDoc(doc(db, 'rooms', roomId, 'messages', msgId));
@@ -1141,14 +1173,17 @@ function RoomChat({
   // Çoklu Mesaj Silme (Batch)
   const handleDeleteSelected = async () => {
     if (selectedMsgIds.length === 0 || deleting) return;
+    const firestore = db;
+    if (!firestore) return;
+
     setDeleting(true);
     try {
       const files = messages
         .filter((msg) => selectedMsgIds.includes(msg.id))
         .flatMap((msg) => msg.attachments || []);
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       selectedMsgIds.forEach((id) => {
-        batch.delete(doc(db, 'rooms', roomId, 'messages', id));
+        batch.delete(doc(firestore, 'rooms', roomId, 'messages', id));
       });
       await batch.commit();
       if (files.length) await purgeAttachments({ roomId }, files);
@@ -1457,11 +1492,16 @@ function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
   const userId = session?.user?.id || session?.user?.email || '';
   const { tables } = useServerGame('okeyplus', 'okeytables', roomId, userId);
   const { matches } = useLinkupGame(roomId);
+  const blackjack = useBlackjackGame(roomId);
+  const bj = blackjack.state;
+  const batak = useBatakGame(roomId, userId);
   const seated = (seats: { type: string; userId: string }[]) =>
     !!userId && seats.some((s) => s.type === 'human' && s.userId === userId);
   const active = {
     okey: tables.some((t) => seated(t.state.seats) && !matchOver(t.state)),
     linkup: matches.some((m) => seated(m.state.seats) && m.state.phase !== 'finished'),
+    blackjack: !!bj && seated(bj.seats.map((x) => ({ type: x ? 'human' : 'open', userId: x?.userId ?? '' }))),
+    batak: batak.tables.some((t) => seated(t.state.seats) && t.state.phase !== 'finished'),
   };
   const [canClear, setCanClear] = useState(false);
   const phaseSeen = useRef(new Map<string, { phase: string; at: number }>());
@@ -1522,7 +1562,31 @@ function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
         arm(`lu:${match.id}`, state.phase, 15 * 60_000);
       }
     }
-    if (!okey && !linkup) return;
+    let casino = false;
+    if (bj && bj.seats.some(Boolean)) {
+      casino = true;
+      if (bj.phase === 'betting') {
+        if (bj.deadline) next = Math.min(next, bj.deadline + 200);
+        else arm('bj', `betting-${bj.round}`, 11 * 60_000);
+      } else {
+        const due = bj.phase === 'dealer' ? bj.settleAt : bj.phase === 'payout' ? bj.nextAt : bj.deadline;
+        next = Math.min(next, due + 400);
+      }
+    }
+    let batakOn = false;
+    for (const bt of batak.tables) {
+      const st = bt.state;
+      if (st.phase === 'finished') {
+        batakOn = true; idle = true; arm(`bt:${bt.id}`, st.phase, 60_000);
+      } else if (st.phase === 'lobby') {
+        batakOn = true; idle = true; arm(`bt:${bt.id}`, st.phase, 15 * 60_000);
+      } else {
+        batakOn = true;
+        const due = st.phase === 'trickEnd' || st.phase === 'handEnd' ? st.nextAt : (st.botAt || st.deadline);
+        if (due) next = Math.min(next, due + 300);
+      }
+    }
+    if (!okey && !linkup && !casino && !batakOn) return;
     let stop = false;
     const id = window.setTimeout(() => {
       if (stop) return;
@@ -1530,7 +1594,7 @@ function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
       fetch('/api/games/kule101', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId, op: 'sweep', games, linkup }),
+        body: JSON.stringify({ roomId, op: 'sweep', games, linkup, blackjack: casino, batak: batakOn }),
       })
         .then((res) => res.json())
         .then((data) => {
@@ -1539,7 +1603,7 @@ function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
         .catch(() => {});
     }, Math.max(400, next - Date.now()));
     return () => { stop = true; window.clearTimeout(id); };
-  }, [roomId, tables, matches]);
+  }, [roomId, tables, matches, bj, batak.tables]);
   const clearGames = async () => {
     const res = await fetch('/api/games/kule101', {
       method: 'POST',
@@ -1554,6 +1618,8 @@ function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
       <GamesStore open={view === 'store'} onPlay={(id) => setView(id)} onClose={() => setView('closed')} active={active} />
       <OkeyPlusGameLayer roomId={roomId} open={view === 'okey'} onClose={() => setView('store')} canClear={canClear} onClear={clearGames} />
       <LinkupGameLayer roomId={roomId} open={view === 'linkup'} onClose={() => setView('store')} canClear={canClear} onClear={clearGames} />
+      <BlackjackGameLayer game={blackjack} open={view === 'blackjack'} onClose={() => setView('store')} />
+      <BatakGameLayer game={batak} open={view === 'batak'} onClose={() => setView('store')} />
     </>
   );
 }

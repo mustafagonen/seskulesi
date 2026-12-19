@@ -33,6 +33,7 @@ export function useTowerModeration({ towerId, tower, rooms }: Options) {
       if (res.ok) {
         // Firestore'a kick kaydı yaz (tekrar girişi engellemek ve af mekanizması için)
         try {
+          if (!db) throw new Error('Firestore is not configured.');
           await setDoc(doc(db, 'roomKicks', `${roomId}_${identity}`), {
             id: `${roomId}_${identity}`,
             roomId,
@@ -65,6 +66,7 @@ export function useTowerModeration({ towerId, tower, rooms }: Options) {
   ) => {
     if (!towerId) return;
     try {
+      if (!db) throw new Error('Firestore is not configured.');
       const memberRef = doc(db, 'towerMembers', `${towerId}_${targetUserId}`);
       const memberSnap = await getDoc(memberRef);
       if (!memberSnap.exists()) {
@@ -110,6 +112,7 @@ export function useTowerModeration({ towerId, tower, rooms }: Options) {
   const removeFromTower = async (targetUserId: string, roomId?: string | null) => {
     if (!towerId) return;
     try {
+      if (!db) throw new Error('Firestore is not configured.');
       await deleteDoc(doc(db, 'towerMembers', `${towerId}_${targetUserId}`));
       const tSnap = await getDocs(query(collection(db, 'towers'), where('id', '==', towerId)));
       if (!tSnap.empty) await updateDoc(tSnap.docs[0].ref, { memberCount: increment(-1) });
@@ -123,6 +126,7 @@ export function useTowerModeration({ towerId, tower, rooms }: Options) {
 
   const deleteRoom = async (roomId: string) => {
     try {
+      if (!db) throw new Error('Firestore is not configured.');
       await deleteDoc(doc(db, 'rooms', roomId));
       if (towerId) {
         const towerSnap = await getDocs(query(collection(db, 'towers'), where('id', '==', towerId)));
@@ -137,6 +141,7 @@ export function useTowerModeration({ towerId, tower, rooms }: Options) {
 
   const deleteGarden = async (gardenId: string) => {
     try {
+      if (!db) throw new Error('Firestore is not configured.');
       await deleteDoc(doc(db, 'innerGardens', gardenId));
       toast.success('İç bahçe silindi.');
     } catch (e) {
@@ -147,6 +152,7 @@ export function useTowerModeration({ towerId, tower, rooms }: Options) {
 
   const toggleRoomPublic = async (targetRoom: Room) => {
     try {
+      if (!db) throw new Error('Firestore is not configured.');
       await updateDoc(doc(db, 'rooms', targetRoom.id), { isPublic: !targetRoom.isPublic });
       toast.success(targetRoom.isPublic ? 'Oda özel yapıldı.' : 'Oda herkese açıldı.');
     } catch (e) {

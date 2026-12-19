@@ -8,13 +8,16 @@ import Tooltip from '@/components/ui/Tooltip';
 import { useSession } from 'next-auth/react';
 import { updateUserSettings } from '@/lib/user';
 import { toast } from 'sonner';
+import type { UserSettings } from '@/types';
 
 export function ThemeToggle({ className, style }: { className?: string, style?: React.CSSProperties }) {
   const { theme, setTheme } = useTheme();
   const { data: session, update } = useSession();
   const [mounted, setMounted] = useState(false);
-
-  useEffect(() => { setMounted(true); }, []);
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => setMounted(true));
+    return () => window.cancelAnimationFrame(frame);
+  }, []);
 
   if (!mounted) {
     return (
@@ -34,8 +37,8 @@ export function ThemeToggle({ className, style }: { className?: string, style?: 
     // Oturum açıksa veritabanını ve session'ı da güncelle
     if (session?.user?.id) {
         try {
-            const currentSettings = (session.user as any).settings || {};
-            const newSettings = { ...currentSettings, theme: newTheme };
+            const currentSettings = (session.user as { settings?: Partial<UserSettings> }).settings || {};
+            const newSettings: Partial<UserSettings> = { ...currentSettings, theme: newTheme };
             
             await updateUserSettings(session.user.id, newSettings);
             await update({ settings: newSettings });

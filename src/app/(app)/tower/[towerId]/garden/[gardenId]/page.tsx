@@ -8,7 +8,7 @@ import {
   deleteDoc, writeBatch
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { InnerGarden, GardenMessage } from '@/types';
+import type { InnerGarden, GardenMessage, TowerMember } from '@/types';
 import { 
   Send, Image as ImageIcon, Smile, Paperclip, MoreVertical, Trash2, Shield, 
   ArrowLeft, MessageSquare, Castle, Leaf, Users, Sparkles, Flower2, ChevronLeft, 
@@ -34,7 +34,7 @@ export default function GardenPage() {
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [userMember, setUserMember] = useState<any>(null);
+  const [userMember, setUserMember] = useState<TowerMember | null>(null);
   const userRole = userMember?.role;
 
   // Silme & Seçim Modu State'leri
@@ -51,11 +51,11 @@ export default function GardenPage() {
     setActiveTowerId(towerId);
     
     // Fetch user role
-    if (session?.user?.id || session?.user?.email) {
+    if (db && (session?.user?.id || session?.user?.email)) {
       const userId = session.user.id || session.user.email || '';
       const memberId = `${towerId}_${userId}`;
       const unsub = onSnapshot(doc(db, 'towerMembers', memberId), (snap) => {
-        if (snap.exists()) setUserMember(snap.data());
+        if (snap.exists()) setUserMember(snap.data() as TowerMember);
       });
       return () => unsub();
     }
@@ -63,6 +63,11 @@ export default function GardenPage() {
 
   // Bahçe bilgilerini ve mesajları getir
   useEffect(() => {
+    if (!db) {
+      setLoading(false);
+      return;
+    }
+
     const gardenRef = doc(db, 'innerGardens', gardenId);
     const unsubGarden = onSnapshot(gardenRef, (snap) => {
       if (snap.exists()) {
@@ -93,6 +98,7 @@ export default function GardenPage() {
     e.preventDefault();
     const content = input.trim();
     if (!content || !session || sending || (userRole === 'harbis' && !isSuper(session?.user?.email))) return;
+    if (!db) return;
 
     setSending(true);
     setInput('');
@@ -117,6 +123,8 @@ export default function GardenPage() {
 
   // Tekli Mesaj Silme
   const handleDeleteSingle = async (msgId: string) => {
+    if (!db) return;
+
     try {
       await deleteDoc(doc(db, 'innerGardens', gardenId, 'messages', msgId));
       toast.success('Mesaj silindi.');
@@ -129,11 +137,14 @@ export default function GardenPage() {
   // Çoklu Mesaj Silme (Batch)
   const handleDeleteSelected = async () => {
     if (selectedMsgIds.length === 0 || deleting) return;
+    const firestore = db;
+    if (!firestore) return;
+
     setDeleting(true);
     try {
-      const batch = writeBatch(db);
+      const batch = writeBatch(firestore);
       selectedMsgIds.forEach((id) => {
-        batch.delete(doc(db, 'innerGardens', gardenId, 'messages', id));
+        batch.delete(doc(firestore, 'innerGardens', gardenId, 'messages', id));
       });
       await batch.commit();
       toast.success(`${selectedMsgIds.length} mesaj başarıyla silindi.`);
@@ -369,8 +380,8 @@ export default function GardenPage() {
                           textDecoration: 'none',
                           cursor: 'pointer' 
                         }}
-                        onMouseEnter={(e: any) => (e.currentTarget.style.textDecoration = 'underline')}
-                        onMouseLeave={(e: any) => (e.currentTarget.style.textDecoration = 'none')}
+                        onMouseEnter={(e) => (e.currentTarget.style.textDecoration = 'underline')}
+                        onMouseLeave={(e) => (e.currentTarget.style.textDecoration = 'none')}
                       >
                         {msg.senderName}
                       </Link>

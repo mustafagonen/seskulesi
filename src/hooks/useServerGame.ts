@@ -42,7 +42,6 @@ export function useServerGame(game: GameKey, collectionName: string, roomId: str
   const [tables, setTables] = useState<RoomTable[]>([]);
   const [tableId, setTableId] = useState<string | null>(null);
   const tableIdRef = useRef<string | null>(null);
-  tableIdRef.current = tableId;
   /** Sunucudan gelen, kendi elimin açık olduğu görünüm. */
   const [view, setView] = useState<{ tableId: string; state: Kule101State } | null>(null);
   const [held, setHeld] = useState<RoomTable | null>(null);

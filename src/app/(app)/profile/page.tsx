@@ -21,7 +21,8 @@ import { CustomSelect } from '@/components/ui/CustomSelect';
 import { getSteamPresence } from '@/lib/steam';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { SteamGamePresence } from '@/types';
+import type { SteamGamePresence, UserSettings, UserStatus } from '@/types';
+import type { ReactNode, MouseEvent } from 'react';
 
 type Tab = 'hesap' | 'ses' | 'gorunum' | 'steam';
 
@@ -32,12 +33,12 @@ export default function ProfilePage() {
   const { audioInputs, audioOutputs, refreshDevices } = useVoiceGlobal();
   const [activeTab, setActiveTab] = useState<Tab>('hesap');
   const [loading, setLoading] = useState(false);
-  const isPremium = isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium);
+  const isPremium = isPremiumUser(session?.user?.email, session?.user?.isPremium);
 
   // Form States
   const [nickname, setNickname] = useState('');
   const [availability, setAvailability] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
-  const [settings, setSettings] = useState((session?.user as any)?.settings || {
+  const [settings, setSettings] = useState<UserSettings>(session?.user?.settings || {
     noiseSuppression: true,
     inputVolume: 100,
     outputVolume: 100,
@@ -46,7 +47,11 @@ export default function ProfilePage() {
     steamId: '',
     showSteamPresence: true,
   });
-  const [userStatus, setUserStatus] = useState<string>((session?.user as any)?.status || 'online');
+  const [userStatus, setUserStatus] = useState<string>(
+    session?.user && 'status' in session.user && typeof session.user.status === 'string'
+      ? session.user.status
+      : 'online'
+  );
 
   // Steam form states
   const [steamInput, setSteamInput] = useState('');
@@ -56,19 +61,20 @@ export default function ProfilePage() {
 
   useEffect(() => {
     if (session?.user?.nickname) {
-      setNickname((session?.user as any).nickname);
+      setNickname(session.user.nickname);
     }
     if (session?.user?.settings) {
-      setSettings((session?.user as any).settings);
-      setSteamInput((session?.user as any).settings.steamId || '');
-      setShowSteamPresence((session?.user as any).settings.showSteamPresence !== false);
+      setSettings(session.user.settings);
+      setSteamInput(session.user.settings.steamId || '');
+      setShowSteamPresence(session.user.settings.showSteamPresence !== false);
     }
-    if ((session?.user as any)?.status) {
-      setUserStatus((session?.user as any).status);
+    if (session?.user && 'status' in session.user && typeof session.user.status === 'string') {
+      setUserStatus(session.user.status);
     }
 
     const userId = session?.user?.id || session?.user?.email;
     if (!userId || userId.startsWith('guest_')) return;
+    if (!db) return;
 
     const userRef = doc(db, 'users', userId);
     const unsub = onSnapshot(userRef, (snap) => {
@@ -89,7 +95,7 @@ export default function ProfilePage() {
   // Nickname Uniqueness Check
   useEffect(() => {
     const nick = nickname.trim();
-    if (!nick || nick === (session?.user as any)?.nickname) {
+    if (!nick || nick === session?.user?.nickname) {
       setAvailability('idle');
       return;
     }
@@ -120,7 +126,7 @@ export default function ProfilePage() {
       return;
     }
 
-    if (availability !== 'available' && nickname !== (session?.user as any)?.nickname) {
+    if (availability !== 'available' && nickname !== session?.user?.nickname) {
       toast.error('Bu takma ad müsait değil.');
       return;
     }
@@ -170,7 +176,7 @@ export default function ProfilePage() {
     await handleSaveSettings(newSettings);
   };
 
-  const handleSaveSettings = async (newSettings: any) => {
+  const handleSaveSettings = async (newSettings: Partial<UserSettings>) => {
     if (!session?.user?.id) return;
     setLoading(true);
     try {
@@ -186,10 +192,13 @@ export default function ProfilePage() {
 
   const handleUpdateStatus = async (status: string) => {
     if (!session?.user?.id) return;
+    if (!db) {
+      toast.error('Firebase bağlantısı kullanılamıyor.');
+      return;
+    }
     setLoading(true);
     try {
       const { doc, updateDoc } = await import('firebase/firestore');
-      const { db } = await import('@/lib/firebase');
       await updateDoc(doc(db, 'users', session.user.id), { status });
       await update({ status });
       setUserStatus(status);
@@ -362,7 +371,7 @@ export default function ProfilePage() {
                         </div>
                         <button 
                           onClick={handleSaveNickname}
-                          disabled={loading || !isPremium || (availability !== 'available' && nickname !== (session.user as any).nickname)}
+                          disabled={loading || !isPremium || (availability !== 'available' && nickname !== session.user.nickname)}
                           className="btn btn-primary"
                           style={{ 
                             minWidth: 120, 
@@ -455,7 +464,7 @@ export default function ProfilePage() {
                                 setUserStatus(st.id);
                                 const uid = session?.user?.id || session?.user?.email;
                                 if (uid && !uid.startsWith('guest_')) {
-                                  await updateUserStatus(uid, st.id as any);
+                                  await updateUserStatus(uid, st.id as UserStatus);
                                   toast.success(`Durumunuz "${st.label}" olarak güncellendi.`);
                                 }
                               }}
@@ -617,13 +626,13 @@ export default function ProfilePage() {
                   
                   <div style={{ display: 'flex', gap: 16 }}>
                     <ThemeCard active={settings.theme === 'dark'} label="Koyu Tema" onClick={() => {
-                        const newS = { ...settings, theme: 'dark' };
+                        const newS = { ...settings, theme: 'dark' as const };
                         setSettings(newS);
                         setTheme('dark');
                         handleSaveSettings(newS);
                     }} />
                     <ThemeCard active={settings.theme === 'light'} label="Aydınlık Tema" onClick={() => {
-                        const newS = { ...settings, theme: 'light' };
+                        const newS = { ...settings, theme: 'light' as const };
                         setSettings(newS);
                         setTheme('light');
                         handleSaveSettings(newS);
@@ -656,7 +665,7 @@ export default function ProfilePage() {
                   }}>
                     <Sparkles size={18} color="#60A5FA" style={{ flexShrink: 0, marginTop: 2 }} />
                     <div style={{ fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
-                      <strong style={{ color: 'var(--text-primary)' }}>Tamamen İsteğe Bağlı:</strong> Bu alan zorunlu değildir. Steam profilinizin "Herkese Açık" (Public) olması durumunda oynadığınız oyun, sunucu ve skor gibi detaylar odadaki arkadaşlarınızla anlık paylaşılır.
+                      <strong style={{ color: 'var(--text-primary)' }}>Tamamen İsteğe Bağlı:</strong> Bu alan zorunlu değildir. Steam profilinizin &quot;Herkese Açık&quot; (Public) olması durumunda oynadığınız oyun, sunucu ve skor gibi detaylar odadaki arkadaşlarınızla anlık paylaşılır.
                     </div>
                   </div>
 
@@ -856,7 +865,7 @@ export default function ProfilePage() {
 }
 
 // Helper Components
-function TabButton({ active, onClick, icon, label }: { active: boolean, onClick: () => void, icon: any, label: string }) {
+function TabButton({ active, onClick, icon, label }: { active: boolean; onClick: () => void; icon: ReactNode; label: string }) {
   return (
     <button 
       onClick={onClick}
@@ -874,7 +883,7 @@ function TabButton({ active, onClick, icon, label }: { active: boolean, onClick:
   );
 }
 
-function SectionTitle({ icon, title }: { icon: any, title: string }) {
+function SectionTitle({ icon, title }: { icon: ReactNode; title: string }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 32 }}>
       <div style={{ color: 'var(--accent-primary)' }}>{icon}</div>
@@ -883,7 +892,7 @@ function SectionTitle({ icon, title }: { icon: any, title: string }) {
   );
 }
 
-function InfoCard({ icon, label, value, isCopyable }: { icon: any, label: string, value: string, isCopyable?: boolean }) {
+function InfoCard({ icon, label, value, isCopyable }: { icon: ReactNode; label: string; value: string; isCopyable?: boolean }) {
   const [copied, setCopied] = useState(false);
 
   const handleCopy = () => {
@@ -967,7 +976,7 @@ function VolumeControl({ label, value, onChange, onCommit }: { label: string, va
         type="range" min="0" max="100" step="5"
         value={value} 
         onChange={(e) => onChange(parseInt(e.target.value))}
-        onMouseUp={(e: any) => onCommit(parseInt(e.target.value))}
+        onMouseUp={(e: MouseEvent<HTMLInputElement>) => onCommit(parseInt(e.currentTarget.value))}
         style={{ width: '100%', accentColor: 'var(--accent-primary)', cursor: 'pointer', outline: 'none' }}
       />
     </div>

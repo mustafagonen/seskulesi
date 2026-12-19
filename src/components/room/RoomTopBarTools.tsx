@@ -35,7 +35,7 @@ export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
 
   useEffect(() => {
     const userId = session?.user?.id || session?.user?.email || '';
-    if (!roomId || !userId) return;
+    if (!db || !roomId || !userId) return;
     let cancel = false;
     (async () => {
       const rooms = await getDocs(query(collection(db, 'rooms'), where('id', '==', roomId)));

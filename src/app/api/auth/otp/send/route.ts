@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('OTP Send Error:', error);
     return NextResponse.json({ error: 'Kod gönderilirken bir hata oluştu.' }, { status: 500 });
   }

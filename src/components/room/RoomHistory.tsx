@@ -13,6 +13,9 @@ export function RoomHistory({ roomId, onClose }: { roomId: string; onClose: () =
   const [cards, setCards] = useState<Gathering[] | null>(null);
 
   useEffect(() => {
+    if (!db) {
+      return;
+    }
     let visits: RoomVisit[] = [];
     let plays: RoomPlay[] = [];
     const publish = () => setCards(gatherHistory(visits, plays));

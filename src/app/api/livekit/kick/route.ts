@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
     await roomService.removeParticipant(roomName, participantIdentity);
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error('Kick hatasi:', error);
     return NextResponse.json({ error: 'Kullanici odadan atilamadi' }, { status: 500 });
   }

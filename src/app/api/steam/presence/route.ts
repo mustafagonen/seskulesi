@@ -188,7 +188,7 @@ export async function POST(req: NextRequest) {
       presence.recentGames = await fetchRecentGames(presence);
     }
     return NextResponse.json(presence);
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Steam API error:', err);
     return NextResponse.json({ error: 'Sunucu hatası' }, { status: 500 });
   }

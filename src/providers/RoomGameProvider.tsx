@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 
 interface RoomGameContextValue {
@@ -16,13 +16,14 @@ const RoomGameContext = createContext<RoomGameContextValue>({
 });
 
 export function RoomGameProvider({ children }: { children: React.ReactNode }) {
-  const [showGame, setShowGame] = useState(false);
   const { activeRoomId } = useVoiceGlobal();
-  const toggleGame = () => setShowGame((v) => !v);
-
-  useEffect(() => {
-    if (!activeRoomId) setShowGame(false);
-  }, [activeRoomId]);
+  const [gameState, setGameState] = useState<{ roomId: string | null; showGame: boolean }>({
+    roomId: null,
+    showGame: false,
+  });
+  const showGame = !!activeRoomId && gameState.roomId === activeRoomId && gameState.showGame;
+  const setShowGame = (next: boolean) => setGameState({ roomId: activeRoomId, showGame: next });
+  const toggleGame = () => setShowGame(!showGame);
 
   return (
     <RoomGameContext.Provider value={{ showGame, setShowGame, toggleGame }}>

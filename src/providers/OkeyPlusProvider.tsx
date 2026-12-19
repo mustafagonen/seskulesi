@@ -1,10 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 
 /** Oyunlar mağazası: kapalı, mağaza ekranı ya da bir oyunun kendisi. */
-export type GamesView = 'closed' | 'store' | 'okey' | 'linkup';
+export type GamesView = 'closed' | 'store' | 'okey' | 'linkup' | 'blackjack' | 'batak';
 
 interface OkeyPlusContextValue {
   /** 101Kule masası açık mı (eski API). */
@@ -26,15 +26,16 @@ const OkeyPlusContext = createContext<OkeyPlusContextValue>({
 });
 
 export function OkeyPlusProvider({ children }: { children: React.ReactNode }) {
-  const [view, setView] = useState<GamesView>('closed');
   const { activeRoomId } = useVoiceGlobal();
-  const toggleStore = () => setView((v) => (v === 'closed' ? 'store' : 'closed'));
+  const [viewState, setViewState] = useState<{ roomId: string | null; view: GamesView }>({
+    roomId: null,
+    view: 'closed',
+  });
+  const view = activeRoomId && viewState.roomId === activeRoomId ? viewState.view : 'closed';
+  const setView = (nextView: GamesView) => setViewState({ roomId: activeRoomId, view: nextView });
+  const toggleStore = () => setView(view === 'closed' ? 'store' : 'closed');
   const setShowGame = (v: boolean) => setView(v ? 'okey' : 'closed');
-  const toggleGame = () => setView((v) => (v === 'okey' ? 'closed' : 'okey'));
-
-  useEffect(() => {
-    if (!activeRoomId) setView('closed');
-  }, [activeRoomId]);
+  const toggleGame = () => setView(view === 'okey' ? 'closed' : 'okey');
 
   return (
     <OkeyPlusContext.Provider value={{ showGame: view === 'okey', setShowGame, toggleGame, view, setView, toggleStore }}>

@@ -12,6 +12,11 @@ import {
 } from 'firebase/firestore';
 import type { UserProfile, UserStatus, UserSettings } from '@/types';
 
+function requireDb() {
+  if (!db) throw new Error('Firestore is not configured.');
+  return db;
+}
+
 const RESTRICTED_NICKNAMES = [
   'admin', 'staff', 'mod', 'moderator', 'support', 'seskulesi', 'system', 'owner',
   'antigravity', 'bot', 'official'
@@ -25,6 +30,7 @@ const PROFANITY_LIST = [
  * Generate a unique ID like "username#1234"
  */
 export async function generateUniqueId(displayName: string): Promise<string> {
+  const firestore = requireDb();
   const base = displayName.toLowerCase().replace(/\s+/g, '').slice(0, 15);
   
   // Keep trying until we find a unique one (rare collisions with 4 digits)
@@ -33,7 +39,7 @@ export async function generateUniqueId(displayName: string): Promise<string> {
     const randomDigits = Math.floor(1000 + Math.random() * 9000).toString();
     const candidate = `${base}#${randomDigits}`;
     
-    const q = query(collection(db, 'users'), where('uniqueId', '==', candidate));
+    const q = query(collection(firestore, 'users'), where('uniqueId', '==', candidate));
     const snap = await getDocs(q);
     
     if (snap.empty) {
@@ -92,8 +98,9 @@ export function validateNickname(nickname: string): { isValid: boolean; error?: 
  * Check if a nickname is unique (not taken by another user)
  */
 export async function isNicknameUnique(nickname: string, excludeUid?: string): Promise<boolean> {
+  const firestore = requireDb();
   const nick = nickname.toLowerCase().trim();
-  const q = query(collection(db, 'users'), where('nickname', '==', nick));
+  const q = query(collection(firestore, 'users'), where('nickname', '==', nick));
   const snap = await getDocs(q);
   
   if (snap.empty) return true;
@@ -106,7 +113,7 @@ export async function isNicknameUnique(nickname: string, excludeUid?: string): P
  * Update user nickname
  */
 export async function updateUserNickname(uid: string, nickname: string): Promise<void> {
-  const userRef = doc(db, 'users', uid);
+  const userRef = doc(requireDb(), 'users', uid);
   await setDoc(userRef, { 
     nickname: nickname.toLowerCase().trim(),
     updatedAt: serverTimestamp() 
@@ -117,7 +124,7 @@ export async function updateUserNickname(uid: string, nickname: string): Promise
  * Update user status (online, away, dnd, spy/invisible)
  */
 export async function updateUserStatus(uid: string, status: UserStatus): Promise<void> {
-  const userRef = doc(db, 'users', uid);
+  const userRef = doc(requireDb(), 'users', uid);
   await setDoc(userRef, { 
     status,
     updatedAt: serverTimestamp() 
@@ -128,7 +135,7 @@ export async function updateUserStatus(uid: string, status: UserStatus): Promise
  * Update user settings
  */
 export async function updateUserSettings(uid: string, settings: Partial<UserSettings>): Promise<void> {
-  const userRef = doc(db, 'users', uid);
+  const userRef = doc(requireDb(), 'users', uid);
   const snap = await getDoc(userRef);
   
   if (!snap.exists()) return;
@@ -146,7 +153,8 @@ export async function updateUserSettings(uid: string, settings: Partial<UserSett
  * Ensure a user has a profile in Firestore and return it
  */
 export async function ensureUserProfile(user: { id: string; name?: string | null; email?: string | null; image?: string | null }): Promise<UserProfile> {
-  const userRef = doc(db, 'users', user.id);
+  const firestore = requireDb();
+  const userRef = doc(firestore, 'users', user.id);
   const userSnap = await getDoc(userRef);
 
   if (userSnap.exists()) {
@@ -164,7 +172,7 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
     pushToTalk: false,
   };
 
-  const newProfile: any = {
+  const newProfile = {
     uid: user.id,
     displayName: user.name || 'İsimsiz',
     email: user.email || '',
@@ -183,5 +191,5 @@ export async function ensureUserProfile(user: { id: string; name?: string | null
     ...newProfile,
     createdAt: Timestamp.now(),
     lastSeen: Timestamp.now(),
-  } as UserProfile;
+  };
 }

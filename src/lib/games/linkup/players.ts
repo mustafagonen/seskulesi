@@ -16,7 +16,7 @@ Jack Grealish|İngiltere|AVL MCI
 Declan Rice|İngiltere|WHU ARS
 Jude Bellingham|İngiltere|BVB RMA
 Marcus Rashford|İngiltere|MUN AVL BAR
-Jadon Sancho|İngiltere|MCI BVB MUN CHE AVL
+Jadon Sancho|İngiltere|BVB MUN CHE AVL
 Trent Alexander-Arnold|İngiltere|LIV RMA
 Kyle Walker|İngiltere|TOT MCI
 John Terry|İngiltere|CHE AVL
@@ -64,7 +64,7 @@ David Villa|İspanya|VAL BAR ATM
 Fernando Torres|İspanya|ATM LIV CHE MIL
 Cesc Fàbregas|İspanya|ARS BAR CHE MON
 David Silva|İspanya|VAL MCI RSO
-Juan Mata|İspanya|VAL CHE MUN GS
+Juan Mata|İspanya|VAL CHE MUN
 Xabi Alonso|İspanya|RSO LIV RMA BAY
 Pepe Reina|İspanya|BAR VIL LIV NAP BAY MIL AVL LAZ
 Álvaro Morata|İspanya|RMA JUV CHE ATM MIL GS
@@ -96,7 +96,7 @@ Alessandro Nesta|İtalya|LAZ MIL
 Filippo Inzaghi|İtalya|ATA JUV MIL
 Christian Vieri|İtalya|ATA JUV ATM LAZ INT MIL MON FIO
 Roberto Baggio|İtalya|FIO JUV MIL INT
-Mario Balotelli|İtalya|INT MCI MIL LIV OLY
+Mario Balotelli|İtalya|INT MCI MIL LIV OLY ADS
 Giorgio Chiellini|İtalya|JUV FIO
 Leonardo Bonucci|İtalya|INT JUV MIL FB
 Daniele De Rossi|İtalya|ROM BOC
@@ -363,7 +363,7 @@ Jon Dahl Tomasson|Danimarka|NEW MIL
 Hakan Şükür|Türkiye|GS INT PAR
 Emre Belözoğlu|Türkiye|GS INT NEW FB IBFK
 Arda Turan|Türkiye|GS ATM BAR IBFK
-Hamit Altıntop|Türkiye|BAY RMA GS
+Hamit Altıntop|Türkiye|SCH BAY RMA GS
 Nuri Şahin|Türkiye|BVB RMA LIV
 Tuncay Şanlı|Türkiye|FB WOB BJK
 Rüştü Reçber|Türkiye|FB BAR BJK
@@ -409,4 +409,100 @@ Javier Hernández|Meksika|MUN RMA LEV WHU SEV LAG
 Rafael Márquez|Meksika|MON BAR
 Giovani dos Santos|Meksika|BAR TOT LAG
 Hirving Lozano|Meksika|PSV NAP
+Burak Yılmaz|Türkiye|ESK ANT BJK FB TS GS LIL
+Selçuk İnan|Türkiye|TS GS
+Volkan Demirel|Türkiye|FB
+Nihat Kahveci|Türkiye|BJK RSO VIL
+Okan Buruk|Türkiye|GS INT BJK
+Emre Aşık|Türkiye|GS FB BJK
+Gökhan Gönül|Türkiye|FB BJK
+Caner Erkin|Türkiye|INT FB BJK
+Mehmet Topal|Türkiye|VAL FB IBFK
+Umut Bulut|Türkiye|TS GS KAY
+Olcay Şahan|Türkiye|KAS BJK TS
+Sergen Yalçın|Türkiye|BJK
+Abdülkadir Ömür|Türkiye|TS
+Yusuf Yazıcı|Türkiye|TS LIL
+Abdülkerim Bardakcı|Türkiye|KON GS
+İrfan Can Kahveci|Türkiye|IBFK FB
+Gökhan Töre|Türkiye|WHU BJK
+Okay Yokuşlu|Türkiye|TS
+Zeki Çelik|Türkiye|BUR LIL ROM
+Kaan Ayhan|Türkiye|SCH GS
+Serdar Aziz|Türkiye|BUR GS FB
+Emre Mor|Türkiye|BVB GS KAR FB
+Salih Uçan|Türkiye|FB ROM ALA BJK
+Deniz Türüç|Türkiye|KAY FB IBFK
+Volkan Şen|Türkiye|BUR TS FB
+Şener Özbayraklı|Türkiye|BUR FB GS
+Aytaç Kara|Türkiye|KAS BJK
+Emre Kılınç|Türkiye|SIV GS
+Oğulcan Çağlayan|Türkiye|GS RIZ
+Muhammet Demir|Türkiye|TS GFK
+Halil Akbunar|Türkiye|GOZ
+Bülent Korkmaz|Türkiye|GS
+Hasan Şaş|Türkiye|GS
+Ümit Davala|Türkiye|GS MIL
+Fatih Tekke|Türkiye|TS
+Gökdeniz Karadeniz|Türkiye|TS
+Ferdi Kadıoğlu|Türkiye|FB
+Selçuk Şahin|Türkiye|FB
+Barış Alper Yılmaz|Türkiye|GS
+Halil Dervişoğlu|Türkiye|GS
+İlhan Mansız|Türkiye|GEN SAM BJK
+Alex de Souza|Brezilya|PAR FB
+Fernandão|Brezilya|FB
+Deivid|Brezilya|FB
+Giuliano|Brezilya|FB
+Diego Lugano|Uruguay|FB
+Lincoln|Brezilya|GS
+Mario Jardel|Brezilya|POR SPO GS
+Fred|Brezilya|SHA MUN FB
+Luiz Gustavo|Brezilya|BAY WOB OLY FB
+Josef de Souza|Brezilya|FB BJK
+Diego Ribas|Brezilya|POR BRE JUV WOB ATM FB FLA
+Dedé|Brezilya|ESK
+Guti|İspanya|RMA BJK
+Roberto Soldado|İspanya|VAL TOT VIL FB
+Fabio Borini|İtalya|ROM CHE LIV MIL KAR
+Simon Kjær|Danimarka|LIL ROM FB SEV ATA MIL
+Martin Škrtel|Slovakya|LIV FB
+Mehmet Aurélio|Türkiye|FB BET
+Pierre van Hooijdonk|Hollanda|BEN CEL FB
+Gregory van der Wiel|Hollanda|AJX PSG FB
+Ryan Babel|Hollanda|AJX LIV BJK GS EYU
+Jeremain Lens|Hollanda|PSV BJK
+Mateja Kežman|Sırbistan|PSV CHE ATM FB
+Elvir Baljić|Bosna-Hersek|RMA FB
+Amir Hadžiahmetović|Bosna-Hersek|KON BJK
+Harry Kewell|Avustralya|LIV GS
+Atiba Hutchinson|Kanada|PSV BJK
+Johan Elmander|İsveç|GS
+Pierre Webó|Kamerun|FB IBFK
+Vincent Aboubakar|Kamerun|POR BJK ALN
+M'Baye Diagne|Senegal|GS BJK
+Cherif Ndiaye|Senegal|GOZ
+Enner Valencia|Ekvador|WHU FB
+Max Kruse|Almanya|BRE WOB FB
+Kerem Demirbay|Almanya|GS
+Victor Nelsson|Danimarka|GS
+Carlo Holse|Danimarka|SAM
+Papiss Cissé|Senegal|NEW ALA
+Arouna Koné|Fildişi Sahili|EVE SIV
+Sofiane Feghouli|Cezayir|VAL WHU GS
+Rachid Ghezzal|Cezayir|MON LEI BJK
+Younès Belhanda|Fas|GS ADS
+Vedat Muriqi|Kosova|RIZ FB LAZ
+Gheorghe Hagi|Romanya|RMA BAR GS
+Gheorghe Popescu|Romanya|TOT BAR GS
+Bogdan Stancu|Romanya|GEN GS BUR
+Alexandru Maxim|Romanya|GFK
+Ondřej Čelůstka|Çekya|TS ANT
+Milan Škoda|Çekya|RIZ
+Nejc Skubic|Slovenya|KON
+Georges-Kévin N'Koudou|Fransa|OLY TOT BJK
+Custódio|Portekiz|AKH
+Junior Morais|Romanya|ANK
+Ayoub El Kaabi|Fas|HAT
+Aaron Boupendza|Gabon|HAT
 `;

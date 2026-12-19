@@ -3,7 +3,7 @@ import type { Meld } from './types';
 
 /**
  * 101 Okey Plus per kuralları:
- *  - Seri: aynı renk, ardışık, en az 3 taş. 1, 13'ten sonra gelebilir (12-13-1) ama 13-1-2 olmaz.
+ *  - Seri: aynı renk, ardışık, en az 3 taş. 1 ile 13 birbirine bağlanmaz; 12-13-1 per olmaz.
  *  - Grup: aynı sayı, farklı renkler, 3 ya da 4 taş.
  *  - Çift: aynı renk ve sayıda iki taş.
  *  - Okey (gösterge+1) her taşın yerine geçer, sahte okey okeyin yüzünü taşır.
@@ -12,8 +12,6 @@ import type { Meld } from './types';
 type Okey = { color: TileColor; n: number };
 
 const okeyOf = (indicator: Tile): Okey => okeyFace(indicator);
-/** 1..14 konumunu 1..13 sayıya çevirir (14 = yüksek as). */
-const faceN = (p: number) => (p > 13 ? p - 13 : p);
 
 export interface RunSlot {
   tile: Tile;
@@ -42,11 +40,11 @@ export function resolveRun(tiles: Tile[], indicator: Tile): RunSlot[] | null {
   }
   let best: RunSlot[] | null = null;
   let bestPts = -1;
-  for (let s = 1; s + len - 1 <= 14; s++) {
+  for (let s = 1; s + len - 1 <= 13; s++) {
     let placed = 0;
     let pts = 0;
     for (let k = 0; k < len; k++) {
-      const n = faceN(s + k);
+      const n = s + k;
       pts += n;
       if (byN.has(n)) placed++;
     }
@@ -54,7 +52,7 @@ export function resolveRun(tiles: Tile[], indicator: Tile): RunSlot[] | null {
     const slots: RunSlot[] = [];
     let w = 0;
     for (let k = 0; k < len; k++) {
-      const n = faceN(s + k);
+      const n = s + k;
       const real = byN.get(n);
       slots.push(real ? { tile: real, n, wild: false } : { tile: wilds[w++], n, wild: true });
     }
@@ -139,6 +137,14 @@ export function meldPoints(tiles: Tile[], indicator: Tile) {
 
 export function groupsPoints(groups: Tile[][], indicator: Tile) {
   return groups.reduce((sum, g) => sum + meldPoints(g, indicator), 0);
+}
+
+/** Istakada yan yana duran geçerli perlerin puanı. Bozuk ya da ayrılmış grup sayılmaz. */
+export function arrangedMeldPoints(groups: Tile[][], indicator: Tile) {
+  return groups.reduce((sum, g) => {
+    if (g.length < 3 || !(isValidSet(g, indicator) || isValidRun(g, indicator))) return sum;
+    return sum + meldPoints(g, indicator);
+  }, 0);
 }
 
 /** Per taşlarını gösterim sırasına dizer ve tipini söyler. */
@@ -245,27 +251,23 @@ function candidates(pivot: number, counts: number[], w: number): Cand[] {
     }
   }
 
-  // Seri: pivotu içeren her pencere
-  const positions = n === 1 ? [1, 14] : [n];
-  for (const p0 of positions) {
-    for (let s = Math.max(1, p0 - 12); s <= p0; s++) {
-      for (let e = Math.max(p0, s + 2); e <= Math.min(14, s + 12); e++) {
-        const cells: number[] = [];
-        let k = 0;
-        let pts = 0;
-        let ok = true;
-        for (let q = s; q <= e; q++) {
-          const fn = faceN(q);
-          const cell = c * 13 + fn - 1;
-          pts += fn;
-          if (counts[cell] > 0) cells.push(cell);
-          else if (++k > w) {
-            ok = false;
-            break;
-          }
+  // Seri: pivotu içeren her pencere. 1 ile 13 bağlanmaz.
+  for (let s = Math.max(1, n - 12); s <= n; s++) {
+    for (let e = Math.max(n, s + 2); e <= Math.min(13, s + 12); e++) {
+      const cells: number[] = [];
+      let k = 0;
+      let pts = 0;
+      let ok = true;
+      for (let q = s; q <= e; q++) {
+        const cell = c * 13 + q - 1;
+        pts += q;
+        if (counts[cell] > 0) cells.push(cell);
+        else if (++k > w) {
+          ok = false;
+          break;
         }
-        if (ok) out.push({ cells, k, pts });
       }
+      if (ok) out.push({ cells, k, pts });
     }
   }
   return out;

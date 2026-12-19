@@ -117,11 +117,11 @@ function AnswerBox({
     return searchPlayers(text).map((p) => ({ id: p.id, label: p.name, sub: p.country }));
   }, [mode, text]);
 
-  useEffect(() => { setIdx(0); }, [text]);
   useEffect(() => { if (!disabled) ref.current?.focus(); }, [disabled]);
 
   const submit = (id: string) => {
     if (disabled || locked > 0) return;
+    setIdx(0);
     onSubmit(id);
     setText('');
     ref.current?.focus();
@@ -153,7 +153,7 @@ function AnswerBox({
         value={text}
         disabled={disabled}
         placeholder={mode === 'reverse' ? 'Kulüp adı yaz…' : 'Futbolcu adı yaz…'}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => { setText(e.target.value); setIdx(0); }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(list.length - 1, i + 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }

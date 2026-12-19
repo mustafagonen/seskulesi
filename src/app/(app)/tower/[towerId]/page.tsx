@@ -5,7 +5,7 @@ import {
   collection, onSnapshot, query, where, doc
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { Tower, Room, InnerGarden } from '@/types';
+import type { Tower, Room, InnerGarden, TowerMember } from '@/types';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { 
@@ -33,7 +33,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   const { towerId } = use(params);
   const { data: session, status } = useSession();
   const router = useRouter();
-  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+  const isGuest = session?.user?.id?.startsWith('guest_') || session?.user?.isGuest;
   const { setActiveTowerId, joinTower, joinedTowers, leaveTower } = useTower();
   const { showLoading, hideLoading } = useLoading();
   
@@ -54,11 +54,15 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   // Context menü durumları
   const [towerContextMenu, setTowerContextMenu] = useState<{ x: number; y: number } | null>(null);
-  const [roomContextMenu, setRoomContextMenu] = useState<{ x: number; y: number; room: any; type: 'voice' | 'garden' } | null>(null);
+  const [roomContextMenu, setRoomContextMenu] = useState<
+    | { x: number; y: number; room: Room; type: 'voice' }
+    | { x: number; y: number; room: InnerGarden; type: 'garden' }
+    | null
+  >(null);
   
   type TabType = 'foyer' | 'members' | 'voice' | 'text';
   const [activeTab, setActiveTab] = useState<TabType>('foyer');
-  const [userMember, setUserMember] = useState<any>(null);
+  const [userMember, setUserMember] = useState<TowerMember | null>(null);
 
   const isMember = joinedTowers.some((t) => t.id === towerId);
   const isOwner = tower?.ownerId === session?.user?.id;
@@ -83,6 +87,10 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   useEffect(() => {
     if (status !== 'authenticated') return;
+    if (!db) {
+      setLoading(false);
+      return;
+    }
     const q = query(collection(db, 'towers'), where('id', '==', towerId));
     return onSnapshot(q, (snap) => {
       if (!snap.empty) setTower(snap.docs[0].data() as Tower);
@@ -91,6 +99,10 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   useEffect(() => {
     if (status !== 'authenticated') return;
+    if (!db) {
+      setLoading(false);
+      return;
+    }
     const q = query(collection(db, 'rooms'), where('towerId', '==', towerId));
     return onSnapshot(q, (snap) => {
       const data = snap.docs.map((d) => ({ ...d.data() })) as Room[];
@@ -101,6 +113,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   useEffect(() => {
     if (status !== 'authenticated') return;
+    if (!db) return;
     const q = query(collection(db, 'innerGardens'), where('towerId', '==', towerId));
     return onSnapshot(q, (snap) => {
       const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as InnerGarden[];
@@ -109,11 +122,11 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   }, [status, towerId]);
 
   useEffect(() => {
-    if (session?.user?.id || session?.user?.email) {
+    if (db && (session?.user?.id || session?.user?.email)) {
       const userId = session.user.id || session.user.email || '';
       const memberId = `${towerId}_${userId}`;
       return onSnapshot(doc(db, 'towerMembers', memberId), (snap) => {
-        setUserMember(snap.exists() ? snap.data() : null);
+        setUserMember(snap.exists() ? (snap.data() as TowerMember) : null);
       });
     }
   }, [towerId, session]);
@@ -150,6 +163,11 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   }
 
   const handleToggleRoomPublic = async (targetRoom: Room) => {
+    if (!db) {
+      toast.error('Firebase bağlantısı kullanılamıyor.');
+      return;
+    }
+
     try {
       const roomRef = doc(db, 'rooms', targetRoom.id);
       const { updateDoc } = await import('firebase/firestore');
@@ -163,6 +181,10 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   const handleDeleteRoom = async () => {
     if (!roomToDelete) return;
+    if (!db) {
+      toast.error('Firebase bağlantısı kullanılamıyor.');
+      return;
+    }
     const { deleteDoc, updateDoc, increment, getDocs, query, where, collection } = await import('firebase/firestore');
     await deleteDoc(doc(db, 'rooms', roomToDelete));
     
@@ -182,6 +204,10 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
 
   const handleDeleteGarden = async () => {
     if (!gardenToDelete) return;
+    if (!db) {
+      toast.error('Firebase bağlantısı kullanılamıyor.');
+      return;
+    }
     const { deleteDoc } = await import('firebase/firestore');
     await deleteDoc(doc(db, 'innerGardens', gardenToDelete));
     toast.success('İç bahçe başarıyla silindi.');

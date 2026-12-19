@@ -19,7 +19,7 @@ export async function GET(req: NextRequest) {
     
     // Check Firestore directly via Admin SDK
     let dbProfile = null;
-    let searchId = email || userId;
+    const searchId = email || userId;
     
     if (adminDb) {
       // 1. Try by current session ID
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
       timestamp: new Date().toISOString(),
       session: {
         user: session.user,
-        expires: (session as any).expires
+        expires: session.expires
       },
       dbProfile: dbProfile || 'VERITABANINDA DOKUMAN BULUNAMADI',
       adminDbStatus: adminDb ? 'CONNECTED' : 'NOT CONNECTED (Check .env)',
@@ -59,10 +59,10 @@ export async function GET(req: NextRequest) {
       }
     });
 
-  } catch (error: any) {
+  } catch (error: unknown) {
     return NextResponse.json({ 
-      error: error.message,
-      stack: error.stack
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined
     }, { status: 500 });
   }
 }

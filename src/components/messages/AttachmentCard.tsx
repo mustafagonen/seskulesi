@@ -109,7 +109,6 @@ function useMediaSrc(url: string) {
   useEffect(() => {
     if (!url) return;
     if (url.startsWith('blob:') || url.startsWith('data:')) {
-      setSrc(url);
       return;
     }
 

@@ -30,10 +30,20 @@ export const CLUB_DEFS: readonly ClubDef[] = [
   ['PSG', 'Paris Saint-Germain', '#004170', '#DA291C'], ['OLY', 'Marsilya', '#2FAEE0', '#FFFFFF'],
   ['OLL', 'Lyon', '#0A4C9F', '#DA291C'], ['MON', 'Monaco', '#E51B22', '#FFFFFF'],
   ['LIL', 'Lille', '#E01E13', '#1D2951'],
-  // Türkiye
+  // Türkiye — Süper Lig
   ['GS', 'Galatasaray', '#A90432', '#FDB912'], ['FB', 'Fenerbahçe', '#002D72', '#FFED00'],
   ['BJK', 'Beşiktaş', '#111111', '#FFFFFF'], ['TS', 'Trabzonspor', '#832034', '#00A2E1'],
   ['IBFK', 'Başakşehir', '#F26722', '#1C2B5A'],
+  ['SAM', 'Samsunspor', '#E30613', '#FFFFFF'], ['GOZ', 'Göztepe', '#FFED00', '#C8102E'],
+  ['KON', 'Konyaspor', '#006633', '#FFFFFF'], ['ANT', 'Antalyaspor', '#E30613', '#FFFFFF'],
+  ['ALA', 'Alanyaspor', '#FF6A00', '#006633'], ['KAS', 'Kasımpaşa', '#FFFFFF', '#00205B'],
+  ['KAY', 'Kayserispor', '#FFED00', '#E30613'], ['SIV', 'Sivasspor', '#E30613', '#FFFFFF'],
+  ['GFK', 'Gaziantep FK', '#E30613', '#111111'], ['RIZ', 'Çaykur Rizespor', '#006633', '#00A0E3'],
+  ['ADS', 'Adana Demirspor', '#0047BB', '#FFFFFF'], ['BUR', 'Bursaspor', '#006633', '#FFFFFF'],
+  ['GEN', 'Gençlerbirliği', '#E30613', '#111111'], ['ANK', 'Ankaragücü', '#FFED00', '#001A57'],
+  ['ESK', 'Eskişehirspor', '#E30613', '#FFED00'], ['EYU', 'Eyüpspor', '#5C2E91', '#F6E500'],
+  ['HAT', 'Hatayspor', '#6B1D2A', '#FFFFFF'], ['AKH', 'Akhisarspor', '#006633', '#FFFFFF'],
+  ['KAR', 'Karagümrük', '#E30613', '#111111'],
   // Diğer Avrupa
   ['AJX', 'Ajax', '#D2122E', '#FFFFFF'], ['PSV', 'PSV Eindhoven', '#ED1C24', '#FFFFFF'],
   ['BEN', 'Benfica', '#E83030', '#FFFFFF'], ['POR', 'Porto', '#003C7E', '#FFFFFF'],
@@ -46,3 +56,9 @@ export const CLUB_DEFS: readonly ClubDef[] = [
   ['ALN', 'Al-Nassr', '#FFD500', '#1A3C8E'], ['ALH', 'Al-Hilal', '#0B4EA2', '#FFFFFF'],
   ['ALI', 'Al-Ittihad', '#FFD400', '#111111'],
 ];
+
+/** Süper Lig kulüpleri. Soruların yaklaşık yarısı bu kodlardan birine değer. */
+export const SUPER_LIG = new Set([
+  'GS', 'FB', 'BJK', 'TS', 'IBFK', 'SAM', 'GOZ', 'KON', 'ANT', 'ALA', 'KAS', 'KAY', 'SIV', 'GFK', 'RIZ',
+  'ADS', 'BUR', 'GEN', 'ANK', 'ESK', 'EYU', 'HAT', 'AKH', 'KAR',
+]);

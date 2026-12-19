@@ -11,14 +11,14 @@ const HEARTBEAT_INTERVAL = 2 * 60 * 1000; // 2 minutes
 export function usePresence() {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email;
-  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+  const isGuest = session?.user?.id?.startsWith('guest_') || session?.user?.isGuest;
   const idleTimer = useRef<NodeJS.Timeout | null>(null);
   const heartbeatTimer = useRef<NodeJS.Timeout | null>(null);
   const currentStatusRef = useRef<string>('online');
 
   // Firestore'daki kullanıcının durumunu dinle
   useEffect(() => {
-    if (!userId || isGuest) return;
+    if (!db || !userId || isGuest) return;
     const userRef = doc(db, 'users', userId);
     const unsub = onSnapshot(userRef, (snap) => {
       if (snap.exists()) {
@@ -33,7 +33,7 @@ export function usePresence() {
 
   const updateStatus = async (status: 'online' | 'away' | 'offline' | 'spy') => {
     // Misafir kullanıcılar için Firestore'da profil yok, güncelleme yapma
-    if (!userId || isGuest) return;
+    if (!db || !userId || isGuest) return;
     
     // Kullanıcı manuel olarak 'spy' (görünmez) veya 'dnd' seçtiyse otomatik değiştirme
     if (currentStatusRef.current === 'spy' || currentStatusRef.current === 'dnd') {
@@ -81,12 +81,13 @@ export function usePresence() {
 
   useEffect(() => {
     // Misafir kullanıcılar için presence tracking gerekmez
-    if (!userId || isGuest) return;
+    if (!db || !userId || isGuest) return;
+    const firestore = db;
 
     // Heartbeat for lastSeen
     heartbeatTimer.current = setInterval(() => {
       if (userId && !isGuest) {
-        const userRef = doc(db, 'users', userId);
+        const userRef = doc(firestore, 'users', userId);
         updateDoc(userRef, { lastSeen: serverTimestamp() }).catch(() => {});
       }
     }, HEARTBEAT_INTERVAL);

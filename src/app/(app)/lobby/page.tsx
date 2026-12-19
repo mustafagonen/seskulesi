@@ -25,7 +25,7 @@ import type { RoomPresence } from '@/types';
 export default function LobbyPage() {
   const { data: session } = useSession();
   const [towers, setTowers] = useState<Tower[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(db !== null);
   const [search, setSearch] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; tower: Tower } | null>(null);
@@ -42,6 +42,8 @@ export default function LobbyPage() {
 
   // Gerçek zamanlı kule listesi
   useEffect(() => {
+    if (!db) return;
+
     const q = query(
       collection(db, 'towers'),
       where('isPublic', '==', true)
@@ -137,7 +139,7 @@ export default function LobbyPage() {
           {session ? (
             <button
               onClick={() => {
-                const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+                const isGuest = session?.user?.id?.startsWith('guest_') || session?.user?.isGuest;
                 if (isGuest) {
                   toast.error('Kule inşa etmek için lütfen Google hesabınızla giriş yapın.');
                   return;
@@ -303,6 +305,8 @@ function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: numbe
   // Real-time voice participant count
   // Client-side filtre: lastSeen'i 5 dakikadan eski olanları stale kabul edip sayma
   useEffect(() => {
+    if (!db) return;
+
     const q = query(collection(db, 'roomPresences'), where('towerId', '==', tower.id));
     return onSnapshot(q, (snap) => {
       const active = snap.docs.filter((d) => isPresenceLive({ id: d.id, ...d.data() } as RoomPresence));
@@ -314,7 +318,7 @@ function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: numbe
     // Kendi kendini iyileştirme: Oda ve Üye sayılarını düzelt.
     let cancelled = false;
     const healCount = async () => {
-      if (cancelled) return;
+      if (cancelled || !db) return;
       try {
         const { collection, query, where, getDocs, updateDoc } = await import('firebase/firestore');
 

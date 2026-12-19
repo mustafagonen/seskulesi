@@ -1,4 +1,4 @@
-import NextAuth from 'next-auth';
+import type { NextAuthOptions } from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { adminDb } from './firebase-admin';
@@ -6,7 +6,7 @@ import { adminDb } from './firebase-admin';
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 
-const providers: any[] = [
+const providers: NextAuthOptions['providers'] = [
   CredentialsProvider({
     id: 'guest',
     name: 'Guest',
@@ -98,7 +98,7 @@ if (googleClientId && googleClientSecret) {
   );
 }
 
-export const authOptions = {
+export const authOptions: NextAuthOptions = {
   providers,
   session: {
     strategy: 'jwt' as const,
@@ -106,14 +106,14 @@ export const authOptions = {
   },
   secret: process.env.NEXTAUTH_SECRET,
   callbacks: {
-    async jwt({ token, user, trigger, session }: { token: any; user?: any; trigger?: string; session?: any }) {
+    async jwt({ token, user, trigger, session }) {
       // Guest handling
       if (user?.id?.startsWith('guest_') || token.uid?.startsWith('guest_')) {
         token.uid = user?.id || token.uid;
         token.nickname = user?.name || token.nickname || 'Misafir';
         token.isGuest = true;
         token.uniqueId = `GUEST#${Math.floor(1000 + Math.random() * 9000)}`;
-        token.settings = { theme: 'dark', noiseSuppression: true, inputVolume: 100, outputVolume: 100 };
+        token.settings = { theme: 'dark', noiseSuppression: true, inputVolume: 100, outputVolume: 100, pushToTalk: false };
         return token;
       }
 
@@ -125,7 +125,7 @@ export const authOptions = {
           const profile = await ensureUserProfile(user || {
             id: token.uid as string,
             email: token.email as string || '',
-            name: (token as any).name || ''
+            name: token.name || ''
           });
           
           if (profile) {
@@ -149,7 +149,7 @@ export const authOptions = {
 
       return token;
     },
-    async session({ session, token }: { session: any; token: any }) {
+    async session({ session, token }) {
       if (token && session.user) {
         session.user.id = token.uid as string;
         session.user.uniqueId = token.uniqueId as string;

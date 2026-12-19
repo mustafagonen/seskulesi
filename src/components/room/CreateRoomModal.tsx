@@ -38,14 +38,15 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
   const [usedMaps, setUsedMaps] = useState<string[]>([]);
   const [checkingLimit, setCheckingLimit] = useState(true);
 
-  const isPremium = useMemo(() => isPremiumUser(session?.user?.email, (session?.user as any)?.isPremium), [session?.user?.email]);
+  const isPremium = useMemo(() => isPremiumUser(session?.user?.email, (session?.user as { isPremium?: boolean } | undefined)?.isPremium), [session?.user?.email]);
 
   // Check current room count in this tower
   useEffect(() => {
     async function checkLimit() {
-      if (!towerId) return;
+      if (!db || !towerId) return;
+      const firestore = db;
       try {
-        const q = query(collection(db, 'rooms'), where('towerId', '==', towerId));
+        const q = query(collection(firestore, 'rooms'), where('towerId', '==', towerId));
         const snap = await getDocs(q);
         setRoomCount(snap.size);
         setUsedMaps(snap.docs.map((d) => String(d.data().mapTheme || '')).filter(Boolean));
@@ -60,7 +61,12 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
 
   const handleCreate = async () => {
     if (!name.trim()) return;
-    const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+    if (!db) {
+      toast.error('Firebase yapılandırması kullanılamıyor.');
+      return;
+    }
+    const firestore = db;
+    const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as { isGuest?: boolean } | undefined)?.isGuest;
     if (isGuest) {
       toast.error('Oda oluşturmak için lütfen Google hesabınızla giriş yapın.');
       onClose();
@@ -77,7 +83,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
 
       if (editRoom) {
         // Düzenleme modu - Dokümanı hem ID sorgusuyla hem de doğrudan referansla kontrol et
-        const qRoom = query(collection(db, 'rooms'), where('id', '==', editRoom.id));
+        const qRoom = query(collection(firestore, 'rooms'), where('id', '==', editRoom.id));
         const roomSnap = await getDocs(qRoom);
         
         if (!roomSnap.empty) {
@@ -90,7 +96,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
           });
         } else {
           // Doğrudan doc ID ile güncelle
-          await setDoc(doc(db, 'rooms', editRoom.id), {
+          await setDoc(doc(firestore, 'rooms', editRoom.id), {
             id: editRoom.id,
             towerId,
             name: name.trim(),
@@ -109,7 +115,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
         // Yeni oda açma modu
         const roomId = generateRoomId();
 
-        await setDoc(doc(db, 'rooms', roomId), {
+        await setDoc(doc(firestore, 'rooms', roomId), {
           id: roomId,
           towerId,
           name: name.trim(),
@@ -126,7 +132,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
         });
 
         // Update tower room count (Find doc by 'id' field)
-        const qTower = query(collection(db, 'towers'), where('id', '==', towerId));
+        const qTower = query(collection(firestore, 'towers'), where('id', '==', towerId));
         const towerSnap = await getDocs(qTower);
         
         if (!towerSnap.empty) {
@@ -141,9 +147,9 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
         router.push(`/room/${roomId}`);
         onClose();
       }
-    } catch (e: any) {
+    } catch (e: unknown) {
       console.error('Oda kaydetme hatası:', e);
-      toast.error(e?.message || 'Oda kaydedilemedi. Lütfen tekrar deneyin.');
+      toast.error(e instanceof Error ? e.message : 'Oda kaydedilemedi. Lütfen tekrar deneyin.');
       setCreating(false);
       hideLoading();
     }
@@ -369,7 +375,7 @@ export function CreateRoomModal({ onClose, userId, userName, towerId, isTowerPub
             <div>
               <p style={{ fontSize: 13, fontWeight: 700, color: '#EF4444', margin: '0 0 4px' }}>Oda Limiti Aşıldı</p>
               <p style={{ fontSize: 11, color: 'var(--text-muted)', lineHeight: 1.5, margin: 0 }}>
-                Standart kuleler en fazla 3 ses odasına sahip olabilir. Yeni bir oda açmak için mevcut odaları silmeniz veya kulenizi Premium'a yükseltmeniz gerekir.
+                Standart kuleler en fazla 3 ses odasına sahip olabilir. Yeni bir oda açmak için mevcut odaları silmeniz veya kulenizi Premium&apos;a yükseltmeniz gerekir.
               </p>
             </div>
           </div>

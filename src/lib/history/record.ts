@@ -9,6 +9,7 @@ export async function openVisit(input: {
   name: string;
   photoURL: string;
 }) {
+  if (!db) throw new Error('Firestore is not configured.');
   const now = Date.now();
   const id = `${input.roomId}_${input.userId}_${now}`;
   await setDoc(doc(db, 'roomVisits', id), {
@@ -26,10 +27,12 @@ export async function openVisit(input: {
 }
 
 export async function touchVisit(id: string) {
+  if (!db) throw new Error('Firestore is not configured.');
   await updateDoc(doc(db, 'roomVisits', id), { lastSeenAt: Date.now() });
 }
 
 export async function closeVisit(id: string) {
+  if (!db) throw new Error('Firestore is not configured.');
   const now = Date.now();
   await updateDoc(doc(db, 'roomVisits', id), { lastSeenAt: now, leftAt: now });
 }
@@ -43,6 +46,7 @@ export async function notePlay(input: {
   hostName: string;
   players: { userId: string; name: string }[];
 }) {
+  if (!db) throw new Error('Firestore is not configured.');
   const key = `${input.roomId}_${input.tableId}`;
   const sig = `${input.phase}|${input.players.map((p) => p.userId).sort().join(',')}`;
   const prev = playSeen.get(key);

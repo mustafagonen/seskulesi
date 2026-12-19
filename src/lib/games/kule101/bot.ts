@@ -25,9 +25,8 @@ function closeness(a: { color: string; n: number }, b: { color: string; n: numbe
   if (a.n === b.n && a.color !== b.color) return 1;
   if (a.color !== b.color) return 0;
   const d = Math.abs(a.n - b.n);
-  const wrap = Math.min(d, 13 - d === 1 || 13 - d === 2 ? 13 - d : d);
-  if (wrap === 1) return 1;
-  if (wrap === 2) return 0.6;
+  if (d === 1) return 1;
+  if (d === 2) return 0.6;
   return 0;
 }
 

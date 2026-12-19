@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
+import type { FirebaseApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
@@ -15,7 +16,7 @@ const firebaseConfig = {
 // Modül seviyesinde çökme olmaması için daha kapsamlı kontrol
 const isConfigValid = !!firebaseConfig.apiKey && !!firebaseConfig.projectId;
 
-let firebaseApp: any = null;
+let firebaseApp: FirebaseApp | null = null;
 try {
   if (getApps().length > 0) {
     firebaseApp = getApp();
@@ -26,7 +27,7 @@ try {
   console.error('Firebase Initialization Error:', error);
 }
 
-const auth = (firebaseApp ? getAuth(firebaseApp) : null) as any;
-const db = (firebaseApp ? getFirestore(firebaseApp) : null) as any;
+const auth = firebaseApp ? getAuth(firebaseApp) : null;
+const db = firebaseApp ? getFirestore(firebaseApp) : null;
 
 export { firebaseApp as app, auth, db };

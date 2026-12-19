@@ -5,13 +5,14 @@ import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
 import { ChevronLeft } from 'lucide-react';
 import { useLinkupGame } from '@/hooks/useLinkupGame';
-import { MODE_NAMES, BOT_NAMES } from '@/lib/games/linkup/engine';
+import { MODE_NAMES } from '@/lib/games/linkup/engine';
 import type { BotLevel, LinkupAction, LinkupMode } from '@/lib/games/linkup/types';
 import { LinkupTable, MODE_HELP } from './linkup/LinkupTable';
 
 const MODES: LinkupMode[] = ['classic', 'career', 'country', 'reverse'];
 const LEVELS: BotLevel[] = [1, 2, 3];
 const LEVEL_TEXT: Record<BotLevel, string> = { 1: 'Kolay', 2: 'Orta', 3: 'Zor' };
+const LEVEL_HINT: Record<BotLevel, string> = { 1: 'Çok bilinen', 2: 'Karışık', 3: 'Az bilinen' };
 
 function ModePicker({ mode, onMode }: { mode: LinkupMode; onMode: (m: LinkupMode) => void }) {
   return (
@@ -28,11 +29,11 @@ function ModePicker({ mode, onMode }: { mode: LinkupMode; onMode: (m: LinkupMode
 
 function LevelPicker({ level, onLevel }: { level: BotLevel; onLevel: (l: BotLevel) => void }) {
   return (
-    <div className="lu-levels" role="radiogroup" aria-label="Bot seviyesi">
+    <div className="lu-levels" role="radiogroup" aria-label="Soru seviyesi">
       {LEVELS.map((l) => (
         <button key={l} type="button" role="radio" aria-checked={level === l} className={level === l ? 'on' : ''} onClick={() => onLevel(l)}>
           {LEVEL_TEXT[l]}
-          <small>{BOT_NAMES[l]}</small>
+          <small>{LEVEL_HINT[l]}</small>
         </button>
       ))}
     </div>
@@ -272,7 +273,7 @@ export function LinkupGameLayer({
           <div className="ok-modal small" onClick={(e) => e.stopPropagation()}>
             <span className="ok-modal-kicker">Masalar</span>
             <h2>Açık oyunları kapat</h2>
-            <p>Bu odadaki bütün 101 ve LinkUp masaları silinir. Devam edilsin mi?</p>
+            <p>Bu odadaki bütün 101, LinkUp, Blackjack ve Batak masaları silinir. Devam edilsin mi?</p>
             <div className="ok-modal-actions">
               <button type="button" className="ok-cta ghost" disabled={!!wash} onClick={() => setConfirmClear(false)}>Vazgeç</button>
               <button

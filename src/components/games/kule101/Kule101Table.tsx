@@ -46,11 +46,34 @@ export function Kule101Table({
   const [menu, setMenu] = useState(false);
   const [ask, setAsk] = useState<'end' | 'dissolve' | 'leave' | 'reset' | null>(null);
   const dragRef = useRef<Drag | null>(null);
-  dragRef.current = drag;
+  useEffect(() => {
+    dragRef.current = drag;
+  }, [drag]);
 
   const handKey = hand.map((t) => t.id).sort().join(',');
+  function dropOnMeld(owner: number, meldId: string, tileId: string) {
+    if (!myTurn || !state.mustDiscard || !state.indicator) return;
+    const meld = state.table[owner]?.find((m) => m.id === meldId);
+    const tile = byId.get(tileId);
+    if (!meld || !tile) return;
+    if (!attachToMeld(meld, tile, state.indicator) && swapWildInMeld(meld, tile, state.indicator)) {
+      onAction({ type: 'swap', meldOwner: owner, meldId, tileId });
+      return;
+    }
+    onAction({ type: 'attach', meldOwner: owner, meldId, tileId });
+  }
+
+  function throwTile(tileId: string) {
+    if (!myTurn || !state.mustDiscard) return;
+    onAction({ type: 'discard', tileId });
+    setPicked(null);
+  }
+
   useEffect(() => {
-    setSlots((prev) => syncRack(prev, hand));
+    const frame = window.requestAnimationFrame(() => {
+      setSlots((prev) => syncRack(prev, hand));
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [handKey]);
 
   useEffect(() => {
@@ -122,25 +145,6 @@ export function Kule101Table({
       window.removeEventListener('pointerup', up);
     };
   }, [drag, hand, my, myTurn, onAction, slots, state.mustDiscard, state.opened]);
-
-  const dropOnMeld = (owner: number, meldId: string, tileId: string) => {
-    if (!myTurn || !state.mustDiscard || !state.indicator) return;
-    const meld = state.table[owner]?.find((m) => m.id === meldId);
-    const tile = byId.get(tileId);
-    if (!meld || !tile) return;
-    // Okeyin yerine gerçek taşı koyup okeyi almak mümkünse önce onu dene
-    if (!attachToMeld(meld, tile, state.indicator) && swapWildInMeld(meld, tile, state.indicator)) {
-      onAction({ type: 'swap', meldOwner: owner, meldId, tileId });
-      return;
-    }
-    onAction({ type: 'attach', meldOwner: owner, meldId, tileId });
-  };
-
-  const throwTile = (tileId: string) => {
-    if (!myTurn || !state.mustDiscard) return;
-    onAction({ type: 'discard', tileId });
-    setPicked(null);
-  };
 
   const arrange = (mode: 'series' | 'pairs') => {
     if (!state.indicator) return;
@@ -478,13 +482,11 @@ function Dots() {
 
 function TurnClock({ deadline, bot }: { deadline: number; bot: boolean }) {
   const [now, setNow] = useState(() => Date.now());
-  const fallback = useRef(Date.now() + (bot ? 5000 : 20000));
   useEffect(() => {
-    fallback.current = Date.now() + (bot ? 5000 : 20000);
     const id = window.setInterval(() => setNow(Date.now()), 200);
     return () => window.clearInterval(id);
   }, [bot, deadline]);
-  const end = deadline > 0 ? deadline : fallback.current;
+  const end = deadline > 0 ? deadline : now + (bot ? 5000 : 20000);
   const left = Math.max(0, Math.ceil((end - now) / 1000));
   return <div className={`k101-clock ${left <= 5 ? 'low' : ''}`}>{left}</div>;
 }

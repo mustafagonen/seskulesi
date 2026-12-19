@@ -2,11 +2,11 @@
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import dynamic from 'next/dynamic';
-import type { Participant, TrackPublication } from 'livekit-client';
+import type { LocalParticipant, Participant, TrackPublication } from 'livekit-client';
 import { useSession } from 'next-auth/react';
 import { playMuteSound, playUnmuteSound, playDeafenSound, playUndeafenSound } from '@/lib/audio';
 import { updateUserSettings } from '@/lib/user';
-import type { SteamGamePresence } from '@/types';
+import type { SteamGamePresence, UserSettings } from '@/types';
 
 // LiveKit paketleri ağırdır; yalnızca bir odaya bağlanınca yüklenir.
 // Uygulama açıldıktan kısa süre sonra boşta (idle) ön-yükleme yapılır,
@@ -127,7 +127,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const settingsInitialized = useRef(false);
 
   const { data: session } = useSession();
-  const userSettings = (session?.user as any)?.settings;
+  const userSettings = session?.user?.settings;
 
   // LiveKit sunucu adresi veritabanından (systemSettings/livekit) gelir.
   // Geçici bir hata olursa artan aralıklarla yeniden dener; bir odaya
@@ -187,8 +187,8 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   // Ayarları Firestore'a kaydet (debounced)
   const saveSettingsTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const saveSettings = useCallback((patch: Record<string, any>) => {
-    const uid = (session?.user as any)?.id || session?.user?.email || '';
+  const saveSettings = useCallback((patch: Partial<UserSettings>) => {
+    const uid = session?.user?.id || session?.user?.email || '';
     if (!uid) return;
     if (saveSettingsTimeout.current) clearTimeout(saveSettingsTimeout.current);
     saveSettingsTimeout.current = setTimeout(() => {
@@ -206,7 +206,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       for (const p of participantsRef.current) {
         if (!p.isLocal) updated[p.identity] = clamped;
       }
-      const uid = (session?.user as any)?.id || session?.user?.email || '';
+      const uid = session?.user?.id || session?.user?.email || '';
       if (uid) {
         if (saveSettingsTimeout.current) clearTimeout(saveSettingsTimeout.current);
         saveSettingsTimeout.current = setTimeout(() => {
@@ -250,7 +250,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     if (gainLockRef.current) sinceGainRef.current[identity] = clamped;
     setParticipantVolumes(prev => {
       const updated = { ...prev, [identity]: clamped };
-      const uid = (session?.user as any)?.id || session?.user?.email || '';
+      const uid = session?.user?.id || session?.user?.email || '';
       if (uid) {
         if (saveSettingsTimeout.current) clearTimeout(saveSettingsTimeout.current);
         saveSettingsTimeout.current = setTimeout(() => {
@@ -277,7 +277,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         }
       }
       if (!changed) return prev;
-      const uid = (session?.user as any)?.id || session?.user?.email || '';
+      const uid = session?.user?.id || session?.user?.email || '';
       if (uid) {
         if (saveSettingsTimeout.current) clearTimeout(saveSettingsTimeout.current);
         saveSettingsTimeout.current = setTimeout(() => {
@@ -369,7 +369,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       setMicPermission('granted');
       await refreshDevices();
       return true;
-    } catch (err: any) {
+    } catch (err) {
       console.warn('getUserMedia error:', err);
       try {
         if (navigator.permissions) {
@@ -435,7 +435,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
 
   // ─── Ekran Paylaşımı ───────────────────────────────────────────────────────
   // localParticipant VoiceSync'ten dışarıya aktarılıyor, burada ref ile tutuyoruz
-  const localParticipantRef = useRef<any>(null);
+  const localParticipantRef = useRef<LocalParticipant | null>(null);
 
   const startScreenShare = useCallback(async () => {
     if (!localParticipantRef.current) return;
@@ -447,9 +447,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
         systemAudio: 'include',
       });
       setIsScreenSharing(true);
-    } catch (err: any) {
+    } catch (err) {
       // Kullanıcı native diyaloğu iptal ettiyse sessizce geç
-      if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
+      if (!(err instanceof Error) || (err.name !== 'NotAllowedError' && err.name !== 'AbortError')) {
         console.error('[ScreenShare] start error:', err);
       }
     }
@@ -523,7 +523,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           onLocalParticipantReady={(lp) => { localParticipantRef.current = lp; }}
           onScreenShareTracksChange={(tracks) => {
             setScreenShareTracks(tracks);
-            setIsScreenSharing(tracks.some(t => (t as any).isLocal));
+            setIsScreenSharing(tracks.some(t => t.isLocal));
           }}
           stopScreenShare={stopScreenShare}
           isScreenSharing={isScreenSharing}

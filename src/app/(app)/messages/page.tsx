@@ -29,11 +29,13 @@ export default function MessagesPage() {
 
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConvId, setActiveConvId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(db !== null);
   const [showNewDM, setShowNewDM] = useState(false);
 
   useEffect(() => {
     if (!userId) return;
+    const firestore = db;
+    if (!firestore) return;
 
     let unsub: (() => void) | null = null;
     let fallbackUnsub: (() => void) | null = null;
@@ -41,12 +43,12 @@ export default function MessagesPage() {
     const startListener = (useOrder: boolean) => {
       const q = useOrder
         ? query(
-            collection(db, 'conversations'),
+            collection(firestore, 'conversations'),
             where('participants', 'array-contains', userId),
             orderBy('lastMessageAt', 'desc')
           )
         : query(
-            collection(db, 'conversations'),
+            collection(firestore, 'conversations'),
             where('participants', 'array-contains', userId)
           );
 
@@ -194,8 +196,11 @@ function ConversationView({
   const otherName = conversation.participantNames[otherId] || 'Kullanıcı';
 
   useEffect(() => {
+    const firestore = db;
+    if (!firestore) return;
+
     const q = query(
-      collection(db, 'conversations', conversationId, 'messages'),
+      collection(firestore, 'conversations', conversationId, 'messages'),
       orderBy('createdAt', 'asc'),
       limit(200)
     );
@@ -244,6 +249,11 @@ function ConversationView({
   const sendMessage = async () => {
     const content = input.trim();
     if ((!content && pending.length === 0) || sending) return;
+    const firestore = db;
+    if (!firestore) {
+      toast.error('Firebase bağlantısı kullanılamıyor.');
+      return;
+    }
     setSending(true);
 
     try {
@@ -279,7 +289,7 @@ function ConversationView({
         const postedBody = await posted.json().catch(() => ({}));
         if (!posted.ok) throw new Error(postedBody.error || 'Mesaj kaydedilemedi.');
       } else {
-        await addDoc(collection(db, 'conversations', conversationId, 'messages'), {
+        await addDoc(collection(firestore, 'conversations', conversationId, 'messages'), {
           conversationId,
           senderId: userId,
           senderName: userName,
@@ -290,7 +300,7 @@ function ConversationView({
       }
 
       await setDoc(
-        doc(db, 'conversations', conversationId),
+        doc(firestore, 'conversations', conversationId),
         { lastMessage: lastMessagePreview(content, attachments), lastMessageAt: serverTimestamp() },
         { merge: true }
       );
@@ -456,6 +466,11 @@ function NewDMModal({
   const handleStart = async () => {
     const email = recipientEmail.trim().toLowerCase();
     if (!email) return;
+    const firestore = db;
+    if (!firestore) {
+      setError('Firebase bağlantısı kullanılamıyor.');
+      return;
+    }
     if (email === userId.toLowerCase()) {
       setError('Kendine mesaj gönderemezsin.');
       return;
@@ -466,7 +481,7 @@ function NewDMModal({
 
     try {
       const q = query(
-        collection(db, 'conversations'),
+        collection(firestore, 'conversations'),
         where('participants', 'array-contains', userId)
       );
       const snap = await getDocs(q);
@@ -479,7 +494,7 @@ function NewDMModal({
         return;
       }
 
-      const convRef = await addDoc(collection(db, 'conversations'), {
+      const convRef = await addDoc(collection(firestore, 'conversations'), {
         participants: [userId, email],
         participantNames: {
           [userId]: userName,

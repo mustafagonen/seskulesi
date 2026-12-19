@@ -24,18 +24,20 @@ export function AmnestyNotification() {
 
   const userId = session?.user?.id || session?.user?.email || '';
   const userEmail = session?.user?.email;
-  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as any)?.isGuest;
+  const isGuest = session?.user?.id?.startsWith('guest_') || (session?.user as { isGuest?: boolean } | undefined)?.isGuest;
   const userIsSuper = isSuper(userEmail);
 
   // Aktif kuledeki üyelik rolünü dinle
   useEffect(() => {
+    if (!db) return;
+    const firestore = db;
     if (!activeTowerId || !userId || isGuest) {
       setCurrentUserMember(null);
       return;
     }
 
     const memberId = `${activeTowerId}_${userId}`;
-    const unsub = onSnapshot(doc(db, 'towerMembers', memberId), (snap) => {
+    const unsub = onSnapshot(doc(firestore, 'towerMembers', memberId), (snap) => {
       if (snap.exists()) {
         setCurrentUserMember(snap.data() as TowerMember);
       } else {
@@ -56,13 +58,15 @@ export function AmnestyNotification() {
 
   // Bekleyen af taleplerini gerçek zamanlı dinle
   useEffect(() => {
+    if (!db) return;
+    const firestore = db;
     if (!canModerate || !activeTowerId) {
       setRequests([]);
       return;
     }
 
     const q = query(
-      collection(db, 'amnestyRequests'),
+      collection(firestore, 'amnestyRequests'),
       where('towerId', '==', activeTowerId),
       where('status', '==', 'pending')
     );
@@ -89,11 +93,13 @@ export function AmnestyNotification() {
 
   // Af Talebini Kabul Et (Cezayı Kaldır)
   const handleApprove = async (req: AmnestyRequest) => {
+    if (!db) return;
+    const firestore = db;
     setProcessingId(req.id);
     try {
       // 1. Kule üyesi rolünü eski rolüne veya cadet'e döndür
       const memberId = `${req.towerId}_${req.userId}`;
-      const memberRef = doc(db, 'towerMembers', memberId);
+      const memberRef = doc(firestore, 'towerMembers', memberId);
       const memberSnap = await getDoc(memberRef);
 
       if (memberSnap.exists()) {
@@ -111,7 +117,7 @@ export function AmnestyNotification() {
       // 2. Kuleye ait tüm room kick kayıtlarını temizle
       try {
         const kicksQuery = query(
-          collection(db, 'roomKicks'),
+          collection(firestore, 'roomKicks'),
           where('towerId', '==', req.towerId),
           where('userId', '==', req.userId)
         );
@@ -122,7 +128,7 @@ export function AmnestyNotification() {
       }
 
       // 3. Af talebini approved olarak güncelle
-      const requestRef = doc(db, 'amnestyRequests', req.id);
+      const requestRef = doc(firestore, 'amnestyRequests', req.id);
       await updateDoc(requestRef, {
         status: 'approved',
         reviewedBy: userId,
@@ -141,9 +147,11 @@ export function AmnestyNotification() {
 
   // Af Talebini Reddet
   const handleReject = async (req: AmnestyRequest) => {
+    if (!db) return;
+    const firestore = db;
     setProcessingId(req.id);
     try {
-      const requestRef = doc(db, 'amnestyRequests', req.id);
+      const requestRef = doc(firestore, 'amnestyRequests', req.id);
       await updateDoc(requestRef, {
         status: 'rejected',
         reviewedBy: userId,

@@ -96,7 +96,7 @@ export function useTowerData(towerId: string | null | undefined): TowerData {
   }
 
   useEffect(() => {
-    if (!towerId) return;
+    if (!db || !towerId) return;
 
     const unsubTower = onSnapshot(
       query(collection(db, 'towers'), where('id', '==', towerId)),
@@ -157,7 +157,7 @@ export function useTowerData(towerId: string | null | undefined): TowerData {
   }, [towerId]);
 
   useEffect(() => {
-    if (!memberKey) return;
+    if (!db || !memberKey) return;
     const unsub = onSnapshot(doc(db, 'towerMembers', memberKey), (snap) => {
       setUserMember(snap.exists() ? ({ id: snap.id, ...snap.data() } as TowerMember) : null);
     });

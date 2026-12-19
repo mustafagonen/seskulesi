@@ -36,7 +36,6 @@ export function useLinkupGame(roomId: string) {
   const [matches, setMatches] = useState<LinkupMatch[]>([]);
   const [matchId, setMatchId] = useState<string | null>(null);
   const idRef = useRef<string | null>(null);
-  idRef.current = matchId;
   const [local, setLocal] = useState<LinkupMatch | null>(null);
   /** Sunucu saati - yerel saat farkı (geri sayım için). */
   const skew = useRef(0);
