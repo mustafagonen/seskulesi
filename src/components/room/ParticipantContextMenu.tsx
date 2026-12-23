@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import type { TowerMember, TowerRole, SteamGamePresence } from '@/types';
 import { isSuper, hasPermission, canManage, getRoleLabel, getRoleColor } from '@/lib/roles';
-import { UserAvatar, type AvatarPortrait } from '@/components/ui/UserAvatar';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import type { LucideIcon } from 'lucide-react';
 
 export interface ParticipantContextMenuProps {
@@ -26,7 +26,6 @@ export interface ParticipantContextMenuProps {
   currentUserMember: TowerMember | null;
   currentUserEmail?: string | null;
   currentVolume: number;
-  portrait?: AvatarPortrait;
   steamPresence?: SteamGamePresence | null;
   onVolumeChange: (vol: number) => void;
   onKick?: () => void;
@@ -44,7 +43,6 @@ export function ParticipantContextMenu({
   currentUserMember,
   currentUserEmail,
   currentVolume,
-  portrait,
   steamPresence,
   onVolumeChange,
   onKick,
@@ -175,7 +173,7 @@ export function ParticipantContextMenu({
           <div style={{ padding: '8px 16px 12px', borderBottom: '1px solid var(--border-subtle)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <div style={{ width: 34, height: 34, borderRadius: '50%', overflow: 'hidden', flexShrink: 0 }}>
-                <UserAvatar seed={participant.identity || participant.name || '?'} portrait={portrait} size={34} />
+                <UserAvatar seed={participant.identity || participant.name || '?'} size={34} />
               </div>
               <div style={{ overflow: 'hidden', flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

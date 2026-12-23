@@ -3,6 +3,12 @@ import GoogleProvider from 'next-auth/providers/google';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { adminDb } from './firebase-admin';
 
+// Site iki alan adından açılıyor (seskulesi.com ve seskulesi.netlify.app).
+// NextAuth adresi sabit bir alan adından değil, isteğin geldiği alan adından
+// alsın: yoksa giriş/çıkış yönlendirmeleri ve Google dönüşü diğer alan adına
+// gider, çerez orada kalır ve bu taraftaki oturum düşer.
+process.env.AUTH_TRUST_HOST ??= 'true';
+
 const googleClientId = process.env.GOOGLE_CLIENT_ID;
 const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
 

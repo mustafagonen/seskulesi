@@ -3,7 +3,8 @@ import type { NextConfig } from 'next';
 const nextConfig: NextConfig = {
   env: {
     // NextAuth & Google
-    NEXTAUTH_URL: process.env.NEXTAUTH_URL || "https://seskulesi.netlify.app",
+    // NEXTAUTH_URL burada OLMAMALI: buraya yazılan değer tarayıcı koduna gömülür
+    // ve seskulesi.com'daki sayfa oturumu netlify.app'e sorar (oturum düşer).
     NEXTAUTH_SECRET: "ses-kulesi-super-secret-key-change-in-production",
     GOOGLE_CLIENT_ID: "445385749921-1o30rin7a63r38jp1holbcq99nt0pscc.apps.googleusercontent.com",
     GOOGLE_CLIENT_SECRET: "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",
@@ -32,7 +33,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ['youtubei.js'],
   experimental: {
     serverActions: {
-      allowedOrigins: ['localhost:3000', '*.netlify.app'],
+      allowedOrigins: ['localhost:3000', '*.netlify.app', 'seskulesi.com', 'www.seskulesi.com'],
     },
   },
 };

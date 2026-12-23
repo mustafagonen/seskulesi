@@ -7,6 +7,6 @@ export default function robots(): MetadataRoute.Robots {
       allow: '/',
       disallow: ['/messages/', '/api/', '/_next/'],
     },
-    sitemap: 'https://seskulesi.netlify.app/sitemap.xml',
+    sitemap: 'https://seskulesi.com/sitemap.xml',
   };
 }

@@ -14,6 +14,7 @@ import { motion } from 'framer-motion';
 import { formatTimestamp } from '@/lib/utils';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { getRoleColor, getRoleLabel } from '@/lib/roles';
+import { RankBadge } from '@/components/ui/RankBadge';
 import type { UserProfile } from '@/types';
 import type { ReactNode } from 'react';
 
@@ -124,7 +125,7 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
                   background: 'linear-gradient(to bottom, transparent, rgba(245,158,11,0.2), transparent)',
                   animation: 'scan-line 3s linear infinite'
                 }} />
-                <UserAvatar seed={uid || displayName} size={140} />
+                <UserAvatar seed={uid || displayName} email={userData.email} size={140} />
               </div>
               <div style={{ 
                 position: 'absolute', bottom: -10, right: -10, 
@@ -195,9 +196,14 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
               <div style={{ background: 'var(--bg-secondary)', padding: '16px 20px', borderRadius: 16, border: '1px solid var(--border-subtle)' }}>
                 <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 1 }}>Temel Rütbe</div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: getRoleColor('cadet') }} />
-                  <span style={{ fontSize: 16, fontWeight: 700 }}>{getRoleLabel('cadet')}</span>
+                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: getRoleColor('cadet', userData.email) }} />
+                  <span style={{ fontSize: 16, fontWeight: 700 }}>{getRoleLabel('cadet', userData.email)}</span>
                 </div>
+              </div>
+
+              <div>
+                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 1 }}>Seviye</div>
+                <RankBadge userId={uid} email={userData.email} variant="card" />
               </div>
             </div>
           </motion.div>

@@ -194,7 +194,6 @@ export interface RoomPresence {
   userId: string;
   name: string;
   photoURL?: string;
-  avatarId?: string;
   isMuted: boolean;
   isSpeaking: boolean;
   lastSeen: Timestamp;

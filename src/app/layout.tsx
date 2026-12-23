@@ -25,11 +25,11 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: 'Ses Kulesi' }],
   creator: 'Ses Kulesi',
-  metadataBase: new URL('https://seskulesi.netlify.app'),
+  metadataBase: new URL('https://seskulesi.com'),
   openGraph: {
     type: 'website',
     locale: 'tr_TR',
-    url: 'https://seskulesi.netlify.app',
+    url: 'https://seskulesi.com',
     title: 'Ses Kulesi | Oyun İçin Kesintisiz Sesli Sohbet',
     description: 'Oyuncular için tasarlanmış, gürültü engellemeli ve hızlı sesli sohbet platformu. Hemen ücretsiz dene.',
     siteName: 'Ses Kulesi',

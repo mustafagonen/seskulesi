@@ -15,7 +15,7 @@ import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { CreateRoomModal } from '@/components/room/CreateRoomModal';
 import { csMapById } from '@/lib/cs-maps';
-import { UserAvatar, avatarById, ensureVisitAvatar } from '@/components/ui/UserAvatar';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import type { Room, RoomPresence, Tower, TowerMember } from '@/types';
 
 interface OverviewParticipant {
@@ -26,7 +26,6 @@ interface OverviewParticipant {
   isLocal: boolean;
   isScreenSharing?: boolean;
   roomId: string;
-  avatarId?: string;
 }
 
 interface VoiceRoomsOverviewProps {
@@ -96,7 +95,6 @@ export function VoiceRoomsOverview({
           isLocal: p.isLocal,
           isScreenSharing: p.isScreenShareEnabled,
           roomId: room.id,
-          avatarId: p.isLocal && myId ? ensureVisitAvatar(room.id, myId) : roomPresences.find(r => r.roomId === room.id && r.userId === p.identity)?.avatarId,
         }));
       } else {
         map[room.id] = roomPresences
@@ -108,7 +106,6 @@ export function VoiceRoomsOverview({
             isMuted: p.isMuted,
             isLocal: p.userId === myId,
             roomId: room.id,
-            avatarId: p.userId === myId && activeRoomId === room.id ? ensureVisitAvatar(room.id, myId) : p.avatarId,
           }));
       }
     }
@@ -244,7 +241,7 @@ export function VoiceRoomsOverview({
                       className={`voice-participant ${p.isSpeaking ? 'speaking' : ''}`}
                     >
                       <span className={`voice-participant-avatar ${p.isLocal ? 'local' : ''}`}>
-                        <UserAvatar seed={p.identity || p.name} portrait={p.avatarId ? avatarById(p.avatarId) : undefined} />
+                        <UserAvatar seed={p.identity || p.name} />
                         {p.isMuted && <span className="voice-participant-muted"><MicOff size={8} /></span>}
                         {p.isScreenSharing && <span className="voice-participant-share"><Monitor size={8} /></span>}
                       </span>
@@ -345,7 +342,6 @@ export function VoiceRoomsOverview({
             targetMember={towerMembers.find(m => m.userId === contextMenu.participant.identity) || null}
             currentUserMember={userMember}
             currentUserEmail={session?.user?.email}
-            portrait={contextMenu.participant.avatarId ? avatarById(contextMenu.participant.avatarId) : undefined}
             currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
             steamPresence={steamPresences[contextMenu.participant.identity] || null}
             onVolumeChange={(vol) => setParticipantVolume(contextMenu.participant.identity, vol)}

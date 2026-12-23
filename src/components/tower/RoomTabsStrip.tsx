@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
 import { AnimatePresence } from 'framer-motion';
 import { Headphones, MessagesSquare, Plus, Lock, Leaf } from 'lucide-react';
-import { UserAvatar, avatarById, ensureVisitAvatar } from '@/components/ui/UserAvatar';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { useTower } from '@/providers/TowerProvider';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
@@ -130,14 +130,7 @@ export function RoomTabsStrip({ towerId, mode, activeId, rightSlot }: RoomTabsSt
                 <span className="room-tab-people" aria-label={`${count} katılımcı`}>
                   {people.slice(0, 3).map(p => (
                     <span key={p.userId} className={`room-tab-person ${p.isSpeaking ? 'speaking' : ''}`} title={p.name}>
-                      <UserAvatar
-                        seed={p.userId || p.name || '?'}
-                        portrait={
-                          p.userId === (session?.user?.id || session?.user?.email) && activeRoomId === room.id
-                            ? avatarById(ensureVisitAvatar(room.id, p.userId))
-                            : (p.avatarId ? avatarById(p.avatarId) : undefined)
-                        }
-                      />
+                      <UserAvatar seed={p.userId || p.name || '?'} />
                     </span>
                   ))}
                   {count > 3 && <span className="room-tab-person more">+{count - 3}</span>}

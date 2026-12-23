@@ -16,6 +16,7 @@ import { useLoading } from '@/providers/LoadingProvider';
 import { useTowerData } from '@/hooks/useTowerData';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { getRoleColor, getRoleLabel, isPremiumUser } from '@/lib/roles';
+import { RankBadge } from '@/components/ui/RankBadge';
 import { updateUserStatus } from '@/lib/user';
 import Tooltip from '@/components/ui/Tooltip';
 import { ThemeToggle } from '@/components/ui/ThemeToggle';
@@ -168,7 +169,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
         <div className="bottom-bar-group bottom-bar-user">
           <Link href="/profile" className="bottom-bar-identity" style={{ ['--tower-color' as string]: accent }}>
             <span className="bottom-bar-avatar">
-              <UserAvatar seed={userId || displayName} />
+              <UserAvatar seed={userId || displayName} email={session.user?.email} />
               <span className="bottom-bar-status-dot" style={{ background: statusColor, boxShadow: `0 0 6px ${statusColor}AA` }} />
             </span>
             <span className="bottom-bar-identity-text">
@@ -176,7 +177,10 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
                 {displayName}
                 {isPremiumUser(session.user?.email) && <Zap size={11} color="#F59E0B" fill="#F59E0B" style={{ flexShrink: 0 }} />}
               </span>
-              <span className="bottom-bar-role" style={{ color: roleColor }}>{getRoleLabel(role, session.user?.email)}</span>
+              <span className="bottom-bar-role" style={{ color: roleColor, display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                {getRoleLabel(role, session.user?.email)}
+                <RankBadge userId={userId} email={session.user?.email} variant="icon" size={13} />
+              </span>
             </span>
           </Link>
           <button
@@ -266,7 +270,7 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
         title={displayName}
       >
         <span className="rail-user-avatar">
-          <UserAvatar seed={userId || displayName} />
+          <UserAvatar seed={userId || displayName} email={session.user?.email} />
         </span>
         <span className="rail-user-status-label" style={{ color: statusColor }}>{statusLabel}</span>
       </button>
@@ -284,13 +288,16 @@ export function UserPanel({ layout = 'rail' }: UserPanelProps) {
             transition={{ duration: 0.16, ease: [0.4, 0, 0.2, 1] }}
           >
             <Link href="/profile" className="rail-user-menu-head" onClick={() => setMenuPos(null)}>
-              <span className="rail-user-menu-avatar"><UserAvatar seed={userId || displayName} /></span>
+              <span className="rail-user-menu-avatar"><UserAvatar seed={userId || displayName} email={session.user?.email} /></span>
               <span className="rail-user-menu-identity">
                 <span className="rail-user-menu-name">
                   {displayName}
                   {isPremiumUser(session.user?.email) && <Zap size={11} color="#F59E0B" fill="#F59E0B" style={{ flexShrink: 0 }} />}
                 </span>
-                <span className="rail-user-menu-role" style={{ color: roleColor }}>{getRoleLabel(role, session.user?.email)}</span>
+                <span className="rail-user-menu-role" style={{ color: roleColor, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  {getRoleLabel(role, session.user?.email)}
+                  <RankBadge userId={userId} email={session.user?.email} variant="pill" />
+                </span>
               </span>
             </Link>
 

@@ -12,7 +12,6 @@ import { getBatchSteamPresence, getSteamPresence } from '@/lib/steam';
 import type { SteamGamePresence } from '@/types';
 import { ScreenShareViewer } from '@/components/room/ScreenShareViewer';
 import { closeVisit, openVisit, touchVisit } from '@/lib/history/record';
-import { clearVisitAvatar, ensureVisitAvatar } from '@/components/ui/UserAvatar';
 
 /**
  * LiveKit bağlantısını ve oda içi senkronizasyonu (katılımcılar, presence,
@@ -308,7 +307,6 @@ function VoiceSync({
     if (!nextId || !activeRoomId || !activeTowerId || !session?.user) return;
 
     const presenceRef = doc(firestore, 'roomPresences', nextId);
-    const avatarId = ensureVisitAvatar(activeRoomId, userId);
     const write = () => {
       const payload: Record<string, unknown> = {
         id: nextId,
@@ -317,7 +315,6 @@ function VoiceSync({
         userId,
         name: session.user.nickname || session.user.name || 'Kullanıcı',
         photoURL: session.user.image || '',
-        avatarId,
         isMuted: muteRef.current,
         isDeafened: deafenRef.current,
         lastSeen: serverTimestamp(),
@@ -361,7 +358,6 @@ function VoiceSync({
       const leavingVisit = visitIdRef.current;
       window.setTimeout(() => {
         if (presenceGenRef.current !== gen) return;
-        clearVisitAvatar(activeRoomId, userId);
         if (presenceIdRef.current === leavingId) {
           deleteDoc(doc(firestore, 'roomPresences', leavingId)).catch(() => {});
         }

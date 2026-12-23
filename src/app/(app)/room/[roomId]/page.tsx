@@ -50,7 +50,8 @@ import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
 import { updateUserSettings } from '@/lib/user';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
-import { UserAvatar, avatarById, avatarFor, ensureVisitAvatar, type AvatarPortrait } from '@/components/ui/UserAvatar';
+import { RankBadge } from '@/components/ui/RankBadge';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import Link from 'next/link';
 import { ConfirmLeaveModal } from '@/components/room/ConfirmLeaveModal';
 import { RoomMusicPanel } from '@/components/room/RoomMusicPanel';
@@ -491,41 +492,6 @@ function RoomInner({
     setContextMenu(null);
   }, [towerData, kickParticipant]);
 
-  const [presenceAvatars, setPresenceAvatars] = useState<Record<string, string>>({});
-  const myId = session?.user?.id || session?.user?.email || participantId || '';
-  const [myVisitId, setMyVisitId] = useState('');
-
-  useEffect(() => {
-    if (!myId) return;
-    const visitId = ensureVisitAvatar(roomId, myId);
-    const frameId = window.requestAnimationFrame(() => setMyVisitId(visitId));
-    return () => window.cancelAnimationFrame(frameId);
-  }, [roomId, myId]);
-
-  useEffect(() => {
-    if (!db) return;
-
-    const q = query(collection(db, 'roomPresences'), where('roomId', '==', roomId));
-    const unsub = onSnapshot(q, (snap) => {
-      const next: Record<string, string> = {};
-      snap.docs.forEach((d) => {
-        const data = d.data();
-        if (data.userId && data.avatarId) next[String(data.userId)] = String(data.avatarId);
-      });
-      setPresenceAvatars(next);
-    });
-    return () => unsub();
-  }, [roomId]);
-
-  const portraitFor = (identity: string, isLocal?: boolean) => {
-    if ((isLocal || identity === myId) && myVisitId) return avatarById(myVisitId);
-    const published = presenceAvatars[identity];
-    return published ? avatarById(published) : avatarFor(identity);
-  };
-
-  const roomPortraits = Object.fromEntries(
-    participants.map((p) => [p.identity, portraitFor(p.identity, p.isLocal)])
-  );
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -551,7 +517,6 @@ function RoomInner({
               <ParticipantTile
                 key={participant.identity}
                 participant={participant}
-                portrait={roomPortraits[participant.identity]}
                 currentVolume={participantVolumes[participant.identity] ?? 100}
                 steamPresence={steamPresences[participant.identity]}
                 onContextMenu={(e, p) => {
@@ -574,7 +539,6 @@ function RoomInner({
               userRole={userMember?.role}
               userEmail={session?.user?.email}
               userId={session?.user?.id || session?.user?.email}
-              portraits={roomPortraits}
             />
           </div>
         )}
@@ -786,7 +750,6 @@ function RoomInner({
             currentUserMember={userMember}
             currentUserEmail={session?.user?.email}
             currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
-            portrait={roomPortraits[contextMenu.participant.identity]}
             steamPresence={steamPresences[contextMenu.participant.identity] || null}
             onVolumeChange={(vol) => setParticipantVolume(contextMenu.participant.identity, vol)}
             onKick={() => kickParticipant(contextMenu.participant.identity)}
@@ -800,9 +763,8 @@ function RoomInner({
   );
 }
 
-function ParticipantTile({ participant, portrait, currentVolume, steamPresence, onContextMenu }: {
+function ParticipantTile({ participant, currentVolume, steamPresence, onContextMenu }: {
   participant: Participant;
-  portrait?: import('@/components/ui/UserAvatar').AvatarPortrait;
   currentVolume: number;
   steamPresence?: SteamGamePresence;
   onContextMenu: (e: React.MouseEvent, p: Participant) => void;
@@ -837,7 +799,7 @@ function ParticipantTile({ participant, portrait, currentVolume, steamPresence, 
     >
       <div style={{ position: 'relative', marginBottom: 10 }}>
         <div style={{ width: 68, height: 68, borderRadius: '50%', overflow: 'hidden', display: 'flex' }}>
-          <UserAvatar seed={participant.identity || participant.name || '?'} portrait={portrait} size={68} />
+          <UserAvatar seed={participant.identity || participant.name || '?'} size={68} />
         </div>
         {isScreenSharing && (
           <div style={{ position: 'absolute', top: -4, left: -4, width: 20, height: 20, borderRadius: '50%', background: '#f59e0b', border: '2px solid var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 8px rgba(245,158,11,0.6)' }}>
@@ -856,6 +818,7 @@ function ParticipantTile({ participant, portrait, currentVolume, steamPresence, 
         <span style={{ fontSize: 12, fontWeight: 600, color: isSpeaking ? 'var(--accent-primary)' : 'var(--text-primary)', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
           {participant.name || participant.identity}
         </span>
+        <RankBadge userId={participant.identity} variant="pill" style={{ marginTop: 4 }} />
         {isScreenSharing && (
           <span style={{
             fontSize: 10,
@@ -994,14 +957,12 @@ function RoomChat({
   userRole,
   userEmail,
   userId,
-  portraits,
 }: {
   roomId: string;
   participantName: string;
   userRole?: TowerRole;
   userEmail?: string | null;
   userId?: string | null;
-  portraits: Record<string, AvatarPortrait>;
 }) {
   const [messages, setMessages] = useState<RoomMessage[]>([]);
   const [input, setInput] = useState('');
@@ -1312,12 +1273,12 @@ function RoomChat({
                   </span>
                 )}
                 <span className={`room-msg-ava ${isBot ? 'bot' : ''} ${grouped ? 'ghost' : ''}`}>
-                  {grouped ? '' : isBot ? '♪' : <UserAvatar seed={msg.senderId || msg.senderName || '?'} portrait={portraits[msg.senderId]} />}
+                  {grouped ? '' : isBot ? '♪' : <UserAvatar seed={msg.senderId || msg.senderName || '?'} />}
                 </span>
                 <div className="room-msg-main">
                   {!grouped && (
                     <header className="room-msg-meta">
-                      <b>{isBot ? 'Müzik botu' : msg.senderName}</b>
+                      <b>{isBot ? 'Müzik botu' : msg.senderName}</b>{!isBot && <RankBadge userId={msg.senderId} variant="icon" size={13} style={{ marginLeft: 4, verticalAlign: '-2px' }} />}
                       {isMe && <em>sen</em>}
                       {isBot && <em>sistem</em>}
                       <time>{messageClock(msg.createdAt)}</time>

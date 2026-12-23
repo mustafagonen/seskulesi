@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useSession, signOut } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
+import { RankBadge } from '@/components/ui/RankBadge';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { 
   User, Headphones, Monitor, Save, ShieldCheck, 
@@ -220,7 +221,7 @@ export default function ProfilePage() {
           border: '3px solid var(--accent-primary)',
           boxShadow: '0 20px 40px rgba(249,21,21,0.15)'
         }}>
-          <UserAvatar seed={session.user.id || session.user.email || session.user.name || '?'} size={100} />
+          <UserAvatar seed={session.user.id || session.user.email || session.user.name || '?'} email={session.user.email} size={100} />
         </div>
         <div>
           <h1 style={{ fontSize: 32, fontWeight: 900, marginBottom: 4 }}>Profil Ayarları</h1>
@@ -294,6 +295,8 @@ export default function ProfilePage() {
                       <InfoCard icon={<Mail size={16} />} label="E-posta" value={session.user.email || 'N/A'} />
                       <InfoCard icon={<Hash size={16} />} label="Benzersiz ID" value={session.user.uniqueId || 'N/A'} isCopyable />
                     </div>
+
+                    <RankBadge userId={session.user.id || session.user.email} email={session.user.email} variant="card" />
 
                     <div style={{ height: 1, background: 'var(--border-subtle)', margin: '12px 0' }} />
 

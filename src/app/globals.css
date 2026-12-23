@@ -8638,3 +8638,74 @@ input[type="range"]::-moz-range-thumb:hover {
 @media (prefers-reduced-motion: reduce) {
   .pk-plate.is-winner, .pk-move, .pk-move.allin, .pk-net, .pk-result, .pk-bar, .pk-moves .raise.shove, .pk-show, .pk-hand { animation: none; }
 }
+
+/* ── Seviye rozetleri (RankBadge) ───────────────────────────── */
+.rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px 1px 3px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--rank-color);
+  background: color-mix(in srgb, var(--rank-color) 13%, transparent);
+  border: 1px solid color-mix(in srgb, var(--rank-color) 38%, transparent);
+}
+.rank-pill-commander {
+  color: #2a1700;
+  background: linear-gradient(100deg, #a86e08, #ffd24a 30%, #fff1b0 50%, #ffd24a 70%, #a86e08);
+  background-size: 220% 100%;
+  border-color: #ffe590;
+  box-shadow: 0 0 10px rgba(255, 210, 74, 0.45);
+  animation: rank-shine 4.5s linear infinite;
+}
+.rank-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--rank-color) 14%, var(--bg-elevated)), var(--bg-elevated));
+  border: 1px solid color-mix(in srgb, var(--rank-color) 35%, transparent);
+}
+.rank-card-commander {
+  background: linear-gradient(135deg, rgba(122, 15, 31, 0.55), rgba(255, 210, 74, 0.12) 60%, var(--bg-elevated));
+  border-color: rgba(255, 210, 74, 0.6);
+  box-shadow: 0 0 24px rgba(255, 210, 74, 0.18);
+}
+.rank-card-body { min-width: 0; flex: 1; }
+.rank-card-name {
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--rank-color);
+}
+.rank-card-sub { font-size: 12px; color: var(--text-secondary, var(--text-muted)); margin-top: 2px; }
+.rank-card-bar {
+  height: 6px;
+  margin-top: 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rank-color) 14%, transparent);
+  overflow: hidden;
+}
+.rank-card-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--rank-color);
+  transition: width 0.6s ease;
+}
+.rank-card-next { font-size: 11px; color: var(--text-muted); margin-top: 5px; }
+@keyframes rank-shine {
+  from { background-position: 110% 0; }
+  to { background-position: -110% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rank-pill-commander { animation: none; }
+}

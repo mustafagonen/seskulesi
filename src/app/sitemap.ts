@@ -1,7 +1,7 @@
 import { MetadataRoute } from 'next';
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const baseUrl = 'https://seskulesi.netlify.app';
+  const baseUrl = 'https://seskulesi.com';
 
   // Ana rotalarımız
   const routes = [
