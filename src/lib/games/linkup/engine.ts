@@ -1,38 +1,28 @@
 import { SUPER_LIG } from './clubs';
-import {
-  CLUB_BY_CODE,
-  CLUBS,
-  COUNTRIES,
-  norm,
-  PLAYERS,
-  PLAYER_BY_ID,
-  playersWithClubCountry,
-  playersWithClubs,
-  type Footballer,
-} from './data';
+import { CLUB_BY_CODE, type Footballer } from './data';
+import { PLAYERS, PLAYER_BY_ID, playersWithClubCountry, playersWithClubs } from './players-db';
+import { BOT_NAMES, CAREER_STEP_MS, LOCK_MS, MAX_ROUNDS, ROUND_END_MS, ROUND_MS, WIN_ROUNDS } from './meta';
 import type { BotLevel, LinkupAction, LinkupMode, LinkupSeat, LinkupState, Question } from './types';
 
-export const WIN_ROUNDS = 3;
-export const MAX_ROUNDS = 12;
-export const ROUND_MS: Record<LinkupMode, number> = { classic: 30_000, career: 45_000, country: 30_000, reverse: 40_000 };
-export const ROUND_END_MS = 4_500;
-export const LOCK_MS = 2_500;
-export const CAREER_STEP_MS = 5_000;
-export const MODE_NAMES: Record<LinkupMode, string> = {
-  classic: 'Klasik',
-  career: 'Kariyer Yolu',
-  country: 'Takım + Ülke',
-  reverse: 'Ters',
-};
-export const BOT_NAMES: Record<BotLevel, string> = { 1: 'Çaylak Bot', 2: 'Taktik Bot', 3: 'Hoca Bot' };
+export { BOT_NAMES, CAREER_STEP_MS, LOCK_MS, MAX_ROUNDS, MODE_NAMES, ROUND_END_MS, ROUND_MS, WIN_ROUNDS } from './meta';
 
 type Rng = () => number;
 const pick = <T,>(list: readonly T[], rng: Rng): T => list[Math.floor(rng() * list.length)];
 const between = (lo: number, hi: number, rng: Rng) => lo + rng() * (hi - lo);
 
+/**
+ * Soru seçiminde yalnızca "tanınmış" oyuncular sayılır (en az bu kadar dilde
+ * Wikipedia maddesi olan). Cevap olarak ise veri setindeki herkes kabul edilir.
+ */
+export const FAME_Q = 18;
+const FAME_TOP = 55;
+
 /* ── Soru havuzları (bir kez hesaplanır) ── */
 interface Tagged {
+  /** Tanınmış cevap sayısı. */
   n: number;
+  /** Toplam cevap sayısı. */
+  all: number;
   tr: boolean;
 }
 interface Pools {
@@ -41,43 +31,26 @@ interface Pools {
 }
 let pools: Pools | null = null;
 
-/** Kolay kariyer / ters soruları: herkesin aklına gelen adlar. */
-const FAMOUS = new Set([
-  'Cristiano Ronaldo', 'Lionel Messi', 'Neymar', 'Zinedine Zidane', 'Ronaldinho', 'Ronaldo Nazário',
-  'Thierry Henry', 'Andrés Iniesta', 'Xavi Hernández', 'Luka Modrić', 'Toni Kroos', 'Robert Lewandowski',
-  'Erling Haaland', 'Kylian Mbappé', 'Mohamed Salah', 'Kevin De Bruyne', 'Harry Kane', 'Wayne Rooney',
-  'David Beckham', 'Steven Gerrard', 'Frank Lampard', 'Didier Drogba', 'Samuel Eto\'o', 'Sergio Agüero',
-  'Luis Suárez', 'Zlatan Ibrahimović', 'Kaká', 'Roberto Carlos', 'Hakan Şükür', 'Emre Belözoğlu',
-  'Arda Turan', 'Alex de Souza', 'Burak Yılmaz', 'Gheorghe Hagi', 'Guti', 'Wesley Sneijder',
-  'Arjen Robben', 'Robin van Persie', 'Dirk Kuyt', 'Mesut Özil', 'İlkay Gündoğan', 'Hakan Çalhanoğlu',
-  'Arda Güler', 'Mauro Icardi', 'Edin Džeko', 'Radamel Falcao', 'Mario Gómez', 'Ricardo Quaresma',
-  'Pepe', 'Nani', 'Luís Figo', 'Deco', 'Franck Ribéry', 'Karim Benzema', 'Paul Pogba', 'Eden Hazard',
-  'Sergio Ramos', 'Iker Casillas', 'Fernando Torres', 'David Villa', 'David Silva', 'Cesc Fàbregas',
-  'Juan Mata', 'Xabi Alonso', 'Andrea Pirlo', 'Gianluigi Buffon', 'Fabio Cannavaro', 'Patrick Vieira',
-  'Ruud van Nistelrooy', 'Clarence Seedorf', 'Michael Ballack', 'Miroslav Klose', 'Lukas Podolski',
-  'Petr Čech', 'Son Heung-min', 'Jay-Jay Okocha', 'Nihat Kahveci', 'Tuncay Şanlı', 'Rüştü Reçber',
-  'Sergen Yalçın', 'Volkan Demirel', 'Selçuk İnan', 'Okan Buruk', 'Mario Jardel', 'Harry Kewell',
-  'Ryan Babel', 'Fred', 'Yaya Touré', 'Gabriel Batistuta', 'Carlos Tevez', 'Bafetimbi Gomis',
-  'Vincent Aboubakar', 'Fernando Muslera', 'Felipe Melo', 'Pierre van Hooijdonk',
-].map((name) => norm(name).replace(/ /g, '-')));
-
 const touchesLig = (clubs: string[]) => clubs.some((c) => SUPER_LIG.has(c));
 
 function inBand(level: BotLevel, n: number, kind: 'pair' | 'country') {
   if (kind === 'pair') {
-    if (level === 1) return n >= 4;
-    if (level === 2) return n >= 2 && n <= 6;
-    return n >= 2 && n <= 3;
+    if (level === 1) return n >= 5;
+    if (level === 2) return n >= 2 && n <= 8;
+    return n >= 1 && n <= 3;
   }
-  if (level === 1) return n >= 3;
-  if (level === 2) return n >= 2 && n <= 4;
-  return n === 1;
+  if (level === 1) return n >= 5;
+  if (level === 2) return n >= 2 && n <= 6;
+  return n >= 1 && n <= 2;
 }
 
-function careerPool(level: BotLevel): Footballer[] {
-  if (level === 1) return PLAYERS.filter((p) => p.clubs.length >= 3 && FAMOUS.has(p.id));
-  if (level === 3) return PLAYERS.filter((p) => p.clubs.length >= 4 && !FAMOUS.has(p.id));
-  return PLAYERS.filter((p) => p.clubs.length >= 4);
+/** Kariyer / ters soruları için oyuncu havuzu: zorluk tanınırlıkla ayarlanır. */
+function careerPool(level: BotLevel, career: boolean): Footballer[] {
+  // Çok eski kuşaklar (1960 öncesi doğanlar) bu sorularda sorulmaz.
+  const ok = (p: Footballer) => p.clubs.length >= 3 && (!career || p.dated) && (p.born === 0 || p.born >= 1960);
+  if (level === 1) return PLAYERS.filter((p) => ok(p) && p.fame >= FAME_TOP);
+  if (level === 2) return PLAYERS.filter((p) => ok(p) && p.fame >= (career ? 30 : 40));
+  return PLAYERS.filter((p) => ok(p) && p.fame >= FAME_Q && p.fame < FAME_TOP && p.clubs.length >= 4);
 }
 
 /** Kalanlar arasında Süper Lig payını korur. */
@@ -90,36 +63,67 @@ function pickHalf<T extends { tr: boolean }>(list: T[], rng: Rng): T {
 
 function getPools(): Pools {
   if (pools) return pools;
-  const codes = CLUBS.map((c) => c.code);
-  const countrySize = new Map(COUNTRIES.map((c) => [c, PLAYERS.filter((p) => p.country === c).length]));
-  const pairs: Pools['pairs'] = [];
-  for (let i = 0; i < codes.length; i += 1) {
-    for (let j = i + 1; j < codes.length; j += 1) {
-      const n = playersWithClubs([codes[i], codes[j]]).length;
-      if (n >= 2) pairs.push({ a: codes[i], b: codes[j], n, tr: SUPER_LIG.has(codes[i]) || SUPER_LIG.has(codes[j]) });
+  const pairCount = new Map<string, { n: number; all: number }>();
+  const countryCount = new Map<string, { n: number; all: number }>();
+  const famousByCountry = new Map<string, number>();
+  for (const p of PLAYERS) {
+    const famous = p.fame >= FAME_Q ? 1 : 0;
+    const cs = [...p.clubs].sort();
+    for (let i = 0; i < cs.length; i += 1) {
+      for (let j = i + 1; j < cs.length; j += 1) {
+        const k = `${cs[i]}-${cs[j]}`;
+        const e = pairCount.get(k) ?? { n: 0, all: 0 };
+        e.n += famous; e.all += 1;
+        pairCount.set(k, e);
+      }
+    }
+    for (const country of p.countries) {
+      if (famous) famousByCountry.set(country, (famousByCountry.get(country) ?? 0) + 1);
+      for (const club of p.clubs) {
+        const k = `${club}|${country}`;
+        const e = countryCount.get(k) ?? { n: 0, all: 0 };
+        e.n += famous; e.all += 1;
+        countryCount.set(k, e);
+      }
     }
   }
+  const pairs: Pools['pairs'] = [];
+  for (const [k, e] of pairCount) {
+    // En az bir tanınmış ve toplamda en az iki cevabı olan eşleşmeler sorulur.
+    if (e.n < 1 || e.all < 2) continue;
+    const [a, b] = k.split('-');
+    pairs.push({ a, b, ...e, tr: SUPER_LIG.has(a) || SUPER_LIG.has(b) });
+  }
   const countryQs: Pools['countryQs'] = [];
-  for (const country of COUNTRIES) {
-    for (const club of codes) {
-      const n = playersWithClubCountry(club, country).length;
-      if (n < 1) continue;
-      const tr = SUPER_LIG.has(club);
-      if (!tr && (countrySize.get(country) ?? 0) < 6) continue;
-      countryQs.push({ club, country, n, tr });
-    }
+  for (const [k, e] of countryCount) {
+    if (e.n < 1) continue;
+    const [club, country] = k.split('|');
+    const tr = SUPER_LIG.has(club);
+    // Az bilinen ülkeler yalnızca Süper Lig kulüpleriyle sorulur.
+    if (!tr && (famousByCountry.get(country) ?? 0) < 40) continue;
+    countryQs.push({ club, country, ...e, tr });
   }
   pools = { pairs, countryQs };
   return pools;
 }
 
+/** Bir sorunun doğru cevapları (tanınmışlar önce). */
 export function validAnswers(q: Question): Footballer[] {
   switch (q.kind) {
     case 'classic': return playersWithClubs([q.a, q.b]);
     case 'country': return playersWithClubCountry(q.club, q.country);
-    case 'career': return [PLAYER_BY_ID.get(q.pid) as Footballer];
-    case 'reverse': return [PLAYER_BY_ID.get(q.pid) as Footballer];
+    case 'career': {
+      const same = PLAYERS.filter((p) => careerMatches(p, q.path));
+      return same.length ? same : [PLAYER_BY_ID.get(q.pid) as Footballer].filter(Boolean);
+    }
+    case 'reverse': return [PLAYER_BY_ID.get(q.pid) as Footballer].filter(Boolean);
   }
+}
+
+/** Kariyer sorusunda aynı kulüp sırasını izleyen her oyuncu doğru sayılır. */
+function careerMatches(p: Footballer, path: string[]) {
+  const mine = p.clubs.slice(0, 8);
+  return mine.length === path.length && mine.every((c, i) => c === path[i]);
 }
 
 function pairKey(a: string, b: string) {
@@ -160,15 +164,19 @@ export function makeQuestion(mode: LinkupMode, used: string[], rng: Rng, now: nu
     const s = pickHalf(list.length ? list : p.countryQs, rng);
     return { kind: 'country', club: s.club, country: s.country };
   }
-  const prefix = mode === 'career' ? 'k:' : 'r:';
-  const band = careerPool(level).filter((pl) => !seen.has(prefix + pl.id));
-  const wider = PLAYERS.filter((pl) => pl.clubs.length >= 3 && !seen.has(prefix + pl.id));
-  const list = (band.length ? band : wider.length ? wider : careerPool(level)).map((pl) => ({ ...pl, tr: touchesLig(pl.clubs) }));
-  const player = pickHalf(list, rng);
-  if (mode === 'career') {
+  const career = mode === 'career';
+  const prefix = career ? 'k:' : 'r:';
+  const band = careerPool(level, career).filter((pl) => !seen.has(prefix + pl.id));
+  const wider = PLAYERS.filter((pl) => pl.clubs.length >= 3 && pl.fame >= FAME_Q && (!career || pl.dated) && !seen.has(prefix + pl.id));
+  const list = (band.length ? band : wider.length ? wider : careerPool(level, career)).map((pl) => ({ pl, tr: touchesLig(pl.clubs) }));
+  const player = pickHalf(list, rng).pl;
+  if (career) {
     return { kind: 'career', pid: player.id, path: player.clubs.slice(0, 8), shown: 1, nextAt: now + CAREER_STEP_MS };
   }
-  return { kind: 'reverse', pid: player.id, need: Math.min(3, player.clubs.length - 1), found: [] };
+  return {
+    kind: 'reverse', pid: player.id, need: Math.min(3, player.clubs.length - 1), found: [],
+    name: player.name, country: player.country, total: player.clubs.length,
+  };
 }
 
 /* ── Durum kurucuları ── */
@@ -233,7 +241,7 @@ function startRound(state: LinkupState, now: number, rng: Rng): LinkupState {
     nextAt: 0,
     lockUntil: [0, 0],
     result: null,
-    used: [...new Set([...state.used.map(canonKey), questionKey(q)])],
+    used: [...new Set([...state.used.map(canonKey), questionKey(q)])].slice(-300),
     lastText: `${state.round + 1}. tur başladı.`,
     version: state.version + 1,
   };
@@ -242,10 +250,11 @@ function startRound(state: LinkupState, now: number, rng: Rng): LinkupState {
 
 function sample(q: Question, rng: Rng): string[] {
   if (q.kind === 'reverse') {
-    const p = PLAYER_BY_ID.get(q.pid) as Footballer;
-    return p.clubs.map((c) => CLUB_BY_CODE.get(c)?.name ?? c);
+    const p = PLAYER_BY_ID.get(q.pid);
+    return p ? p.clubs.map((c) => CLUB_BY_CODE.get(c)?.name ?? c) : [];
   }
-  const list = [...validAnswers(q)];
+  // Tanınmış cevaplardan birkaçı: önce en bilinenlerden karışık dört isim.
+  const list = validAnswers(q).slice(0, 10);
   for (let i = list.length - 1; i > 0; i -= 1) {
     const j = Math.floor(rng() * (i + 1));
     [list[i], list[j]] = [list[j], list[i]];
@@ -293,7 +302,8 @@ export function answer(state: LinkupState, seat: number, id: string, now: number
     const club = CLUB_BY_CODE.get(id);
     if (!club) throw new Error('Bilinmeyen kulüp.');
     if (q.found.some((f) => f.club === id)) throw new Error('Bu kulüp zaten bulundu.');
-    const p = PLAYER_BY_ID.get(q.pid) as Footballer;
+    const p = PLAYER_BY_ID.get(q.pid);
+    if (!p) throw new Error('Soru verisi bulunamadı.');
     if (!p.clubs.includes(id)) return lock(state, seat, now, `${name}: ${club.name} yanlış.`);
     const found = [...q.found, { club: id, by: seat }];
     const mine = found.filter((f) => f.by === seat).length;
@@ -302,12 +312,15 @@ export function answer(state: LinkupState, seat: number, id: string, now: number
   }
   const player = PLAYER_BY_ID.get(id);
   if (!player) throw new Error('Listeden bir oyuncu seç.');
-  const ok = q.kind === 'classic'
-    ? player.clubs.includes(q.a) && player.clubs.includes(q.b)
-    : q.kind === 'country'
-      ? player.country === q.country && player.clubs.includes(q.club)
-      : player.id === q.pid;
-  if (!ok) return lock(state, seat, now, `${name}: ${player.name} yanlış.`);
+  if (q.kind === 'classic') {
+    const miss = [q.a, q.b].filter((c) => !player.clubs.includes(c)).map((c) => CLUB_BY_CODE.get(c)?.name ?? c);
+    if (miss.length) return lock(state, seat, now, `${name}: ${player.name} yanlış — ${miss.join(' ve ')} formasını giymedi.`);
+  } else if (q.kind === 'country') {
+    if (!player.clubs.includes(q.club)) return lock(state, seat, now, `${name}: ${player.name} yanlış — ${CLUB_BY_CODE.get(q.club)?.name ?? q.club} formasını giymedi.`);
+    if (!player.countries.includes(q.country)) return lock(state, seat, now, `${name}: ${player.name} yanlış — ${player.country} oyuncusu.`);
+  } else if (player.id !== q.pid && !careerMatches(player, q.path)) {
+    return lock(state, seat, now, `${name}: ${player.name} yanlış.`);
+  }
   return endRound(state, seat, player.name, now, rng);
 }
 
@@ -319,7 +332,8 @@ function botMove(state: LinkupState, now: number, rng: Rng): LinkupState {
   const bot = state.seats[seat];
   const foot = { ...state, seats: state.seats } as LinkupState;
   if (q.kind === 'reverse') {
-    const p = PLAYER_BY_ID.get(q.pid) as Footballer;
+    const p = PLAYER_BY_ID.get(q.pid);
+    if (!p) return { ...state, plan: null };
     const left = p.clubs.filter((c) => !q.found.some((f) => f.club === c));
     if (!left.length) return { ...state, plan: null };
     const next = answer(foot, seat, pick(left, rng), now, rng, true);
@@ -329,10 +343,12 @@ function botMove(state: LinkupState, now: number, rng: Rng): LinkupState {
     }
     return next;
   }
-  const choices = validAnswers(q);
+  const all = validAnswers(q);
+  const famous = all.filter((p) => p.fame >= FAME_Q);
+  const choices = famous.length ? famous : all;
   if (!choices.length) return { ...state, plan: null };
   void bot;
-  return answer(foot, seat, pick(choices, rng).id, now, rng, true);
+  return answer(foot, seat, pick(choices.slice(0, 12), rng).id, now, rng, true);
 }
 
 const LINKUP_LOBBY_IDLE_MS = 15 * 60_000;
@@ -465,6 +481,4 @@ export function applyAction(state: LinkupState, action: LinkupAction, userId: st
   }
 }
 
-export function normalizeState(raw: LinkupState): LinkupState {
-  return { ...raw, lockUntil: raw.lockUntil ?? [0, 0], wrong: raw.wrong ?? [0, 0], used: raw.used ?? [], plan: raw.plan ?? null };
-}
+export { normalizeState } from './meta';

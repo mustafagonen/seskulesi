@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { deleteRoomBatak, sweepBatak } from '@/lib/games/batak/server';
+import { deleteRoomPoker, sweepPoker } from '@/lib/games/poker/server';
 import { deleteRoomBlackjack, sweepBlackjack } from '@/lib/games/blackjack/server';
 import { deleteRoomMatches, sweepMatches } from '@/lib/games/linkup/server';
 import {
@@ -33,6 +34,7 @@ interface Body {
   linkup?: boolean;
   blackjack?: boolean;
   batak?: boolean;
+  poker?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -93,6 +95,7 @@ export async function POST(request: NextRequest) {
             body.linkup === false ? Promise.resolve() : sweepMatches(roomId),
             body.blackjack ? sweepBlackjack(roomId) : Promise.resolve(),
             body.batak ? sweepBatak(roomId) : Promise.resolve(),
+            body.poker ? sweepPoker(roomId) : Promise.resolve(),
           ]);
         }
         return NextResponse.json({ ok: true, canClear }, { headers: NO_STORE });
@@ -105,7 +108,8 @@ export async function POST(request: NextRequest) {
         const matches = await deleteRoomMatches(roomId);
         const casino = await deleteRoomBlackjack(roomId);
         const batak = await deleteRoomBatak(roomId);
-        return NextResponse.json({ ok: true, canClear: true, removed: tables + matches + casino + batak }, { headers: NO_STORE });
+        const poker = await deleteRoomPoker(roomId);
+        return NextResponse.json({ ok: true, canClear: true, removed: tables + matches + casino + batak + poker }, { headers: NO_STORE });
       }
       default:
         throw new GameError('Bilinmeyen işlem.');

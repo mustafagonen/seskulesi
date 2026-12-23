@@ -69,17 +69,7 @@ import type { TowerRole } from '@/types';
 import { RoomBannedState } from '@/components/room/RoomBannedState';
 import { MicPermissionBanner } from '@/components/room/MicPermissionBanner';
 import { useRoomChat } from '@/providers/RoomChatProvider';
-import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
-import { OkeyPlusGameLayer } from '@/components/games/OkeyPlusGameLayer';
-import { LinkupGameLayer } from '@/components/games/LinkupGameLayer';
-import { BlackjackGameLayer } from '@/components/games/BlackjackGameLayer';
-import { GamesStore } from '@/components/games/GamesStore';
-import { useServerGame } from '@/hooks/useServerGame';
-import { useLinkupGame } from '@/hooks/useLinkupGame';
-import { useBlackjackGame } from '@/hooks/useBlackjackGame';
-import { useBatakGame } from '@/hooks/useBatakGame';
-import { BatakGameLayer } from '@/components/games/BatakGameLayer';
-import { matchOver } from '@/lib/games/okeyplus/engine';
+import { GamesHub } from '@/components/games/GamesHub';
 import { AttachmentCard } from '@/components/messages/AttachmentCard';
 import {
   attachmentKindLabel,
@@ -574,7 +564,7 @@ function RoomInner({
           </div>
           </div>
           <MusicCommandHint />
-          <OkeyPlusGameLayerWrapper roomId={roomId} />
+          <GamesHub roomId={roomId} />
         </div>
         {showChat && (
           <div className="room-chat-panel">
@@ -1483,143 +1473,5 @@ function RoomChat({
         </div>
       )}
     </div>
-  );
-}
-
-function OkeyPlusGameLayerWrapper({ roomId }: { roomId: string }) {
-  const { view, setView } = useOkeyPlusUi();
-  const { data: session } = useSession();
-  const userId = session?.user?.id || session?.user?.email || '';
-  const { tables } = useServerGame('okeyplus', 'okeytables', roomId, userId);
-  const { matches } = useLinkupGame(roomId);
-  const blackjack = useBlackjackGame(roomId);
-  const bj = blackjack.state;
-  const batak = useBatakGame(roomId, userId);
-  const seated = (seats: { type: string; userId: string }[]) =>
-    !!userId && seats.some((s) => s.type === 'human' && s.userId === userId);
-  const active = {
-    okey: tables.some((t) => seated(t.state.seats) && !matchOver(t.state)),
-    linkup: matches.some((m) => seated(m.state.seats) && m.state.phase !== 'finished'),
-    blackjack: !!bj && seated(bj.seats.map((x) => ({ type: x ? 'human' : 'open', userId: x?.userId ?? '' }))),
-    batak: batak.tables.some((t) => seated(t.state.seats) && t.state.phase !== 'finished'),
-  };
-  const [canClear, setCanClear] = useState(false);
-  const phaseSeen = useRef(new Map<string, { phase: string; at: number }>());
-  useEffect(() => {
-    let stop = false;
-    fetch('/api/games/kule101', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, op: 'sweep', permissions: true }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!stop && typeof data.canClear === 'boolean') setCanClear(data.canClear);
-      })
-      .catch(() => {});
-    return () => { stop = true; };
-  }, [roomId]);
-  useEffect(() => {
-    const now = Date.now();
-    let next = Infinity;
-    const arm = (key: string, phase: string, wait: number) => {
-      const prev = phaseSeen.current.get(key);
-      if (!prev || prev.phase !== phase) phaseSeen.current.set(key, { phase, at: now });
-      next = Math.min(next, (phaseSeen.current.get(key)?.at ?? now) + wait);
-    };
-    let okey = false;
-    let idle = false;
-    for (const table of tables) {
-      const phase = table.state.phase;
-      if (phase === 'playing' && table.state.turnDeadline) {
-        okey = true;
-        next = Math.min(next, table.state.turnDeadline + 200);
-      } else if (phase === 'finished') {
-        okey = true;
-        idle = true;
-        arm(`ok:${table.id}`, phase, 25_000);
-      } else if (phase === 'lobby') {
-        okey = true;
-        idle = true;
-        arm(`ok:${table.id}`, phase, 15 * 60_000);
-      }
-    }
-    let linkup = false;
-    for (const match of matches) {
-      const state = match.state;
-      if (state.phase === 'playing' || state.phase === 'roundEnd') {
-        linkup = true;
-        const due = state.phase === 'roundEnd' ? state.nextAt : state.deadline;
-        const plan = state.plan?.at ?? Infinity;
-        next = Math.min(next, due + 200, plan + 200);
-      } else if (state.phase === 'finished') {
-        linkup = true;
-        idle = true;
-        arm(`lu:${match.id}`, state.phase, 45_000);
-      } else if (state.phase === 'lobby') {
-        linkup = true;
-        idle = true;
-        arm(`lu:${match.id}`, state.phase, 15 * 60_000);
-      }
-    }
-    let casino = false;
-    if (bj && bj.seats.some(Boolean)) {
-      casino = true;
-      if (bj.phase === 'betting') {
-        if (bj.deadline) next = Math.min(next, bj.deadline + 200);
-        else arm('bj', `betting-${bj.round}`, 11 * 60_000);
-      } else {
-        const due = bj.phase === 'dealer' ? bj.settleAt : bj.phase === 'payout' ? bj.nextAt : bj.deadline;
-        next = Math.min(next, due + 400);
-      }
-    }
-    let batakOn = false;
-    for (const bt of batak.tables) {
-      const st = bt.state;
-      if (st.phase === 'finished') {
-        batakOn = true; idle = true; arm(`bt:${bt.id}`, st.phase, 60_000);
-      } else if (st.phase === 'lobby') {
-        batakOn = true; idle = true; arm(`bt:${bt.id}`, st.phase, 15 * 60_000);
-      } else {
-        batakOn = true;
-        const due = st.phase === 'trickEnd' || st.phase === 'handEnd' ? st.nextAt : (st.botAt || st.deadline);
-        if (due) next = Math.min(next, due + 300);
-      }
-    }
-    if (!okey && !linkup && !casino && !batakOn) return;
-    let stop = false;
-    const id = window.setTimeout(() => {
-      if (stop) return;
-      const games = okey ? (idle ? ['okeyplus', 'kule101'] : ['okeyplus']) : [];
-      fetch('/api/games/kule101', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId, op: 'sweep', games, linkup, blackjack: casino, batak: batakOn }),
-      })
-        .then((res) => res.json())
-        .then((data) => {
-          if (!stop && typeof data.canClear === 'boolean') setCanClear(data.canClear);
-        })
-        .catch(() => {});
-    }, Math.max(400, next - Date.now()));
-    return () => { stop = true; window.clearTimeout(id); };
-  }, [roomId, tables, matches, bj, batak.tables]);
-  const clearGames = async () => {
-    const res = await fetch('/api/games/kule101', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, op: 'clear' }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Oyunlar kapatılamadı.');
-  };
-  return (
-    <>
-      <GamesStore open={view === 'store'} onPlay={(id) => setView(id)} onClose={() => setView('closed')} active={active} />
-      <OkeyPlusGameLayer roomId={roomId} open={view === 'okey'} onClose={() => setView('store')} canClear={canClear} onClear={clearGames} />
-      <LinkupGameLayer roomId={roomId} open={view === 'linkup'} onClose={() => setView('store')} canClear={canClear} onClear={clearGames} />
-      <BlackjackGameLayer game={blackjack} open={view === 'blackjack'} onClose={() => setView('store')} />
-      <BatakGameLayer game={batak} open={view === 'batak'} onClose={() => setView('store')} />
-    </>
   );
 }

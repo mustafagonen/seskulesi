@@ -1,5 +1,4 @@
 import { CLUB_DEFS } from './clubs';
-import { PLAYER_LINES } from './players';
 
 export interface Club {
   code: string;
@@ -10,9 +9,21 @@ export interface Club {
 }
 
 export interface Footballer {
+  /** Wikidata kimliği (Q olmadan). */
   id: string;
   name: string;
+  /** Türkçe adı farklıysa (aramada da kullanılır). */
+  alias: string;
+  /** Gösterilen ülke (ilk milli takım). */
   country: string;
+  /** Forma giydiği tüm milli takımlar; ülke sorularında hepsi doğru sayılır. */
+  countries: string[];
+  born: number;
+  /** Tanınırlık: kaç dilde Wikipedia maddesi var. */
+  fame: number;
+  /** Kariyerdeki tüm kulüplerin başlangıç yılı biliniyor mu (kariyer sorusu için). */
+  dated: boolean;
+  /** Kulüpler, kariyer sırasıyla. */
   clubs: string[];
 }
 
@@ -49,46 +60,9 @@ SHORT.BAR = 'BAR';
 export const CLUBS: Club[] = CLUB_DEFS.map(([code, name, c1, c2]) => ({ code, name, c1, c2, short: SHORT[code] ?? code }));
 export const CLUB_BY_CODE = new Map(CLUBS.map((c) => [c.code, c]));
 
-function parse(): Footballer[] {
-  const seen = new Set<string>();
-  const out: Footballer[] = [];
-  for (const raw of PLAYER_LINES.split('\n')) {
-    const line = raw.trim();
-    if (!line) continue;
-    const [name, country, clubs] = line.split('|');
-    if (!name || !country || !clubs) throw new Error(`Geçersiz oyuncu satırı: ${line}`);
-    const list = [...new Set(clubs.trim().split(/\s+/))];
-    for (const c of list) if (!CLUB_BY_CODE.has(c)) throw new Error(`Bilinmeyen kulüp kodu ${c}: ${name}`);
-    const id = norm(name).replace(/ /g, '-');
-    if (seen.has(id)) throw new Error(`Yinelenen oyuncu: ${name}`);
-    seen.add(id);
-    out.push({ id, name, country, clubs: list });
-  }
-  return out;
-}
+/* Oyuncu veri seti büyük olduğu için yalnızca sunucuda yüklenir: bkz. players-db.ts. */
 
-export const PLAYERS: Footballer[] = parse();
-export const PLAYER_BY_ID = new Map(PLAYERS.map((p) => [p.id, p]));
-export const COUNTRIES = [...new Set(PLAYERS.map((p) => p.country))].sort();
-
-const NORM_NAME = new Map(PLAYERS.map((p) => [p.id, norm(p.name)]));
 const NORM_CLUB = new Map(CLUBS.map((c) => [c.code, norm(c.name)]));
-
-/** Yazılan metne uyan oyuncular: önce ad/soyad başlangıcı, sonra içeren. */
-export function searchPlayers(query: string, limit = 7): Footballer[] {
-  const q = norm(query);
-  if (q.length < 2) return [];
-  const starts: Footballer[] = [];
-  const words: Footballer[] = [];
-  const has: Footballer[] = [];
-  for (const p of PLAYERS) {
-    const n = NORM_NAME.get(p.id) as string;
-    if (n.startsWith(q)) starts.push(p);
-    else if (n.split(' ').some((w) => w.startsWith(q))) words.push(p);
-    else if (n.includes(q)) has.push(p);
-  }
-  return [...starts, ...words, ...has].slice(0, limit);
-}
 
 export function searchClubs(query: string, limit = 7): Club[] {
   const q = norm(query);
@@ -101,13 +75,4 @@ export function searchClubs(query: string, limit = 7): Club[] {
     else if (n.includes(q) || norm(c.short) === q) b.push(c);
   }
   return [...a, ...b].slice(0, limit);
-}
-
-/** Verilen kulüplerin hepsinde oynamış oyuncular. */
-export function playersWithClubs(codes: string[]): Footballer[] {
-  return PLAYERS.filter((p) => codes.every((c) => p.clubs.includes(c)));
-}
-
-export function playersWithClubCountry(club: string, country: string): Footballer[] {
-  return PLAYERS.filter((p) => p.country === country && p.clubs.includes(club));
 }

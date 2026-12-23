@@ -22,11 +22,22 @@ interface ApiOut {
 }
 
 async function call(body: Record<string, unknown>): Promise<ApiOut> {
-  const res = await fetch('/api/games/batak', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  // Yanıt vermeyen istek hamle sırasını sonsuza dek kilitlemesin.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch('/api/games/batak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+  } catch {
+    throw new Error(ctl.signal.aborted ? 'Masa yanıt vermedi, tekrar dene.' : 'Bağlantı hatası, tekrar dene.');
+  } finally {
+    clearTimeout(timer);
+  }
   const data = (await res.json().catch(() => ({}))) as ApiOut;
   if (!res.ok || data.error) throw new Error(data.error || 'Masa güncellenemedi.');
   return data;
@@ -63,7 +74,9 @@ export function useBatakGame(roomId: string, userId: string) {
   const pub = tables.find((t) => t.id === tableId)?.state ?? (held?.id === tableId ? held.state : null);
   const own = view && view.tableId === tableId ? view.state : null;
   const mine = pub && userId ? seatOf(pub, userId) : -1;
+  // Elim, açık belgedeki kart sayısıyla tutmalı: süre dolunca yerime oynanan kart elde kalmasın.
   const ownReady = mine >= 0 && !!own && own.dealId === pub?.dealId && seatOf(own, userId) === mine
+    && (own.hands[mine]?.length ?? -1) === (pub?.hands[mine]?.length ?? -2)
     && (handOpen(own.hands[mine]) || (pub?.hands[mine]?.length ?? 0) === 0);
 
   const pubVersion = pub?.version ?? 0;
@@ -76,12 +89,17 @@ export function useBatakGame(roomId: string, userId: string) {
       if (stop || fetching.current) return;
       fetching.current = true;
       call({ roomId, tableId, op: 'view' })
-        .then((out) => { if (!stop && out.state && idRef.current === tableId) setView({ tableId, state: out.state }); })
+        // Etki yeniden çalışmış olsa da (hızlı bot hamleleri) gelen eli at: yalnızca daha eskiyse yoksay.
+        .then((out) => {
+          const got = out.state;
+          if (!got || idRef.current !== tableId) return;
+          setView((prev) => (prev && prev.tableId === tableId && prev.state.version > got.version ? prev : { tableId, state: got }));
+        })
         .catch(() => {})
         .finally(() => { fetching.current = false; });
     };
     run();
-    const id = window.setInterval(run, 3500);
+    const id = window.setInterval(run, 1500);
     return () => { stop = true; window.clearInterval(id); };
   }, [roomId, tableId, userId, mine, ownReady, pubVersion]);
 
@@ -89,6 +107,8 @@ export function useBatakGame(roomId: string, userId: string) {
     if (!pub) return null;
     if (mine < 0 || !own || own.dealId !== pub.dealId) return pub;
     if (own.version >= pub.version) return own;
+    // Elim eskiyse (kart sayısı tutmuyor) eski kartları gösterme; yenisi birazdan gelir.
+    if ((own.hands[mine]?.length ?? 0) !== (pub.hands[mine]?.length ?? 0)) return pub;
     // Kendi elim sunucudan gelen görünümden; geri kalan her şey en güncel herkese açık durumdan.
     return { ...pub, hands: pub.hands.map((h, i) => (i === mine ? own.hands[mine] : h)) };
   }, [pub, own, mine]);
@@ -99,7 +119,8 @@ export function useBatakGame(roomId: string, userId: string) {
     const out = await call({ roomId, tableId: id, op: 'act', action });
     if (out.serverNow) skew.current = out.serverNow - Date.now();
     if (out.removed) { selectTable(null); return out; }
-    if (out.state && idRef.current === id) setView({ tableId: id, state: out.state });
+    const got = out.state;
+    if (got && idRef.current === id) setView((prev) => (prev && prev.tableId === id && prev.state.version > got.version ? prev : { tableId: id, state: got }));
     return out;
   }, [roomId, selectTable]);
 

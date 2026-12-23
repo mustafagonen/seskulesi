@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Users, Link2, MessageSquare, Sparkles, History, Gamepad2 } from 'lucide-react';
+import { Users, Link2, MessageSquare, History, Gamepad2, Dices } from 'lucide-react';
 import { toast } from 'sonner';
 import { useSession } from 'next-auth/react';
 import { doc, getDoc, getDocs, query, collection, where } from 'firebase/firestore';
@@ -27,7 +27,8 @@ interface RoomTopBarToolsProps {
 export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
   const { activeRoomId, participants, steamPresences } = useVoiceGlobal();
   const { showChat, toggleChat } = useRoomChat();
-  const { showGame: showOkeyPlus, toggleGame: toggleOkeyPlus } = useOkeyPlusUi();
+  const { view: gamesView, setView: setGamesView } = useOkeyPlusUi();
+  const gamesOn = gamesView !== 'closed';
   const [history, setHistory] = useState(false);
   const [steamOpen, setSteamOpen] = useState(false);
   const [canLinkSteam, setCanLinkSteam] = useState(false);
@@ -109,15 +110,15 @@ export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
       </Tooltip>
 
       {connected && (
-        <Tooltip content={showOkeyPlus ? '101Kule masasını gizle' : '101Kule oyna'} position="bottom">
+        <Tooltip content={gamesOn ? 'Sesli odaya dön (oyun sürer)' : 'Oyun mağazasını aç'} position="bottom">
           <button
-            onClick={toggleOkeyPlus}
-            className={`room-topbar-btn ${showOkeyPlus ? 'active' : ''}`}
-            aria-label="101Kule"
-            aria-pressed={showOkeyPlus}
+            onClick={() => setGamesView(gamesOn ? 'closed' : 'store')}
+            className={`room-topbar-btn games ${gamesOn ? 'active' : ''}`}
+            aria-label={gamesOn ? 'Odaya dön' : 'Oyunlar'}
+            aria-pressed={gamesOn}
           >
-            <Sparkles size={15} />
-            <span className="hide-on-mobile">101Kule</span>
+            <Dices size={15} />
+            <span className="hide-on-mobile">{gamesOn ? 'Odaya dön' : 'Oyunlar'}</span>
           </button>
         </Tooltip>
       )}

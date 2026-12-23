@@ -148,7 +148,7 @@ function useCasinoSound(state: BJState, myUser: string) {
     state.seats.forEach((s, i) => {
       const o = p.seats[i];
       if (!s) return;
-      if (o && s.bet > o.bet) sfx.chip();
+      if (o && s.bet > o.bet && s.userId !== myUser) sfx.chip();
       const n = s.hands.reduce((a, h) => a + h.cards.length, 0);
       const m = o ? o.hands.reduce((a, h) => a + h.cards.length, 0) : 0;
       if (n > m && p.round === state.round) sfx.card();
@@ -205,12 +205,36 @@ export function BlackjackTable({ state, userId, now, onAction, onLeaveTable }: {
   const left = state.deadline > 0 && total ? Math.max(0, state.deadline - t) : 0;
   const pct = total && state.deadline > 0 ? Math.min(100, (left / total) * 100) : 0;
   const act = (a: { type: string; [k: string]: unknown }) => { unlockAudio(); onAction(a); };
-  const bet = me?.bet ?? 0;
+  // Fiş tıklamaları anında görünür; sunucuya kısa bir bekleyişten sonra tek bahis olarak gider
+  // (her tıklama ayrı istek olunca masa ağırlaşıp "takılıyordu").
+  const serverBet = me?.bet ?? 0;
+  const [draft, setDraft] = useState<{ round: number; amount: number } | null>(null);
+  const draftOn = !!draft && draft.round === state.round && state.phase === 'betting' && !!me && !me.ready;
+  const bet = draftOn ? draft!.amount : serverBet;
+  const avail = me ? me.chips + serverBet - bet : 0;
+  const betTimer = useRef(0);
+  const pendingBet = useRef<number | null>(null);
+  const flushBet = () => {
+    window.clearTimeout(betTimer.current);
+    const amount = pendingBet.current;
+    pendingBet.current = null;
+    if (amount !== null) act({ type: 'bet', amount });
+  };
+  useEffect(() => () => window.clearTimeout(betTimer.current), []);
+  const setBet = (amount: number, now = false) => {
+    setDraft({ round: state.round, amount });
+    pendingBet.current = amount;
+    window.clearTimeout(betTimer.current);
+    if (now) flushBet();
+    else betTimer.current = window.setTimeout(flushBet, 450);
+  };
   const addBet = (v: number) => {
     if (!me) return;
     const next = Math.min(MAX_BET, bet + v);
-    if (next - bet > me.chips) return;
-    act({ type: 'bet', amount: next });
+    if (next === bet || next - serverBet > me.chips) return;
+    unlockAudio();
+    sfx.chip();
+    setBet(next);
   };
   const needsRebuy = !!me && state.phase === 'betting' && bet === 0 && me.chips < MIN_BET;
   const insCost = me && me.hands[0] ? Math.floor(me.hands[0].bet / 2) : 0;
@@ -282,7 +306,7 @@ export function BlackjackTable({ state, userId, now, onAction, onLeaveTable }: {
 
       <footer className="bj-hud">
         <div className="bj-hud-left">
-          <div className="bj-wallet"><small>FİŞ</small><b>{me ? fmt(me.chips) : '—'}</b></div>
+          <div className="bj-wallet"><small>FİŞ</small><b>{me ? fmt(state.phase === 'betting' ? avail : me.chips) : '—'}</b></div>
           <div className="bj-wallet"><small>BAHİS</small><b>{me ? fmt(bet + (me.hands.reduce((a, h) => a + h.bet, 0))) : '—'}</b></div>
         </div>
 
@@ -290,15 +314,15 @@ export function BlackjackTable({ state, userId, now, onAction, onLeaveTable }: {
           {me && state.phase === 'betting' && !needsRebuy && (
             <>
               <div className="bj-rack">
-                {CHIPS.map((v) => <Chip key={v} v={v} size="4.2rem" onClick={() => addBet(v)} disabled={me.ready || v > me.chips || bet + v > MAX_BET} />)}
+                {CHIPS.map((v) => <Chip key={v} v={v} size="4.2rem" onClick={() => addBet(v)} disabled={me.ready || v > avail || bet + v > MAX_BET} />)}
               </div>
               <div className="bj-btns">
-                <button type="button" className="bj-btn ghost" disabled={bet === 0 || me.ready} onClick={() => act({ type: 'bet', amount: 0 })}>Temizle</button>
-                <button type="button" className="bj-btn ghost" disabled={me.ready || me.lastBet <= 0 || me.lastBet > me.chips + bet}
-                  onClick={() => act({ type: 'bet', amount: Math.min(me.lastBet, me.chips + bet) })}>
+                <button type="button" className="bj-btn ghost" disabled={bet === 0 || me.ready} onClick={() => setBet(0, true)}>Temizle</button>
+                <button type="button" className="bj-btn ghost" disabled={me.ready || me.lastBet <= 0 || me.lastBet > me.chips + serverBet || me.lastBet === bet}
+                  onClick={() => setBet(Math.min(me.lastBet, me.chips + serverBet), true)}>
                   Tekrarla {me.lastBet > 0 ? fmt(me.lastBet) : ''}
                 </button>
-                <button type="button" className="bj-btn gold" disabled={bet < MIN_BET || me.ready} onClick={() => act({ type: 'ready' })}>
+                <button type="button" className="bj-btn gold" disabled={bet < MIN_BET || me.ready} onClick={() => { flushBet(); act({ type: 'ready' }); }}>
                   {me.ready ? 'Bekleniyor…' : 'DAĞIT'}
                 </button>
               </div>

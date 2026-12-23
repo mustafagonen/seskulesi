@@ -1,4 +1,4 @@
-import { normalizeState } from './engine';
+import { normalizeState } from './meta';
 import type { LinkupState } from './types';
 
 /** İstemci tarafında Firestore belgesini maç durumuna çevirir (firebase-admin içermez). */

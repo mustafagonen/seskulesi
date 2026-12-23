@@ -84,6 +84,7 @@ function sanitize(raw: Record<string, unknown>, userId: string, name: string): B
       return { type: 'play', card: c };
     }
     case 'rematch': return { type: 'rematch' };
+    case 'resume': return { type: 'resume' };
     case 'hurry': return { type: 'hurry' };
     default: throw new GameError('Bilinmeyen hamle.');
   }

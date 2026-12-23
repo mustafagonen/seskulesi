@@ -6,6 +6,8 @@ export const MIN_BID = 5;
 export const DEALER_MIN_BID = 4;
 export const BID_MS = 25_000;
 export const TURN_MS = 30_000;
+/** Süresini iki kez kaçıran oyuncunun yerine oynanana kadar beklenen süre. */
+export const AUTO_MS = 6_000;
 export const TRICK_MS = 1_700;
 export const HANDEND_MS = 11_000;
 export const BOT_NAMES = ['Cemil', 'Nevin', 'Kadir', 'Seda', 'Orhan', 'Gülay'];
@@ -32,7 +34,7 @@ export function waitingTable(hostId: string, name: string): BatakState {
     ],
     hands: [[], [], [], []], dealId: 0, dealer: 0, round: 0, totalRounds: 5,
     bids: [null, null, null, null], bidTurn: 0, high: null, contract: null,
-    trick: [], leader: 0, turn: -1, trickNo: 0, tricksWon: [0, 0, 0, 0], broken: false, lastTrick: null,
+    trick: [], leader: 0, turn: -1, trickNo: 0, tricksWon: [0, 0, 0, 0], broken: false, lastTrick: null, history: [],
     played: [], score: [0, 0, 0, 0], log: [], deadline: 0, botAt: 0, nextAt: 0, winners: [], lastText: '',
   };
 }
@@ -123,6 +125,7 @@ function arm(s: BatakState, now: number, rng: Rng) {
   s.deadline = 0; s.botAt = 0;
   if (a < 0) return;
   if (s.seats[a].type === 'bot') s.botAt = now + 750 + Math.floor(rng() * 900);
+  else if (s.seats[a].auto) s.deadline = now + AUTO_MS;
   else s.deadline = now + (s.phase === 'playing' ? TURN_MS : BID_MS);
 }
 
@@ -140,7 +143,7 @@ function startHand(s: BatakState, now: number, rng: Rng) {
   s.dealId++; s.round++;
   s.dealer = s.round === 1 ? Math.floor(rng() * 4) : (s.dealer + 1) % 4;
   s.bids = [null, null, null, null]; s.high = null; s.contract = null;
-  s.trick = []; s.tricksWon = [0, 0, 0, 0]; s.trickNo = 0; s.broken = false; s.lastTrick = null; s.played = [];
+  s.trick = []; s.tricksWon = [0, 0, 0, 0]; s.trickNo = 0; s.broken = false; s.lastTrick = null; s.played = []; s.history = [];
   s.phase = 'bidding'; s.bidTurn = (s.dealer + 1) % 4; s.turn = -1; s.nextAt = 0;
   s.lastText = `${s.round}. el dağıtıldı. İhale ${s.seats[s.bidTurn].name} oyuncusunda.`;
   arm(s, now, rng);
@@ -159,8 +162,13 @@ function doBid(s: BatakState, amount: number, now: number, rng: Rng) {
   s.bids[who] = amount;
   if (amount > 0) s.high = { seat: who, bid: amount };
   s.lastText = amount > 0 ? `${s.seats[who].name}: ${amount}` : `${s.seats[who].name}: pas`;
-  if (who === s.dealer || amount === 13) { finishBidding(s, now, rng); return; }
-  s.bidTurn = (who + 1) % 4;
+  if (amount === 13) { finishBidding(s, now, rng); return; }
+  // Pas geçmeyen tek kişi ihaleyi tutuyorsa ihale biter.
+  const left = [0, 1, 2, 3].filter((i) => s.bids[i] !== 0);
+  if (s.high && left.length === 1 && left[0] === s.high.seat) { finishBidding(s, now, rng); return; }
+  let next = (who + 1) % 4;
+  while (s.bids[next] === 0) next = (next + 1) % 4;
+  s.bidTurn = next;
   arm(s, now, rng);
 }
 
@@ -190,11 +198,12 @@ export function scoreHand(s: BatakState): HandLog {
   const side = team ? [c.seat, partnerOf(c.seat)] : [c.seat];
   const got = side.reduce((a, i) => a + s.tricksWon[i], 0);
   const made = got >= c.bid;
+  // Her el 10 puan. İhaleyi tutan aldığı el kadar yazar, batan ihalesi kadar düşer; diğerleri aldıkları el kadar yazar.
   const delta = [0, 0, 0, 0];
-  for (const i of side) delta[i] = (made ? 1 : -1) * 10 * c.bid;
+  for (const i of side) delta[i] = made ? 10 * got : -10 * c.bid;
   for (let i = 0; i < 4; i++) {
     if (side.includes(i)) continue;
-    delta[i] = team ? s.tricksWon[i] + s.tricksWon[partnerOf(i)] : s.tricksWon[i];
+    delta[i] = 10 * (team ? s.tricksWon[i] + s.tricksWon[partnerOf(i)] : s.tricksWon[i]);
   }
   return { round: s.round, bidder: c.seat, bid: c.bid, trump: c.trump as Suit, tricks: [...s.tricksWon], made, delta };
 }
@@ -205,13 +214,14 @@ function resolveTrick(s: BatakState, now: number, rng: Rng) {
   s.tricksWon[winner]++;
   if (s.trick.some((t) => suitOf(t.card) === trump)) s.broken = true;
   s.lastTrick = { cards: s.trick, winner };
+  s.history = [...(s.history ?? []), { cards: s.trick, winner }];
   s.trick = []; s.trickNo++;
   if (s.trickNo === 13) {
     const log = scoreHand(s);
     s.log.push(log);
     log.delta.forEach((d, i) => { s.score[i] += d; });
     s.phase = 'handEnd'; s.turn = -1; s.nextAt = now + HANDEND_MS; s.deadline = 0; s.botAt = 0;
-    s.lastText = log.made ? `${s.seats[log.bidder].name} ihaleyi tuttu (+${10 * log.bid}).` : `${s.seats[log.bidder].name} ihalede battı (−${10 * log.bid}).`;
+    s.lastText = log.made ? `${s.seats[log.bidder].name} ihaleyi tuttu (+${log.delta[log.bidder]}).` : `${s.seats[log.bidder].name} ihalede battı (${log.delta[log.bidder]}).`;
     return;
   }
   s.phase = 'playing'; s.leader = winner; s.turn = winner;
@@ -271,7 +281,7 @@ export function tick(state: BatakState, now: number, rng: Rng = Math.random): Ba
       const seat = s.seats[a];
       if (seat.type === 'human') {
         seat.idle++;
-        if (seat.idle >= 2) { seat.type = 'bot'; }
+        if (seat.idle >= 2) seat.auto = true;
       }
       autoMove(s, a, now, rng);
     }
@@ -370,13 +380,20 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
       startHand(s, now, rng);
       break;
     }
+    case 'resume': {
+      if (me < 0) fail('Bu masada yerin yok.');
+      if (!s.seats[me].auto && !s.seats[me].idle) return state;
+      s.seats[me].auto = false; s.seats[me].idle = 0;
+      if (actor(s) === me) arm(s, now, rng);
+      break;
+    }
     case 'bid': {
       if (s.phase !== 'bidding') fail('Şu an ihale yok.');
       if (me !== s.bidTurn) fail('İhale sırası sende değil.');
       const a = Math.floor(action.amount);
       if (a === 0) { if (!canPass(s)) fail('Herkes pas geçti; ihale sana kaldı.'); }
       else if (a < minBidFor(s) || a > 13) fail(`İhale en az ${minBidFor(s)} olmalı.`);
-      s.seats[me].idle = 0;
+      s.seats[me].idle = 0; s.seats[me].auto = false;
       doBid(s, a, now, rng);
       break;
     }
@@ -384,7 +401,7 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
       if (s.phase !== 'trump') fail('Şu an koz seçilmiyor.');
       if (me !== s.contract?.seat) fail('Kozu ihaleyi alan seçer.');
       if (![0, 1, 2, 3].includes(action.suit)) fail('Geçersiz koz.');
-      s.seats[me].idle = 0;
+      s.seats[me].idle = 0; s.seats[me].auto = false;
       doTrump(s, action.suit, now, rng);
       break;
     }
@@ -393,7 +410,7 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
       if (me !== s.turn) fail('Sıra sende değil.');
       if (!s.hands[me].includes(action.card)) fail('Bu kart elinde yok.');
       if (!legalCards(s, me).includes(action.card)) fail(playRuleHint(s, me));
-      s.seats[me].idle = 0;
+      s.seats[me].idle = 0; s.seats[me].auto = false;
       doPlay(s, me, action.card, now, rng);
       break;
     }
@@ -401,7 +418,7 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
   return bumpVersion(s, now);
 }
 
-function playRuleHint(s: BatakState, me: number) {
+export function playRuleHint(s: BatakState, me: number) {
   const trump = s.contract?.trump as Suit;
   if (s.trick.length === 0) {
     return s.trickNo === 0 ? 'İlk eli koz dışı bir kartla açmalısın.' : 'Koz henüz oynanmadı; kozla başlayamazsın.';

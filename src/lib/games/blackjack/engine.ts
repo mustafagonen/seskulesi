@@ -74,9 +74,18 @@ export function seatOf(s: BJState, userId: string) {
 export const inRound = (seat: BJSeat | null): seat is BJSeat => !!seat && seat.hands.length > 0;
 const stake = (seat: BJSeat) => seat.hands.reduce((a, h) => a + h.bet, 0);
 
+const SHOE_SIZE = 52 * DECKS;
+/**
+ * Destedeki n. kart. Kalabalık bir elde (çok bölme) 6 deste bitebilir: o zaman
+ * aynı tohumdan türeyen yeni bir desteyle devam edilir, el asla kartsız kalmaz.
+ */
+function cardAt(s: BJState, ctx: BJCtx, pos: number): number {
+  const part = Math.floor(pos / SHOE_SIZE);
+  return ctx.deck(part ? `${s.seed}+${part}` : s.seed)[pos % SHOE_SIZE];
+}
+
 function draw(s: BJState, ctx: BJCtx, o = 0): BJCard {
-  const deck = ctx.deck(s.seed);
-  return { c: deck[s.pos++], o };
+  return { c: cardAt(s, ctx, s.pos++), o };
 }
 
 function bump(s: BJState, now: number) { s.version++; s.updatedAt = now; return s; }
@@ -126,7 +135,7 @@ function startRound(s: BJState, now: number, ctx: BJCtx) {
 }
 
 function peek(s: BJState, now: number, ctx: BJCtx) {
-  const hole = ctx.deck(s.seed)[s.dealer.holePos];
+  const hole = cardAt(s, ctx, s.dealer.holePos);
   if (handValue([s.dealer.cards[0], { c: hole }]).total === 21) {
     s.dealer.cards.push({ c: hole, o: 500, f: 1 });
     s.dealer.hole = false;
@@ -174,7 +183,7 @@ function startDealer(s: BJState, now: number, ctx: BJCtx) {
   s.phase = 'dealer'; s.turn = null; s.deadline = 0;
   const base = Math.max(now, s.startAt);
   s.dealerAt = base;
-  s.dealer.cards.push({ c: ctx.deck(s.seed)[s.dealer.holePos], o: 500, f: 1 });
+  s.dealer.cards.push({ c: cardAt(s, ctx, s.dealer.holePos), o: 500, f: 1 });
   s.dealer.hole = false;
   const needs = s.seats.some((x) => x?.hands.some((h) => handValue(h.cards).total <= 21 && !isNatural(h)));
   let t = 500;

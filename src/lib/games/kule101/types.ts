@@ -25,6 +25,11 @@ export interface HandResult {
   add: number[];
   /** Katlanmayan +101 cezaları: işlek taş ve bitirmeden atılan okey. */
   fines: number[];
+  /** Cezaların sebepleri, koltuk başına. */
+  notes?: string[][];
+  okeyOut?: boolean;
+  elden?: boolean;
+  pairsOut?: boolean;
 }
 
 export interface Kule101State {

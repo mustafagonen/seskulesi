@@ -62,3 +62,28 @@ export const SUPER_LIG = new Set([
   'GS', 'FB', 'BJK', 'TS', 'IBFK', 'SAM', 'GOZ', 'KON', 'ANT', 'ALA', 'KAS', 'KAY', 'SIV', 'GFK', 'RIZ',
   'ADS', 'BUR', 'GEN', 'ANK', 'ESK', 'EYU', 'HAT', 'AKH', 'KAR',
 ]);
+
+/**
+ * Kulüplerin Wikidata kimlikleri (veri seti üretimi için: scripts/build-linkup-players.mjs).
+ * Bazı çok branşlı kulüplerde oyuncular ana kulübe de bağlanır; o kimlikler de listelenir.
+ */
+export const CLUB_QIDS: Record<string, string[]> = {
+  MUN: ['Q18656'], MCI: ['Q50602'], LIV: ['Q1130849'], CHE: ['Q9616'], ARS: ['Q9617'], TOT: ['Q18741'],
+  EVE: ['Q5794'], NEW: ['Q18716'], WHU: ['Q18747'], AVL: ['Q18711'], LEI: ['Q19481'], SOU: ['Q18732'],
+  RMA: ['Q8682'], BAR: ['Q7156'], ATM: ['Q8701'], SEV: ['Q10329'], VAL: ['Q10333'], VIL: ['Q12297'],
+  RSO: ['Q10315'], ATH: ['Q8687'], BET: ['Q8723'],
+  JUV: ['Q1422'], MIL: ['Q1543'], INT: ['Q631'], ROM: ['Q2739'], NAP: ['Q2641'], LAZ: ['Q2609'],
+  FIO: ['Q2052'], ATA: ['Q1886'], PAR: ['Q2693'],
+  BAY: ['Q15789'], BVB: ['Q41420'], LEV: ['Q104761'], SCH: ['Q32494'], WOB: ['Q101859'], RBL: ['Q702455'],
+  HSV: ['Q51974'], BRE: ['Q51976'],
+  PSG: ['Q483020'], OLY: ['Q132885'], OLL: ['Q704'], MON: ['Q180305'], LIL: ['Q19516'],
+  GS: ['Q495299', 'Q43134'], FB: ['Q6601875', 'Q19648'], BJK: ['Q172567'], TS: ['Q192641'], IBFK: ['Q857938'],
+  SAM: ['Q430107'], GOZ: ['Q1423118'], KON: ['Q513840'], ANT: ['Q43710'], ALA: ['Q1636019'], KAS: ['Q138230'],
+  KAY: ['Q608122'], SIV: ['Q372599'], GFK: ['Q824850'], RIZ: ['Q272712'], ADS: ['Q352251'], BUR: ['Q203573'],
+  GEN: ['Q641373'], ANK: ['Q492826'], ESK: ['Q748445'], EYU: ['Q118919'], HAT: ['Q1110567'], AKH: ['Q417685'],
+  KAR: ['Q1398111'],
+  AJX: ['Q81888'], PSV: ['Q11938'], BEN: ['Q131499'], POR: ['Q128446'], SPO: ['Q75729'], CEL: ['Q19593'],
+  RAN: ['Q19597'], SHA: ['Q172969'],
+  SAN: ['Q80955'], FLA: ['Q17479'], BOC: ['Q170703'], RIV: ['Q15799'], MIA: ['Q16844931'], LAG: ['Q204357'],
+  ALN: ['Q482764'], ALH: ['Q73965'], ALI: ['Q309480'],
+};

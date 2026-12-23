@@ -2,7 +2,7 @@ import { adminDb } from '@/lib/firebase-admin';
 import { isSuper } from '@/lib/roles';
 import { loadSuperCommanders } from '@/lib/system-settings';
 import { settle, tick } from './bot';
-import { applyAction, publicView, redact, seatOf, waitingTable } from './engine';
+import { applyAction, matchOver, publicView, redact, seatOf, waitingTable } from './engine';
 import { fromGameDoc, toGameDoc, type GameKey } from './persist';
 import type { Tile } from './tiles';
 import type { Kule101Action, Kule101State } from './types';
@@ -260,6 +260,7 @@ export async function viewTable(game: GameKey, roomId: string, tableId: string, 
 const sweptAt = new Map<string, number>();
 const LOBBY_IDLE_MS = 15 * 60_000;
 const FINISHED_IDLE_MS = 25_000;
+const MATCH_OVER_IDLE_MS = 90_000;
 const LATE_MS = 20_000;
 
 /** Açık belgeden: işlem açmadan bu masanın süpürülmesi gerekmiyor. */
@@ -268,7 +269,7 @@ function publicIdle(data: FirebaseFirestore.DocumentData | undefined, updatedAt:
   if (!state) return false;
   const human = state.seats.some((s) => s.type === 'human');
   if (state.phase === 'lobby') return human && now - updatedAt <= LOBBY_IDLE_MS;
-  if (state.phase === 'finished') return now - updatedAt < FINISHED_IDLE_MS;
+  if (state.phase === 'finished') return now - updatedAt < (matchOver(state) ? MATCH_OVER_IDLE_MS : FINISHED_IDLE_MS);
   if (state.phase !== 'playing') return false;
   if (!human) return false;
   const deadline = state.turnDeadline || updatedAt;

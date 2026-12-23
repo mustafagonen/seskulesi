@@ -11,7 +11,11 @@ export type Question =
   | { kind: 'classic'; a: string; b: string }
   | { kind: 'career'; pid: string; path: string[]; shown: number; nextAt: number }
   | { kind: 'country'; club: string; country: string }
-  | { kind: 'reverse'; pid: string; need: number; found: { club: string; by: number }[] };
+  | {
+      kind: 'reverse'; pid: string; need: number; found: { club: string; by: number }[];
+      /** Gösterim için (oyuncu veri seti tarayıcıda yok). */
+      name?: string; country?: string; total?: number;
+    };
 
 export interface BotPlan {
   /** Botun hamleyi yapacağı zaman (ms). */

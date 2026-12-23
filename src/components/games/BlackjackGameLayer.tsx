@@ -1,16 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
-import { ChevronLeft } from 'lucide-react';
 import type { useBlackjackGame } from '@/hooks/useBlackjackGame';
 import { emptyTable, seatOf } from '@/lib/games/blackjack/engine';
 import { BlackjackTable } from './blackjack/BlackjackTable';
 
 type Game = ReturnType<typeof useBlackjackGame>;
 
-export function BlackjackGameLayer({ game, open, onClose }: { game: Game; open: boolean; onClose: () => void }) {
+export function BlackjackGameLayer({ game, open }: { game: Game; open: boolean }) {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const { state, dispatch, tick, now } = game;
@@ -45,13 +44,32 @@ export function BlackjackGameLayer({ game, open, onClose }: { game: Game; open: 
       }, delay);
     };
     schedule(Math.max(0, at - now()) + 150 + mySeat * 260);
-    return () => { stopped = true; window.clearTimeout(timer); };
+    // Sekmeye geri dönünce (arka planda zamanlayıcı yavaşlar) hemen yetiş.
+    const onVis = () => {
+      if (document.visibilityState !== 'visible' || stopped || at > now()) return;
+      window.clearTimeout(timer);
+      schedule(100 + mySeat * 150);
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => { stopped = true; window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVis); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mySeat, version, tick, now]);
 
-  const act = useCallback(async (action: { type: string; [k: string]: unknown }) => {
-    try { await dispatch(action); }
-    catch (e) { toast.error(e instanceof Error ? e.message : 'Hamle uygulanamadı.'); }
+  // Hamleler sırayla gider (art arda fiş tıklamaları kaybolmaz); oyun hamlesi
+  // (kart, yeter, katla, böl, sigorta) yanıt gelmeden ikinci kez gönderilmez.
+  const chain = useRef<Promise<unknown>>(Promise.resolve());
+  const playing = useRef(false);
+  const act = useCallback((action: { type: string; [k: string]: unknown }) => {
+    const play = ['hit', 'stand', 'double', 'split', 'insurance', 'ready'].includes(action.type);
+    if (play && playing.current) return Promise.resolve();
+    if (play) playing.current = true;
+    const run = chain.current.then(async () => {
+      try { await dispatch(action); }
+      catch (e) { toast.error(e instanceof Error ? e.message : 'Hamle uygulanamadı.'); }
+      finally { if (play) playing.current = false; }
+    });
+    chain.current = run;
+    return run;
   }, [dispatch]);
 
   const leave = useCallback(async () => {
@@ -60,9 +78,6 @@ export function BlackjackGameLayer({ game, open, onClose }: { game: Game; open: 
 
   return (
     <div className={`bj-layer ${open ? '' : 'is-hidden'}`}>
-      <button type="button" className="bj-back" onClick={onClose} aria-label="Mağazaya dön">
-        <ChevronLeft size={18} /> Mağaza
-      </button>
       {open && (
         <BlackjackTable state={table} userId={userId} now={now} onAction={act} onLeaveTable={leave} />
       )}

@@ -5,7 +5,7 @@ import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
 import { ChevronLeft } from 'lucide-react';
 import { useLinkupGame } from '@/hooks/useLinkupGame';
-import { MODE_NAMES } from '@/lib/games/linkup/engine';
+import { MODE_NAMES } from '@/lib/games/linkup/meta';
 import type { BotLevel, LinkupAction, LinkupMode } from '@/lib/games/linkup/types';
 import { LinkupTable, MODE_HELP } from './linkup/LinkupTable';
 
@@ -43,13 +43,11 @@ function LevelPicker({ level, onLevel }: { level: BotLevel; onLevel: (l: BotLeve
 export function LinkupGameLayer({
   roomId,
   open,
-  onClose,
   canClear = false,
   onClear,
 }: {
   roomId: string;
   open: boolean;
-  onClose: () => void;
   canClear?: boolean;
   onClear?: () => Promise<void>;
 }) {
@@ -149,9 +147,11 @@ export function LinkupGameLayer({
         </div>
       )}
       <header className="lu-head">
-        <button type="button" className="lu-back" onClick={() => (match ? selectMatch(null) : onClose())} aria-label="Geri">
-          <ChevronLeft size={18} /> {match ? 'Maçlar' : 'Mağaza'}
-        </button>
+        {match && (
+          <button type="button" className="lu-back" onClick={() => selectMatch(null)} aria-label="Maçlara dön">
+            <ChevronLeft size={18} /> Maçlar
+          </button>
+        )}
         <h1>LinkUp <em>XI</em></h1>
         <span className="lu-head-sub">Futbol bilgi düellosu</span>
       </header>

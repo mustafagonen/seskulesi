@@ -4,7 +4,7 @@ import React, { createContext, useContext, useState } from 'react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 
 /** Oyunlar mağazası: kapalı, mağaza ekranı ya da bir oyunun kendisi. */
-export type GamesView = 'closed' | 'store' | 'okey' | 'linkup' | 'blackjack' | 'batak';
+export type GamesView = 'closed' | 'store' | 'okey' | 'linkup' | 'blackjack' | 'batak' | 'poker';
 
 interface OkeyPlusContextValue {
   /** 101Kule masası açık mı (eski API). */

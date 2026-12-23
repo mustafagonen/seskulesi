@@ -1,14 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CLUB_BY_CODE,
-  PLAYER_BY_ID,
-  searchClubs,
-  searchPlayers,
-  type Footballer,
-} from '@/lib/games/linkup/data';
-import { ROUND_MS, WIN_ROUNDS, MODE_NAMES, ROUND_END_MS } from '@/lib/games/linkup/engine';
+import { CLUB_BY_CODE, norm, searchClubs } from '@/lib/games/linkup/data';
+import { ROUND_MS, WIN_ROUNDS, MODE_NAMES, ROUND_END_MS } from '@/lib/games/linkup/meta';
 import type { LinkupAction, LinkupMode, LinkupState } from '@/lib/games/linkup/types';
 import { Crest } from './Crest';
 
@@ -77,11 +71,10 @@ function QuestionView({ state }: { state: LinkupState }) {
       </div>
     );
   }
-  const p = PLAYER_BY_ID.get(q.pid) as Footballer;
   return (
     <div className="lu-q reverse">
       <p className="lu-q-title">Bu futbolcunun oynadığı kulüpleri bul</p>
-      <div className="lu-player-card"><b>{p.name}</b><span>{p.country} · {p.clubs.length} kulüp</span></div>
+      <div className="lu-player-card"><b>{q.name ?? 'Futbolcu'}</b><span>{[q.country, q.total ? `listedeki ${q.total} kulüpte oynadı` : ''].filter(Boolean).join(' · ')}</span></div>
       <div className="lu-found">
         {q.found.map((f) => (
           <span key={f.club} className={`lu-found-chip s${f.by}`}>
@@ -96,6 +89,36 @@ function QuestionView({ state }: { state: LinkupState }) {
 }
 
 /* ── Cevap kutusu ── */
+interface Suggestion { id: string; label: string; sub: string; code?: string }
+
+/** Oyuncu araması sunucuda yapılır (veri seti ~30 bin oyuncu); sonuçlar önbelleğe alınır. */
+const searchCache = new Map<string, Suggestion[]>();
+function usePlayerSearch(text: string) {
+  const q = norm(text);
+  const [res, setRes] = useState<{ q: string; list: Suggestion[] }>({ q: '', list: [] });
+  useEffect(() => {
+    if (q.length < 2 || searchCache.has(q)) return;
+    const ctl = new AbortController();
+    const id = window.setTimeout(() => {
+      fetch(`/api/games/linkup?q=${encodeURIComponent(q)}`, { signal: ctl.signal })
+        .then((r) => (r.ok ? r.json() : { list: [] }))
+        .then((d: { list?: Suggestion[] }) => {
+          const list = Array.isArray(d.list) ? d.list : [];
+          searchCache.set(q, list);
+          if (searchCache.size > 400) searchCache.delete(searchCache.keys().next().value as string);
+          setRes({ q, list });
+        })
+        .catch(() => {});
+    }, 140);
+    return () => { ctl.abort(); window.clearTimeout(id); };
+  }, [q]);
+  if (q.length < 2) return { list: [] as Suggestion[], done: false };
+  const cached = searchCache.get(q);
+  if (cached) return { list: cached, done: true };
+  // Yeni sonuç gelene kadar bir önceki listeyi göster (titremesin).
+  return { list: res.list, done: false };
+}
+
 function AnswerBox({
   mode,
   locked,
@@ -110,12 +133,16 @@ function AnswerBox({
   const [text, setText] = useState('');
   const [idx, setIdx] = useState(0);
   const ref = useRef<HTMLInputElement>(null);
-  const list = useMemo<{ id: string; label: string; sub: string; code?: string }[]>(() => {
+  const found = usePlayerSearch(mode === 'reverse' ? '' : text);
+  const list = useMemo<Suggestion[]>(() => {
     if (mode === 'reverse') {
       return searchClubs(text).map((c) => ({ id: c.code, label: c.name, sub: '', code: c.code }));
     }
-    return searchPlayers(text).map((p) => ({ id: p.id, label: p.name, sub: p.country }));
-  }, [mode, text]);
+    return found.list;
+  }, [mode, text, found.list]);
+  const empty = mode !== 'reverse' && found.done && !list.length && norm(text).length >= 3;
+  /** Yazarken eski sonuçlar görünür; Enter yalnızca güncel listede seçer. */
+  const ready = mode === 'reverse' || found.done;
 
   useEffect(() => { if (!disabled) ref.current?.focus(); }, [disabled]);
 
@@ -147,6 +174,7 @@ function AnswerBox({
           ))}
         </ul>
       )}
+      {empty && !disabled && <div className="lu-suggest-empty">Bu isimde oyuncu bulunamadı. Soyadını ya da bilinen adını dene.</div>}
       <input
         ref={ref}
         className="lu-input"
@@ -157,12 +185,12 @@ function AnswerBox({
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(list.length - 1, i + 1)); }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }
-          else if (e.key === 'Enter' && list[idx]) { e.preventDefault(); submit(list[idx].id); }
+          else if (e.key === 'Enter' && ready && list[idx]) { e.preventDefault(); submit(list[idx].id); }
         }}
         autoComplete="off"
         spellCheck={false}
       />
-      <button type="button" className="lu-send" disabled={disabled || locked > 0 || !list[idx]} onClick={() => list[idx] && submit(list[idx].id)}>
+      <button type="button" className="lu-send" disabled={disabled || locked > 0 || !ready || !list[idx]} onClick={() => list[idx] && submit(list[idx].id)}>
         {locked > 0 ? `${Math.ceil(locked / 1000)}sn` : 'Gönder'}
       </button>
     </div>

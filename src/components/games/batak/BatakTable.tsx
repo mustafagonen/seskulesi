@@ -1,298 +1,552 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { ClassicCard } from './ClassicCard';
-import { sfx, unlockAudio } from '@/components/games/blackjack/sound';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ChevronLeft, History, ListOrdered, LogOut, Volume2, VolumeX } from 'lucide-react';
+import { BatakScene, type Anchor } from './three/scene';
+import { drawFace } from './three/textures';
+import { isMuted, setMuted, sfx, startAmbient, stopAmbient, unlockAudio } from '@/components/games/blackjack/sound';
 import {
-  BID_MS, canPass, handOpen, HANDEND_MS, legalCards, minBidFor, partnerOf, rankOf, seatOf, SUIT_NAME, SUIT_SYMBOL, suitOf, TURN_MS,
+  AUTO_MS, BID_MS, canPass, handOpen, legalCards, minBidFor, partnerOf, playRuleHint, seatOf,
+  SUIT_NAME, SUIT_SYMBOL, suitOf, teamOf, TURN_MS,
 } from '@/lib/games/batak/engine';
-import type { BatakAction, BatakState, Suit } from '@/lib/games/batak/types';
+import { botTrump, estimate } from '@/lib/games/batak/bot';
+import type { BatakAction, BatakSeat, BatakState, Suit } from '@/lib/games/batak/types';
 
-/** Batak kart kodunu (2..As) ortak kart bileşeninin kodlamasına (As..K) çevirir. */
-export const toFace = (c: number) => suitOf(c) * 13 + ((rankOf(c) + 1) % 13);
-const SPOT = ['bottom', 'left', 'top', 'right'] as const;
+type Act = (a: Partial<BatakAction> & { type: string }) => Promise<boolean>;
 const RED = (s: number) => s === 1 || s === 2;
+const RESULT_DELAY_MS = 1300;
 
-function useNow(now: () => number) {
+const faceCache = new Map<number, string>();
+function faceUrl(c: number) {
+  let u = faceCache.get(c);
+  if (!u) { u = drawFace(c).toDataURL('image/png'); faceCache.set(c, u); }
+  return u;
+}
+
+function useNow(now: () => number, every = 250) {
   const [t, setT] = useState(() => now());
   useEffect(() => {
-    const id = window.setInterval(() => setT(now()), 200);
+    const id = window.setInterval(() => setT(now()), every);
     return () => window.clearInterval(id);
-  }, [now]);
+  }, [now, every]);
   return t;
 }
 
-function Back({ n }: { n: number }) {
+export function Suit({ s, className = '' }: { s: number; className?: string }) {
+  return <span className={`bk-suit ${RED(s) ? 'red' : 'blk'} ${className}`}>{SUIT_SYMBOL[s]}</span>;
+}
+
+function MiniCard({ c }: { c: number }) {
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img className="bk-mini" src={faceUrl(c)} alt="" draggable={false} />;
+}
+
+function actorOf(s: BatakState) {
+  if (s.phase === 'bidding') return s.bidTurn;
+  if (s.phase === 'trump') return s.contract?.seat ?? -1;
+  if (s.phase === 'playing') return s.turn;
+  return -1;
+}
+function limitFor(s: BatakState, seat: number) {
+  const x = s.seats[seat];
+  if (x?.auto) return AUTO_MS;
+  return s.phase === 'playing' ? TURN_MS : BID_MS;
+}
+
+/* ───────── oyuncu kartı ───────── */
+
+function Plate({ s, seat, rel, at, t, me, canSit, onSit }: {
+  s: BatakState; seat: number; rel: number; at?: Anchor; t: number; me: boolean; canSit: boolean; onSit: () => void;
+}) {
+  const x: BatakSeat = s.seats[seat];
+  const acting = actorOf(s) === seat;
+  const total = acting && x.type === 'human' ? limitFor(s, seat) : 0;
+  const left = acting && x.type === 'human' && s.deadline ? Math.max(0, s.deadline - t) : 0;
+  const pct = total ? Math.min(1, left / total) : acting ? 1 : 0;
+  const bid = s.bids[seat];
+  const contract = s.contract;
+  const bidder = contract?.seat === seat;
+  const team = s.mode === 'team';
+  const showTricks = s.phase === 'playing' || s.phase === 'trickEnd' || s.phase === 'handEnd';
+  const style = rel === 0 || !at ? undefined : { left: at.x, top: at.y };
+  const open = x.type === 'open';
   return (
-    <div className="bt-backs" aria-label={`${n} kart`}>
-      {Array.from({ length: Math.min(n, 13) }, (_, i) => <ClassicCard key={i} back />)}
+    <div
+      className={`bk-plate r${rel} ${acting ? 'is-acting' : ''} ${bidder ? 'is-bidder' : ''} ${me ? 'is-me' : ''} ${team ? `team${teamOf(seat)}` : ''} ${open ? 'is-open' : ''}`}
+      style={style}
+    >
+      <div className="bk-ava" style={{ ['--p' as string]: pct }}>
+        <span>{open ? '?' : x.name.replace(/\s*\(Bot\)$/, '').slice(0, 1).toUpperCase()}</span>
+        {s.dealer === seat && s.phase !== 'lobby' && <i className="bk-dealer" title="Dağıtan">D</i>}
+      </div>
+      <div className="bk-plate-body">
+        <b>{open ? 'Boş koltuk' : x.name.replace(/\s*\(Bot\)$/, '')}</b>
+        <div className="bk-plate-tags">
+          {x.type === 'bot' && <em className="bot">BOT</em>}
+          {x.auto && <em className="auto">OTO</em>}
+          {team && !open && <em className={`tm tm${teamOf(seat)}`}>{teamOf(seat) === 0 ? 'A' : 'B'}</em>}
+          {s.phase !== 'lobby' && <em className="score">{s.score[seat]}</em>}
+          {showTricks && <em className="tricks">{s.tricksWon[seat]}{bidder ? `/${contract?.bid}` : ''} el</em>}
+          {acting && total > 0 && <em className="clock">{Math.ceil(left / 1000)}</em>}
+        </div>
+      </div>
+      {s.phase === 'bidding' && bid !== null && (
+        <span className={`bk-bubble ${bid === 0 ? 'pass' : s.high?.seat === seat ? 'high' : ''}`}>{bid === 0 ? 'Pas' : bid}</span>
+      )}
+      {bidder && contract?.trump !== null && contract?.trump !== undefined && (
+        <span className="bk-bubble contract"><Suit s={contract.trump} /> {contract.bid}</span>
+      )}
+      {canSit && <button type="button" className="bk-sit" onClick={onSit}>{open ? 'Otur' : 'Yerine otur'}</button>}
     </div>
   );
 }
 
-export function SuitMark({ s, big }: { s: Suit; big?: boolean }) {
-  return <span className={`bt-suit ${RED(s) ? 'red' : 'blk'} ${big ? 'big' : ''}`}>{SUIT_SYMBOL[s]}</span>;
+/* ───────── paneller ───────── */
+
+function BidPanel({ s, my, t, onBid }: { s: BatakState; my: number; t: number; onBid: (n: number) => void }) {
+  const min = minBidFor(s);
+  const hand = s.hands[my];
+  const best = botTrump(hand);
+  const est = Math.round(estimate(hand, best) + (s.mode === 'team' ? 1.5 : 0));
+  const left = Math.max(0, s.deadline - t);
+  const amounts = Array.from({ length: 14 - min }, (_, i) => min + i);
+  return (
+    <div className="bk-panel bk-bid">
+      <header>
+        <h3>İhale sırası sende</h3>
+        <span className="bk-count">{Math.ceil(left / 1000)}</span>
+      </header>
+      <p className="bk-panel-sub">
+        {s.high ? <>En yüksek: <b>{s.seats[s.high.seat].name.replace(/\s*\(Bot\)$/, '')} · {s.high.bid}</b></> : canPass(s) ? 'Henüz ihale yok.' : 'Herkes pas geçti: dağıtan olarak ihaleyi sen alırsın.'}
+        <span className="bk-est">Elin yaklaşık <b>{est}</b> el alır (<Suit s={best} /> koz)</span>
+      </p>
+      <div className="bk-bid-grid">
+        {amounts.map((n) => (
+          <button key={n} type="button" className={n === Math.max(min, Math.min(13, est)) ? 'hint' : ''} onClick={() => onBid(n)}>{n}</button>
+        ))}
+        <button type="button" className="pass" disabled={!canPass(s)} onClick={() => onBid(0)}>Pas</button>
+      </div>
+    </div>
+  );
 }
 
-export function BatakTable({ state, userId, now, onAction, onLeave, onTakeSeat }: {
+function TrumpPanel({ s, my, t, onTrump }: { s: BatakState; my: number; t: number; onTrump: (x: Suit) => void }) {
+  const hand = s.hands[my];
+  const best = botTrump(hand);
+  const left = Math.max(0, s.deadline - t);
+  return (
+    <div className="bk-panel bk-trump">
+      <header>
+        <h3>Kozu seç</h3>
+        <span className="bk-count">{Math.ceil(left / 1000)}</span>
+      </header>
+      <p className="bk-panel-sub">İhale sende: <b>{s.contract?.bid}</b> el almalısın. İlk eli sen açarsın.</p>
+      <div className="bk-trump-grid">
+        {([0, 1, 2, 3] as Suit[]).map((x) => {
+          const n = hand.filter((c) => suitOf(c) === x).length;
+          return (
+            <button key={x} type="button" className={`${RED(x) ? 'red' : 'blk'} ${x === best ? 'hint' : ''}`} onClick={() => onTrump(x)}>
+              <span className="sym">{SUIT_SYMBOL[x]}</span>
+              <b>{SUIT_NAME[x]}</b>
+              <small>{n} kart · ~{Math.round(estimate(hand, x))} el</small>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+interface Banner { id: number; title: ReactNode; sub?: ReactNode; big?: boolean; tone?: 'gold' | 'red' | 'green' }
+
+/* ───────── masa ───────── */
+
+export function BatakTable({ state, userId, now, active, onAction, onBack, onLeave, onTakeSeat, lobby }: {
   state: BatakState;
   userId: string;
   now: () => number;
-  onAction: (a: Partial<BatakAction> & { type: string }) => void;
+  active: boolean;
+  onAction: Act;
+  onBack: () => void;
   onLeave: () => void;
   onTakeSeat: (seat: number) => void;
+  lobby?: ReactNode;
 }) {
   const t = useNow(now);
   const myReal = seatOf(state, userId);
-  const my = myReal >= 0 ? myReal : 0;
   const seated = myReal >= 0;
-  const trump = state.contract?.trump ?? null;
-  const [showLog, setShowLog] = useState(false);
-  const [showLast, setShowLast] = useState(false);
-  const rel = (seat: number) => (seat - my + 4) % 4;
+  const my = seated ? myReal : 0;
+  // Oyun saat yönünün tersine döner: benden sonraki oyuncu sağımda oturur.
+  const rel = useCallback((seat: number) => (my - seat + 4) % 4, [my]);
   const team = state.mode === 'team';
+
+  /* İyimser kart: tıkladığım kart sunucu cevabını beklemeden yere gider. */
+  const [optimistic, setOptimistic] = useState<{ card: number; version: number } | null>(null);
+  const shown = useMemo<BatakState>(() => {
+    if (!optimistic || optimistic.version !== state.version || state.phase !== 'playing') return state;
+    if (!state.hands[my]?.includes(optimistic.card)) return state;
+    return {
+      ...state,
+      hands: state.hands.map((h, i) => (i === my ? h.filter((c) => c !== optimistic.card) : h)),
+      trick: [...state.trick, { seat: my, card: optimistic.card }],
+      turn: -1,
+    };
+  }, [state, optimistic, my]);
 
   const hand = state.hands[my] ?? [];
-  const open = handOpen(hand);
-  const myTurn = seated && state.phase === 'playing' && state.turn === my;
-  const legal = useMemo(() => (myTurn && open ? new Set(legalCards(state, my)) : new Set<number>()), [state, myTurn, my, open]);
+  const open = seated && handOpen(hand);
+  const myTurn = seated && open && state.phase === 'playing' && state.turn === my && shown === state;
+  const legal = useMemo(() => (myTurn ? new Set(legalCards(state, my)) : new Set<number>()), [state, myTurn, my]);
 
-  // Sesler: kart atışı, el kazanma.
+  /* three.js sahnesi */
+  const hostRef = useRef<HTMLDivElement>(null);
+  const sceneRef = useRef<BatakScene | null>(null);
+  const [anchors, setAnchors] = useState<Anchor[]>([]);
+  const [hint, setHint] = useState('');
+  const pickRef = useRef<(c: number) => void>(() => {});
   useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    let sc: BatakScene;
+    try {
+      sc = new BatakScene(host, { onPick: (c) => pickRef.current(c), onLayout: setAnchors });
+    } catch {
+      const f = requestAnimationFrame(() => setHint('Tarayıcın 3B çizimi desteklemiyor.'));
+      return () => cancelAnimationFrame(f);
+    }
+    sceneRef.current = sc;
+    const ro = new ResizeObserver(() => sc.resize());
+    ro.observe(host);
+    return () => { ro.disconnect(); sc.dispose(); sceneRef.current = null; };
+  }, []);
+  useEffect(() => { sceneRef.current?.setActive(active); }, [active]);
+  useEffect(() => {
+    sceneRef.current?.update({ state: shown, my, open, legal, myTurn });
+  }, [shown, my, open, legal, myTurn]);
+
+  const play = useCallback(async (card: number) => {
+    if (!myTurn) {
+      if (seated && state.phase === 'playing') setHint('Sıra sende değil.');
+      return;
+    }
+    if (!legal.has(card)) { setHint(playRuleHint(state, my)); return; }
+    setHint('');
+    setOptimistic({ card, version: state.version });
     sfx.card();
-  }, [state.trick.length, state.trickNo]);
+    const ok = await onAction({ type: 'play', card });
+    if (!ok) setOptimistic(null);
+  }, [myTurn, legal, seated, state, my, onAction]);
+  useEffect(() => { pickRef.current = play; }, [play]);
+  useEffect(() => { if (!hint) return; const id = window.setTimeout(() => setHint(''), 2600); return () => window.clearTimeout(id); }, [hint]);
+
+  /* Ses ve duyurular: durum farkından üretilir. */
+  // Masa yalnızca istemcide çizilir (durum Firestore'dan gelir), bu yüzden doğrudan okunabilir.
+  const [muted, setMute] = useState(() => isMuted());
+  const [banner, setBanner] = useState<Banner | null>(null);
+  const bannerId = useRef(0);
+  const say = useCallback((b: Omit<Banner, 'id'>) => setBanner({ ...b, id: ++bannerId.current }), []);
   useEffect(() => {
-    if (state.phase === 'handEnd') {
-      const mineDelta = state.log[state.log.length - 1]?.delta[my] ?? 0;
-      if (mineDelta > 0) sfx.win(); else sfx.lose();
+    if (!banner) return;
+    const id = window.setTimeout(() => setBanner(null), banner.big ? 2300 : 1600);
+    return () => window.clearTimeout(id);
+  }, [banner]);
+
+  const prev = useRef<BatakState | null>(null);
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = state;
+    if (!p || p.dealId === 0 && state.dealId === 0) return;
+    const name = (i: number) => state.seats[i]?.name.replace(/\s*\(Bot\)$/, '') ?? '';
+    if (state.dealId !== p.dealId && state.phase === 'bidding') {
+      say({ title: `${state.round}. El`, sub: `${state.totalRounds} elden · Dağıtan ${name(state.dealer)}`, big: true });
+      sfx.shuffle();
+      for (let i = 0; i < 13; i++) sfx.card(0.3 + i * 0.13);
+      return;
     }
-  }, [state.phase, state.log.length, my]);
-  useEffect(() => { if (myTurn || (seated && state.phase === 'bidding' && state.bidTurn === my) || (seated && state.phase === 'trump' && state.contract?.seat === my)) sfx.turn(); }, [myTurn, state.bidTurn, state.phase, seated, my, state.contract?.seat]);
-
-  const turnSeat = state.phase === 'bidding' ? state.bidTurn : state.phase === 'trump' ? (state.contract?.seat ?? -1) : state.phase === 'playing' ? state.turn : -1;
-  const total = state.phase === 'playing' ? TURN_MS : BID_MS;
-  const timerPct = (seat: number) => {
-    if (seat !== turnSeat || !state.deadline) return 0;
-    return Math.max(0, Math.min(100, ((state.deadline - t) / total) * 100));
-  };
-
-  const act = (a: Partial<BatakAction> & { type: string }) => { unlockAudio(); onAction(a); };
-  const bidMin = minBidFor(state);
-  const iBid = seated && state.phase === 'bidding' && state.bidTurn === my;
-  const iTrump = seated && state.phase === 'trump' && state.contract?.seat === my;
-  const sideOf = (seat: number) => (team ? (seat % 2 === 0 ? 'A' : 'B') : '');
-
-  const plate = (seat: number) => {
-    const s = state.seats[seat];
-    const turn = turnSeat === seat;
-    const bid = state.bids[seat];
-    const isBidder = state.contract?.seat === seat;
-    return (
-      <div className={`ok-plate bt-plate ${SPOT[rel(seat)]} ${turn ? 'is-turn' : ''} ${seat === my && seated ? 'me' : ''}`}>
-        <span className={`ok-avatar ${s.type === 'bot' ? 'bot' : ''}`}>{s.type === 'bot' ? '⚙' : s.name.slice(0, 1).toUpperCase()}</span>
-        <span className="bt-plate-main">
-          <b className="ok-plate-name">{s.name}</b>
-          <span className="ok-plate-info">
-            {team && <em className={`bt-team ${sideOf(seat)}`}>Takım {sideOf(seat)}</em>}
-            <span className="ok-plate-score">{state.score[seat]}</span>
-            {state.phase !== 'bidding' && state.phase !== 'lobby' && <span className="ok-plate-hand" title="Aldığı el">{state.tricksWon[seat]} el</span>}
-            {isBidder && state.contract && <em>İhale {state.contract.bid}{trump !== null ? ` ${SUIT_SYMBOL[trump]}` : ''}</em>}
-            {state.dealer === seat && state.phase !== 'lobby' && <em className="d">D</em>}
-          </span>
-        </span>
-        {state.phase === 'bidding' && bid !== null && <span className={`bt-bid ${bid === 0 ? 'pass' : ''}`}>{bid === 0 ? 'PAS' : bid}</span>}
-        {s.type === 'bot' && !seated && state.phase !== 'finished' && (
-          <button type="button" className="ok-seat-sit" onClick={() => onTakeSeat(seat)}>Yerine geç</button>
-        )}
-        {turn && <span className="ok-timer"><i className={timerPct(seat) < 25 ? 'urgent' : ''} style={{ width: `${timerPct(seat)}%` }} /></span>}
-      </div>
-    );
-  };
-
-  const last = state.lastTrick;
-  const trickCards = state.phase === 'trickEnd' || state.trick.length ? state.trick : [];
-  const winnerSeat = state.phase === 'trickEnd' && trump !== null ? (() => {
-    let best = state.trick[0];
-    for (const x of state.trick.slice(1)) {
-      const a = suitOf(x.card), b = suitOf(best.card);
-      if (a === b ? rankOf(x.card) > rankOf(best.card) : a === trump) best = x;
+    if (p.phase === 'bidding' && state.phase === 'trump' && state.contract) {
+      say({ title: <>İhale {name(state.contract.seat)}&apos;da</>, sub: `${state.contract.bid} el`, tone: 'gold' });
+      sfx.chips();
     }
-    return best.seat;
-  })() : -1;
+    if (p.phase === 'trump' && state.phase === 'playing' && state.contract?.trump != null) {
+      const tr = state.contract.trump;
+      say({ title: <>Koz <Suit s={tr} /> {SUIT_NAME[tr]}</>, sub: `${name(state.contract.seat)} ${state.contract.bid} el almalı`, big: true, tone: 'gold' });
+      sfx.flip();
+    }
+    if (state.played.length > p.played.length && !(optimistic && state.played[state.played.length - 1] === optimistic.card)) sfx.card();
+    if ((state.history?.length ?? 0) > (p.history?.length ?? 0)) {
+      const w = state.history[state.history.length - 1].winner;
+      if (state.phase !== 'handEnd') say({ title: w === my && seated ? 'Eli aldın' : `${name(w)} aldı`, tone: w === my && seated ? 'green' : undefined });
+      sfx.card(0); sfx.card(0.08); sfx.card(0.16);
+    }
+    if (!p.broken && state.broken && state.phase === 'playing') say({ title: 'Koz kırıldı!', sub: 'Artık kozla el açılabilir', tone: 'red' });
+    if (p.phase !== 'handEnd' && state.phase === 'handEnd') {
+      const log = state.log[state.log.length - 1];
+      const mine = seated && (log.bidder === my || (team && log.bidder === partnerOf(my)));
+      if (log.made) { if (mine) sfx.win(); else sfx.chips(); } else if (mine) sfx.lose(); else sfx.chips();
+    }
+    if (p.phase !== 'finished' && state.phase === 'finished') {
+      if (seated && state.winners.includes(my)) sfx.blackjack(); else sfx.lose();
+    }
+    const nowActor = actorOf(state);
+    if (seated && nowActor === my && actorOf(p) !== my) sfx.turn();
+    state.seats.forEach((x, i) => {
+      const was = p.seats[i];
+      if (x.type === 'human' && was && (was.type !== 'human' || was.userId !== x.userId) && state.phase !== 'lobby') {
+        say({ title: `${name(i)} masaya oturdu`, tone: 'green' });
+      }
+    });
+  }, [state, my, seated, team, say, optimistic]);
 
-  const sumTeam = (seat: number) => state.score[seat];
-  const logRows = state.log;
-  const lastLog = logRows[logRows.length - 1];
+  // Kumarhane uğultusu
+  useEffect(() => {
+    if (!active || muted) { stopAmbient(); return; }
+    const on = () => { unlockAudio(); startAmbient(); };
+    window.addEventListener('pointerdown', on, { once: true });
+    startAmbient();
+    return () => { window.removeEventListener('pointerdown', on); stopAmbient(); };
+  }, [active, muted]);
+
+  // Süre azalınca tik sesi
+  const actor = actorOf(state);
+  const secLeft = seated && actor === my && state.deadline ? Math.ceil((state.deadline - t) / 1000) : 99;
+  useEffect(() => { if (secLeft <= 5 && secLeft > 0) sfx.tick(); }, [secLeft]);
+
+  /* El sonu sonucu biraz gecikmeyle açılır: kartlar desteye otursun. */
+  const [resultFor, setResultFor] = useState(-1);
+  useEffect(() => {
+    if (state.phase !== 'handEnd') return;
+    const id = window.setTimeout(() => setResultFor(state.dealId), RESULT_DELAY_MS);
+    return () => window.clearTimeout(id);
+  }, [state.phase, state.dealId]);
+
+  const [panel, setPanel] = useState<'none' | 'last' | 'score'>('none');
+  const canSitHere = !seated;
+  const sitTarget = (seat: number) => canSitHere && (state.phase === 'lobby' ? state.seats[seat].type === 'open' : state.seats[seat].type === 'bot');
+
+  const contract = state.contract;
+  const sideTricks = contract ? (team ? state.tricksWon[contract.seat] + state.tricksWon[partnerOf(contract.seat)] : state.tricksWon[contract.seat]) : 0;
+  const lastLog = state.log[state.log.length - 1];
+  const nextIn = Math.max(0, Math.ceil((state.nextAt - t) / 1000));
+  // Eşli oyunda ortaklar aynı puanı yazar.
+  const teamScore = (k: number) => state.score[k];
+
+  const toggleMute = () => { const v = !muted; setMuted(v); setMute(v); if (!v) unlockAudio(); };
 
   return (
-    <div className="bt-room" onPointerDown={unlockAudio}>
-      <div className="bt-hud-top">
-        <div className="bt-chip-info">
-          <small>{team ? 'EŞLİ BATAK' : 'TEKLİ BATAK'}</small>
-          <b>{state.round}. el / {state.totalRounds}</b>
-        </div>
-        {state.contract && (
-          <div className={`bt-contract ${trump !== null ? 'set' : ''}`}>
-            <small>İHALE</small>
-            <b>{state.seats[state.contract.seat].name} · {state.contract.bid}</b>
-            {trump !== null ? <span className="bt-contract-trump"><SuitMark s={trump} big /><i>KOZ {SUIT_NAME[trump]}</i></span> : <i>Koz seçiliyor…</i>}
-          </div>
-        )}
-        <div className="bt-score">
-          {team ? (
-            <>
-              <div className={`${my % 2 === 0 ? 'mine' : ''}`}><small>Takım A</small><b>{sumTeam(0)}</b></div>
-              <div className={`${my % 2 === 1 ? 'mine' : ''}`}><small>Takım B</small><b>{sumTeam(1)}</b></div>
-            </>
-          ) : (
-            [0, 1, 2, 3].map((i) => <div key={i} className={i === my && seated ? 'mine' : ''}><small>{state.seats[i].name.split(' ')[0]}</small><b>{state.score[i]}</b></div>)
+    <div className={`bk-table ${state.phase === 'lobby' ? 'is-lobby' : ''}`} onPointerDown={() => unlockAudio()}>
+      <div ref={hostRef} className="bk-stage" />
+      <div className="bk-vignette" />
+
+      {/* Üst şerit */}
+      <header className="bk-top">
+        <button type="button" className="bk-iconbtn" onClick={onBack} aria-label="Masalara dön"><ChevronLeft size={18} /> <span>Masalar</span></button>
+        <div className="bk-top-mid">
+          {state.phase === 'lobby' ? (
+            <span className="bk-pill">Masa hazırlanıyor</span>
+          ) : contract ? (
+            <span className="bk-pill contract">
+              <b>{state.seats[contract.seat].name.replace(/\s*\(Bot\)$/, '')}</b>
+              <i>{contract.bid}</i>
+              {contract.trump !== null ? <Suit s={contract.trump} /> : <span className="bk-wait">koz seçiyor</span>}
+              {contract.trump !== null && <small className={sideTricks >= contract.bid ? 'ok' : ''}>{sideTricks}/{contract.bid}</small>}
+            </span>
+          ) : state.phase === 'bidding' ? (
+            <span className="bk-pill">İhale · {state.high ? <>en yüksek <b>{state.high.bid}</b></> : 'açılıyor'}</span>
+          ) : null}
+          {state.phase !== 'lobby' && <span className="bk-pill dim">{state.round}/{state.totalRounds}. el · {team ? 'Eşli' : 'Tekli'}</span>}
+          {team && state.phase !== 'lobby' && (
+            <span className="bk-pill dim">A {teamScore(0)} · B {teamScore(1)}</span>
           )}
-          <button type="button" className="bt-mini-btn" onClick={() => setShowLog(true)}>Yazboz</button>
         </div>
-      </div>
-
-      <div className="bt-felt">
-        {([0, 1, 2, 3] as const).map((seat) => (
-          <div key={seat} className={`bt-seat ${SPOT[rel(seat)]}`}>
-            {rel(seat) !== 0 && state.phase !== 'lobby' && <Back n={state.hands[seat]?.length ?? 0} />}
-            {plate(seat)}
-          </div>
-        ))}
-
-        <div className="bt-center">
-          {trickCards.map((x) => (
-            <div key={x.seat} className={`bt-tc ${SPOT[rel(x.seat)]} ${winnerSeat === x.seat ? 'win' : ''}`}>
-              <ClassicCard c={toFace(x.card)} />
-            </div>
-          ))}
-          {state.phase === 'bidding' && <div className="bt-say">{state.seats[state.bidTurn].name} ihale yapıyor…</div>}
-          {state.phase === 'trump' && state.contract && <div className="bt-say">{state.seats[state.contract.seat].name} kozu seçiyor…</div>}
-          {state.phase === 'trickEnd' && winnerSeat >= 0 && <div className="bt-say win">{state.seats[winnerSeat].name} eli aldı</div>}
+        <div className="bk-top-right">
+          {state.lastTrick && state.phase !== 'lobby' && (
+            <button type="button" className={`bk-iconbtn ${panel === 'last' ? 'on' : ''}`} onClick={() => setPanel(panel === 'last' ? 'none' : 'last')} aria-label="Son el"><History size={16} /><span>Son el</span></button>
+          )}
+          {state.phase !== 'lobby' && (
+            <button type="button" className={`bk-iconbtn ${panel === 'score' ? 'on' : ''}`} onClick={() => setPanel(panel === 'score' ? 'none' : 'score')} aria-label="Puan tablosu"><ListOrdered size={16} /><span>Puanlar</span></button>
+          )}
+          <button type="button" className="bk-iconbtn" onClick={toggleMute} aria-label={muted ? 'Sesi aç' : 'Sesi kapat'}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
+          <button type="button" className="bk-iconbtn danger" onClick={onLeave} aria-label="Masadan kalk"><LogOut size={16} /><span>Kalk</span></button>
         </div>
+      </header>
 
-        {last && (
-          <div className="bt-last">
-            <button type="button" className="bt-mini-btn" onClick={() => setShowLast((v) => !v)}>Son el</button>
-            {showLast && (
-              <div className="bt-last-cards">
-                {last.cards.map((x) => (
-                  <div key={x.seat} className={x.seat === last.winner ? 'w' : ''}><ClassicCard c={toFace(x.card)} /><small>{state.seats[x.seat].name.split(' ')[0]}</small></div>
+      {/* Oyuncular */}
+      {[0, 1, 2, 3].map((seat) => {
+        const r = rel(seat);
+        if (r === 0 && !seated && state.phase !== 'lobby' && state.seats[seat].type !== 'bot') return null;
+        return (
+          <Plate
+            key={seat}
+            s={state} seat={seat} rel={r} at={anchors[r]} t={t} me={seated && seat === my}
+            canSit={sitTarget(seat)} onSit={() => onTakeSeat(seat)}
+          />
+        );
+      })}
+
+      {banner && (
+        <div key={banner.id} className={`bk-banner ${banner.big ? 'big' : ''} ${banner.tone ?? ''}`}>
+          <b>{banner.title}</b>
+          {banner.sub && <small>{banner.sub}</small>}
+        </div>
+      )}
+
+      {/* Alt bilgi şeridi */}
+      {seated && state.phase === 'playing' && (
+        <div className={`bk-turnbar ${myTurn ? 'mine' : ''}`}>
+          {myTurn ? <>Sıra sende · parlayan kartlardan birini oyna <em>{secLeft < 99 ? secLeft : ''}</em></> : <>Sıra {state.seats[state.turn]?.name.replace(/\s*\(Bot\)$/, '')}&apos;da</>}
+        </div>
+      )}
+      {hint && <div className="bk-hint">{hint}</div>}
+
+      {seated && state.seats[my].auto && state.phase !== 'finished' && (
+        <div className="bk-auto">
+          <span>Süren doldu, yerine otomatik oynanıyor.</span>
+          <button type="button" onClick={() => onAction({ type: 'resume' })}>Oyuna dön</button>
+        </div>
+      )}
+
+      {seated && state.phase === 'bidding' && state.bidTurn === my && open && (
+        <BidPanel s={state} my={my} t={t} onBid={(n) => { sfx.chip(); void onAction({ type: 'bid', amount: n }); }} />
+      )}
+      {seated && state.phase === 'trump' && contract?.seat === my && open && (
+        <TrumpPanel s={state} my={my} t={t} onTrump={(x) => void onAction({ type: 'trump', suit: x })} />
+      )}
+      {seated && (state.phase === 'bidding' && state.bidTurn !== my || state.phase === 'trump' && contract?.seat !== my) && (
+        <div className="bk-turnbar">
+          {state.phase === 'bidding' ? <>İhale sırası {state.seats[state.bidTurn]?.name.replace(/\s*\(Bot\)$/, '')}&apos;da</> : <>{state.seats[contract!.seat].name.replace(/\s*\(Bot\)$/, '')} kozu seçiyor</>}
+        </div>
+      )}
+      {seated && !open && state.phase !== 'lobby' && state.phase !== 'finished' && state.phase !== 'handEnd' && (
+        <div className="bk-turnbar">Kartların geliyor…</div>
+      )}
+
+      {/* İzleyici */}
+      {!seated && state.phase !== 'lobby' && (
+        <div className="bk-watch">
+          <b>İzliyorsun</b>
+          {state.seats.some((x) => x.type === 'bot') ? (
+            <>
+              <span>Bir botun yerine geçip kaldığı yerden oynayabilirsin:</span>
+              <div className="bk-watch-btns">
+                {state.seats.map((x, i) => x.type === 'bot' && (
+                  <button key={i} type="button" onClick={() => onTakeSeat(i)}>{x.name.replace(/\s*\(Bot\)$/, '')} yerine otur</button>
                 ))}
               </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      <div className="bt-bottom">
-        {iBid && (
-          <div className="bt-panel">
-            <p>İhale sırası sende. {state.high ? `En yüksek: ${state.seats[state.high.seat].name} · ${state.high.bid}` : 'Henüz ihale yok.'}</p>
-            <div className="bt-bids">
-              {Array.from({ length: 9 }, (_, i) => i + 5).map((n) => (
-                <button key={n} type="button" className="bt-bidbtn" disabled={n < bidMin} onClick={() => act({ type: 'bid', amount: n })}>{n}</button>
-              ))}
-              <button type="button" className="bt-bidbtn pass" disabled={!canPass(state)} onClick={() => act({ type: 'bid', amount: 0 })}>PAS</button>
-            </div>
-            {!canPass(state) && <small>Herkes pas geçti; ihale sana kaldı (en az {bidMin}).</small>}
-            {!canPass(state) && bidMin === 4 && (
-              <div className="bt-bids small"><button type="button" className="bt-bidbtn" onClick={() => act({ type: 'bid', amount: 4 })}>4</button></div>
-            )}
-          </div>
-        )}
-        {iTrump && (
-          <div className="bt-panel">
-            <p>İhaleyi {state.contract?.bid} ile aldın. Kozu seç:</p>
-            <div className="bt-trumps">
-              {([0, 1, 2, 3] as Suit[]).map((su) => (
-                <button key={su} type="button" className={`bt-trumpbtn ${RED(su) ? 'red' : ''}`} onClick={() => act({ type: 'trump', suit: su })}>
-                  <span>{SUIT_SYMBOL[su]}</span><small>{SUIT_NAME[su]}</small>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-        {!iBid && !iTrump && (
-          <div className="bt-status">
-            {!seated ? 'Seyirci olarak izliyorsun. Bir botun yerine geçebilirsin.'
-              : myTurn ? 'Sıra sende — bir kart seç.'
-              : state.phase === 'playing' ? `Sıra ${state.seats[state.turn]?.name ?? ''} oyuncuda.`
-              : state.lastText}
-            {myTurn && trump !== null && <span className="bt-rulehint">{legal.size === hand.length ? 'Herhangi bir kart' : `${legal.size} kart atılabilir`}</span>}
-          </div>
-        )}
-
-        <div className="bt-hand" aria-label="Elin">
-          {seated && (open ? hand : []).map((c) => {
-            const ok = !myTurn || legal.has(c);
-            return (
-              <button key={c} type="button" className={`bt-c ${myTurn && legal.has(c) ? 'ok' : ''} ${!ok ? 'no' : ''}`} disabled={!myTurn || !legal.has(c)}
-                onClick={() => act({ type: 'play', card: c })}>
-                <ClassicCard c={toFace(c)} />
-              </button>
-            );
-          })}
-          {seated && !open && state.phase !== 'lobby' && hand.length > 0 && <span className="bt-loading">Kartların getiriliyor…</span>}
+            </>
+          ) : <span>Masa dolu. Bir koltuk boşalınca oturabilirsin.</span>}
         </div>
-        {seated && <button type="button" className="bt-leave" onClick={onLeave}>Masadan kalk (yerime bot geçsin)</button>}
-      </div>
+      )}
 
-      {showLog && (
-        <div className="ok-overlay" role="dialog" aria-modal onClick={() => setShowLog(false)}>
-          <div className="ok-modal sheet" onClick={(e) => e.stopPropagation()}>
-            <span className="ok-modal-kicker">Yazboz</span>
-            <h2>{team ? 'Eşli Batak' : 'Tekli Batak'}</h2>
-            <LogTable state={state} my={my} />
-            <div className="ok-modal-actions"><button type="button" className="ok-cta ghost" onClick={() => setShowLog(false)}>Kapat</button></div>
+      {/* Son el */}
+      {panel === 'last' && state.lastTrick && (
+        <div className="bk-pop" onClick={() => setPanel('none')}>
+          <h4>Son el · {state.seats[state.lastTrick.winner].name.replace(/\s*\(Bot\)$/, '')} aldı</h4>
+          <div className="bk-pop-cards">
+            {state.lastTrick.cards.map((x) => (
+              <figure key={x.card} className={x.seat === state.lastTrick!.winner ? 'win' : ''}>
+                <MiniCard c={x.card} />
+                <figcaption>{state.seats[x.seat].name.replace(/\s*\(Bot\)$/, '')}</figcaption>
+              </figure>
+            ))}
           </div>
         </div>
       )}
 
-      {state.phase === 'handEnd' && lastLog && (
-        <div className="ok-overlay soft" role="status">
-          <div className="ok-modal sheet">
-            <span className="ok-modal-kicker">{lastLog.round}. el bitti</span>
-            <h2>{lastLog.made ? `${state.seats[lastLog.bidder].name} ihaleyi tuttu` : `${state.seats[lastLog.bidder].name} ihalede battı`}</h2>
-            <p>İhale {lastLog.bid} · Koz {SUIT_SYMBOL[lastLog.trump]} {SUIT_NAME[lastLog.trump]}{team ? ` · Takımı ${lastLog.tricks[lastLog.bidder] + lastLog.tricks[partnerOf(lastLog.bidder)]} el aldı` : ` · ${lastLog.tricks[lastLog.bidder]} el aldı`}</p>
-            <LogTable state={state} my={my} />
-            <div className="ok-timer big"><i className="bt-drain" style={{ animationDuration: `${HANDEND_MS}ms` }} /></div>
+      {/* Puan tablosu */}
+      {panel === 'score' && (
+        <div className="bk-modal-wrap" onClick={() => setPanel('none')}>
+          <div className="bk-modal" onClick={(e) => e.stopPropagation()}>
+            <h3>Puan tablosu</h3>
+            <ScoreSheet s={state} />
+            <button type="button" className="bk-cta ghost" onClick={() => setPanel('none')}>Kapat</button>
           </div>
         </div>
       )}
 
+      {/* El sonu */}
+      {state.phase === 'handEnd' && resultFor === state.dealId && lastLog && (
+        <div className="bk-modal-wrap">
+          <div className={`bk-modal result ${lastLog.made ? 'made' : 'set'}`}>
+            <div className="bk-result-head">
+              <span className="bk-result-tag">{lastLog.made ? 'İHALE TUTTU' : 'BATTI'}</span>
+              <h3>
+                {state.seats[lastLog.bidder].name.replace(/\s*\(Bot\)$/, '')} · {lastLog.bid} el <Suit s={lastLog.trump} />
+              </h3>
+              <p>
+                {team ? 'Takım' : 'İhaleci'} {team ? lastLog.tricks[lastLog.bidder] + lastLog.tricks[partnerOf(lastLog.bidder)] : lastLog.tricks[lastLog.bidder]} el aldı
+                {lastLog.made ? '' : `, ${lastLog.bid} gerekiyordu`}.
+              </p>
+            </div>
+            <table className="bk-res-table">
+              <thead><tr><th>Oyuncu</th><th>Aldığı</th><th>Bu el</th><th>Toplam</th></tr></thead>
+              <tbody>
+                {state.seats.map((x, i) => (
+                  <tr key={i} className={`${i === lastLog.bidder ? 'bidder' : ''} ${seated && i === my ? 'me' : ''}`}>
+                    <td>{x.name.replace(/\s*\(Bot\)$/, '')}{i === lastLog.bidder && <i> ihaleci</i>}</td>
+                    <td>{lastLog.tricks[i]}</td>
+                    <td className={lastLog.delta[i] > 0 ? 'pos' : lastLog.delta[i] < 0 ? 'neg' : ''}>{lastLog.delta[i] > 0 ? '+' : ''}{lastLog.delta[i]}</td>
+                    <td>{state.score[i]}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="bk-next">{state.round >= state.totalRounds ? 'Sonuç' : `${state.round + 1}. el`} {nextIn} saniye içinde</p>
+          </div>
+        </div>
+      )}
+
+      {/* Oyun sonu */}
       {state.phase === 'finished' && (
-        <div className="ok-overlay" role="dialog" aria-modal>
-          <div className="ok-modal sheet">
-            <span className="ok-modal-kicker">Oyun bitti</span>
-            <h2>{state.winners.includes(my) && seated ? 'Kazandın! 🏆' : `${state.winners.map((i) => state.seats[i].name).join(' & ')} kazandı`}</h2>
-            <LogTable state={state} my={my} />
-            <div className="ok-modal-actions">
-              {seated && <button type="button" className="ok-cta" onClick={() => act({ type: 'rematch' })}>Rövanş</button>}
-              <button type="button" className="ok-cta ghost" onClick={onLeave}>Masalara dön</button>
+        <div className="bk-modal-wrap">
+          <div className="bk-modal result made">
+            <div className="bk-result-head">
+              <span className="bk-result-tag">OYUN BİTTİ</span>
+              <h3>{state.winners.map((i) => state.seats[i].name.replace(/\s*\(Bot\)$/, '')).join(' & ')} kazandı</h3>
+              {seated && <p>{state.winners.includes(my) ? 'Tebrikler, masanın galibi sensin!' : 'Bu sefer olmadı. Bir el daha?'}</p>}
+            </div>
+            <ol className="bk-rank">
+              {state.seats.map((x, i) => ({ x, i })).sort((a, b) => state.score[b.i] - state.score[a.i]).map(({ x, i }, k) => (
+                <li key={i} className={state.winners.includes(i) ? 'win' : ''}>
+                  <span>{k + 1}</span><b>{x.name.replace(/\s*\(Bot\)$/, '')}</b><em>{state.score[i]}</em>
+                </li>
+              ))}
+            </ol>
+            <ScoreSheet s={state} />
+            <div className="bk-actions">
+              {seated && <button type="button" className="bk-cta" onClick={() => void onAction({ type: 'rematch' })}>Yeniden oyna</button>}
+              <button type="button" className="bk-cta ghost" onClick={onLeave}>Masadan kalk</button>
             </div>
           </div>
         </div>
       )}
+
+      {lobby}
     </div>
   );
 }
 
-function LogTable({ state, my }: { state: BatakState; my: number }) {
-  const team = state.mode === 'team';
-  const cols = team ? [0, 1] : [0, 1, 2, 3];
-  const label = (i: number) => (team ? `Takım ${i === 0 ? 'A' : 'B'}` : state.seats[i].name.split(' ')[0]);
-  const delta = (d: number[], i: number) => d[i];
+function ScoreSheet({ s }: { s: BatakState }) {
+  if (!s.log.length) return <p className="bk-empty">Henüz el oynanmadı.</p>;
   return (
-    <div className="ok-yazboz bt-yazboz" style={{ ['--cols' as string]: cols.length }}>
-      <div className="ok-yazboz-row head"><span>El</span>{cols.map((i) => <span key={i} className={i === my % (team ? 2 : 4) ? 'me' : ''}>{label(i)}</span>)}</div>
-      {state.log.length === 0 && <div className="ok-yazboz-row"><span className="ok-yazboz-empty">Henüz el bitmedi.</span></div>}
-      {state.log.map((l) => (
-        <div key={l.round} className="ok-yazboz-row">
-          <span title={`İhale ${l.bid} ${SUIT_SYMBOL[l.trump]}`}>{l.round}</span>
-          {cols.map((i) => { const d = delta(l.delta, i); return <span key={i} className={d < 0 ? 'ok-fine' : ''}>{d > 0 ? `+${d}` : d}</span>; })}
-        </div>
-      ))}
-      <div className="ok-yazboz-row total"><span>Toplam</span>{cols.map((i) => <span key={i} className={Math.max(...state.score) === state.score[i] ? 'best' : ''}>{state.score[i]}</span>)}</div>
+    <div className="bk-sheet">
+      <table>
+        <thead>
+          <tr><th>El</th><th>İhale</th>{s.seats.map((x, i) => <th key={i}>{x.name.replace(/\s*\(Bot\)$/, '')}</th>)}</tr>
+        </thead>
+        <tbody>
+          {s.log.map((l) => (
+            <tr key={l.round}>
+              <td>{l.round}</td>
+              <td className={l.made ? 'pos' : 'neg'}>{s.seats[l.bidder].name.replace(/\s*\(Bot\)$/, '').slice(0, 8)} {l.bid}<Suit s={l.trump} /></td>
+              {l.delta.map((d, i) => <td key={i} className={d > 0 ? 'pos' : d < 0 ? 'neg' : ''}>{d > 0 ? '+' : ''}{d}</td>)}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr><td colSpan={2}>Toplam</td>{s.score.map((v, i) => <td key={i}>{v}</td>)}</tr>
+        </tfoot>
+      </table>
     </div>
   );
 }
+

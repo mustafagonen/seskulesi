@@ -14,11 +14,22 @@ interface ApiOut {
 }
 
 async function call(roomId: string, action: Record<string, unknown>): Promise<ApiOut> {
-  const res = await fetch('/api/games/blackjack', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ roomId, action }),
-  });
+  // Yanıt vermeyen istek masayı kilitlemesin.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch('/api/games/blackjack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomId, action }),
+      signal: ctl.signal,
+    });
+  } catch {
+    throw new Error(ctl.signal.aborted ? 'Masa yanıt vermedi, tekrar dene.' : 'Bağlantı hatası, tekrar dene.');
+  } finally {
+    clearTimeout(timer);
+  }
   const data = (await res.json().catch(() => ({}))) as ApiOut;
   if (!res.ok || data.error) throw new Error(data.error || 'Hamle uygulanamadı.');
   return data;
@@ -34,7 +45,8 @@ export function useBlackjackGame(roomId: string) {
     return onSnapshot(doc(db, 'rooms', roomId, 'blackjack', 'main'), (snap) => {
       const state = snap.exists() ? fromDoc(snap.data() as Record<string, unknown>) : null;
       setPublished(state);
-      if (!state) setLocal(null);
+      // Masa boşalıp yeniden kurulduysa sürüm baştan başlar: eski yerel kopya takılı kalmasın.
+      setLocal((cur) => (!state || (cur && state.version + 20 < cur.version) ? null : cur));
     });
   }, [roomId]);
 

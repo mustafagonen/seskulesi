@@ -22,11 +22,22 @@ interface ApiOut {
 }
 
 async function call(body: Record<string, unknown>): Promise<ApiOut> {
-  const res = await fetch('/api/games/linkup', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  // Yanıt vermeyen istek sırayı sonsuza dek kilitlemesin.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 15_000);
+  let res: Response;
+  try {
+    res = await fetch('/api/games/linkup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctl.signal,
+    });
+  } catch {
+    throw new Error(ctl.signal.aborted ? 'Masa yanıt vermedi, tekrar dene.' : 'Bağlantı hatası, tekrar dene.');
+  } finally {
+    clearTimeout(timer);
+  }
   const data = (await res.json().catch(() => ({}))) as ApiOut;
   if (!res.ok || data.error) throw new Error(data.error || 'Maç güncellenemedi.');
   return data;

@@ -8,6 +8,7 @@ import {
   canTakeDiscard,
   findAttach,
   findSwap,
+  heldTakenTile,
   MISSED_LIMIT,
   releaseTakenDiscard,
   BOT_TURN_MS,
@@ -124,11 +125,15 @@ export function botAction(state: Kule101State): Kule101Action | null {
     if (okSeries) return { type: 'open', groups: series.groups };
     if (okPairs) return { type: 'open', groups: pairs.groups };
   } else {
+    // Yerden alınan taş elde durdukça önce onu kullan: işle, yeni perde kullan ya da okeyle değiştir.
+    const held = heldTakenTile(state, seat);
+    const attach = findAttach(state, seat);
+    if (held && attach) return attach;
+    const melds = autoMeldGroups(state, seat);
+    if (held && melds.length) return { type: 'meld', groups: melds };
     const swap = findSwap(state, seat);
     if (swap) return swap;
-    const attach = findAttach(state, seat);
     if (attach) return attach;
-    const melds = autoMeldGroups(state, seat);
     if (melds.length) return { type: 'meld', groups: melds };
   }
 
@@ -159,7 +164,9 @@ export function playBotTurn(state: Kule101State): Kule101State {
 function forceTurn(state: Kule101State): Kule101State {
   let cur = state;
   const seat = state.turn;
-  if (cur.drewFromDiscard && (!cur.opened[seat] || cur.hands[seat].some((t) => t.id === cur.lastDrawnId))) {
+  const holding = cur.hands[seat].some((t) => t.id === cur.lastDrawnId);
+  // Elde yalnız alınan taş kaldıysa geri bırakılmaz (el boşalırdı); atılıp el biter.
+  if (cur.drewFromDiscard && holding && cur.hands[seat].length > 1) {
     const opened = cur.opened[seat];
     const back = releaseTakenDiscard(cur);
     if (back.version !== cur.version) {
@@ -226,7 +233,9 @@ export function tick(state: Kule101State, now = Date.now()): Kule101State {
 }
 
 const LOBBY_IDLE_MS = 15 * 60_000;
+/** El arası bekleme; maç bittiyse skor tablosu daha uzun kalır (yeni oyun başlatılabilsin). */
 const FINISHED_IDLE_MS = 25_000;
+const MATCH_OVER_IDLE_MS = 90_000;
 const LATE_MS = 20_000;
 const MAX_CATCHUP = 40;
 
@@ -243,7 +252,7 @@ export function settle(state: Kule101State, now: number, updatedAt: number, maxS
   if (!human && state.phase !== 'playing') return 'drop';
 
   if (state.phase === 'finished') {
-    if (now - updatedAt < FINISHED_IDLE_MS) return 'keep';
+    if (now - updatedAt < (matchOver(state) ? MATCH_OVER_IDLE_MS : FINISHED_IDLE_MS)) return 'keep';
     if (!human || matchOver(state)) return 'drop';
     const actor = state.seats.find((s) => s.type === 'human')?.userId || state.hostId;
     try {

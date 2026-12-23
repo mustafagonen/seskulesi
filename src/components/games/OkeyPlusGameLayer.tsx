@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
-import { X } from 'lucide-react';
 import { useOkeyPlusGame } from '@/hooks/useOkeyPlusGame';
+import { serverClock } from '@/hooks/useServerGame';
 import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
 import type { OkeyPlusState } from '@/lib/games/okeyplus/types';
 import { OkeyTable } from './okeyplus/OkeyTable';
@@ -12,20 +12,18 @@ import { OkeyTable } from './okeyplus/OkeyTable';
 export function OkeyPlusGameLayer({
   roomId,
   open,
-  onClose,
   canClear = false,
   onClear,
 }: {
   roomId: string;
   open: boolean;
-  onClose: () => void;
   canClear?: boolean;
   onClear?: () => Promise<void>;
 }) {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const userName = session?.user?.nickname || session?.user?.name || 'Oyuncu';
-  const { tables, table, selectTable, dispatch, createTable, closeTable, dissolve, tick } =
+  const { tables, table, selectTable, dispatch, createTable, closeTable, dissolve, tick, handStale } =
     useOkeyPlusGame(roomId, userId);
   const resume = useRef(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -77,16 +75,30 @@ export function OkeyPlusGameLayer({
         }
       }, delay);
     };
-    schedule(Math.max(0, deadline - Date.now()) + 150 + mySeat * 250);
+    // Süreler sunucu saatine göre; bilgisayar saati kaymış olsa da doğru anda dürtülür.
+    schedule(Math.max(0, deadline - serverClock()) + 150 + mySeat * 250);
     return () => {
       stopped = true;
       window.clearTimeout(timer);
     };
   }, [playing, mySeat, deadline, tableVersion, tick]);
 
-  const act = async (action: Parameters<typeof dispatch>[0]) => {
-    try { await dispatch(action); }
-    catch (e) { const m = e instanceof Error ? e.message : 'Masa güncellenemedi.'; if (!/El bitmedi/.test(m)) toast.error(m); }
+  // Hamleler sırayla gider: hızlı iki tıklama (aç → at) birbirini ezmez, her biri bir öncekinin sonucunu görür.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const [pending, setPending] = useState(0);
+  const act = (action: Parameters<typeof dispatch>[0]) => {
+    setPending((n) => n + 1);
+    const run = queue.current.then(async () => {
+      try { await dispatch(action); }
+      catch (e) {
+        const m = e instanceof Error ? e.message : 'Masa güncellenemedi.';
+        if (!/El bitmedi|Sıra sende değil/.test(m)) toast.error(m);
+      } finally {
+        setPending((n) => Math.max(0, n - 1));
+      }
+    });
+    queue.current = run;
+    return run;
   };
 
   const mine = table?.seats.some((s) => s.userId === userId) ?? false;
@@ -95,9 +107,6 @@ export function OkeyPlusGameLayer({
 
   return (
     <div className={`op-layer ${open ? '' : 'is-hidden'}`}>
-      <button type="button" className="op-close" onClick={onClose} aria-label="Masayı küçült" disabled={!!busy}>
-        <X size={16} />
-      </button>
       {busy && (
         <div className="ok-busy" role="status">
           <div className="ok-busy-card">
@@ -118,6 +127,11 @@ export function OkeyPlusGameLayer({
             const seated = row?.state.seats.some((s) => s.userId === userId);
             if (row?.state.phase === 'lobby' && !seated) await act({ type: 'join', name: userName });
           }}
+          onSit={(id, seat) => runBusy('Koltuğa oturuluyor', async () => {
+            selectTable(id);
+            resume.current = false;
+            await dispatch({ type: 'sit', name: userName, seat });
+          })}
           onCreate={() => runBusy('Masa kuruluyor', () => createTable().then(() => {}))}
           canClear={canClear}
           onClear={onClear ? () => runBusy('Masalar dağıtılıyor', onClear) : undefined}
@@ -197,6 +211,8 @@ export function OkeyPlusGameLayer({
           onNewTable={() => { resume.current = false; selectTable(null); }}
           onDissolve={() => runBusy('Masa dağıtılıyor', () => dissolve().then(() => {}))}
           onAction={act}
+          busy={pending > 0}
+          stale={handStale}
         />
       )}
     </div>
@@ -207,6 +223,7 @@ function TableList({
   tables,
   userId,
   onOpen,
+  onSit,
   onCreate,
   canClear,
   onClear,
@@ -216,6 +233,7 @@ function TableList({
   tables: { id: string; state: OkeyPlusState }[];
   userId: string;
   onOpen: (id: string) => void;
+  onSit: (id: string, seat: number) => void;
   onCreate: () => void;
   canClear?: boolean;
   onClear?: () => Promise<void>;
@@ -253,6 +271,9 @@ function TableList({
               : live
                 ? `Oynanıyor · ${state.handNo}. el`
                 : 'El bitti';
+            const botSeat = !isMine && !myTable && state.phase !== 'lobby'
+              ? state.seats.findIndex((s) => s.type === 'bot')
+              : -1;
             return (
               <div key={id} className={`ok-gate-row ${isMine ? 'me' : ''}`}>
                 <div className="ok-gate-who">
@@ -260,9 +281,16 @@ function TableList({
                   <b>{hostName}</b>
                 </div>
                 <span className={`ok-gate-status ${live ? 'live' : state.phase === 'lobby' ? 'wait' : ''}`}>{status}</span>
-                <button type="button" className={`ok-gate-go ${isMine ? '' : 'ghost'}`} disabled={busy} onClick={() => onOpen(id)}>
-                  {isMine ? 'Masana dön' : state.phase === 'lobby' ? 'Katıl' : 'İzle'}
-                </button>
+                <span className="ok-gate-btns">
+                  {botSeat >= 0 && (
+                    <button type="button" className="ok-gate-go" disabled={busy} onClick={() => onSit(id, botSeat)} title={`${state.seats[botSeat].name} yerine otur`}>
+                      Bot yerine otur
+                    </button>
+                  )}
+                  <button type="button" className={`ok-gate-go ${isMine ? '' : 'ghost'}`} disabled={busy} onClick={() => onOpen(id)}>
+                    {isMine ? 'Masana dön' : state.phase === 'lobby' ? 'Katıl' : 'İzle'}
+                  </button>
+                </span>
               </div>
             );
           })}

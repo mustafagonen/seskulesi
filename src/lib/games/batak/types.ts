@@ -7,8 +7,9 @@ export interface BatakSeat {
   type: 'human' | 'bot' | 'open';
   userId: string;
   name: string;
-  /** Üst üste süre aşımı (2 olunca koltuk bota geçer). */
+  /** Üst üste süre aşımı. 2 olunca oyuncu "oto" moduna geçer: koltuğu onda kalır, kısa sürede yerine oynanır. */
   idle: number;
+  auto?: boolean;
 }
 
 export interface Contract {
@@ -41,7 +42,7 @@ export interface BatakState {
   dealer: number;
   round: number;
   totalRounds: number;
-  /** null: henüz söylemedi, 0: pas. */
+  /** null: henüz söylemedi, 0: pas (pas geçen bir daha söyleyemez). İhale, tek kişi kalana kadar döner. */
   bids: (number | null)[];
   bidTurn: number;
   high: { seat: number; bid: number } | null;
@@ -54,6 +55,8 @@ export interface BatakState {
   /** Koz bir önceki elde oynandı mı (koz açılabilir). */
   broken: boolean;
   lastTrick: { cards: { seat: number; card: number }[]; winner: number } | null;
+  /** Bu elde kapanan eller, sırayla (kazananın önünde kapalı deste olarak durur). */
+  history: { cards: { seat: number; card: number }[]; winner: number }[];
   played: number[];
   score: number[];
   log: HandLog[];
@@ -73,4 +76,5 @@ export type BatakAction =
   | { type: 'trump'; suit: Suit }
   | { type: 'play'; card: number }
   | { type: 'rematch' }
+  | { type: 'resume' }
   | { type: 'hurry' };

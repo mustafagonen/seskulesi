@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { actOnMatch, createMatch, dissolveMatch, GameError, ID_RE } from '@/lib/games/linkup/server';
+import { searchPlayers } from '@/lib/games/linkup/players-db';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +13,15 @@ interface Body {
   matchId?: string;
   op?: 'create' | 'act' | 'dissolve';
   action?: Record<string, unknown>;
+}
+
+/** Cevap kutusundaki oyuncu araması (veri seti tarayıcıya gönderilmez). */
+export async function GET(request: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) return NextResponse.json({ error: 'Oturum gerekli.' }, { status: 401, headers: NO_STORE });
+  const q = (request.nextUrl.searchParams.get('q') || '').slice(0, 60);
+  const list = searchPlayers(q, 8).map((p) => ({ id: p.id, label: p.name, sub: [p.country, p.born || ''].filter(Boolean).join(' · ') }));
+  return NextResponse.json({ list }, { headers: { 'Cache-Control': 'private, max-age=300' } });
 }
 
 export async function POST(request: NextRequest) {
