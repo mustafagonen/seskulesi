@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Volume2, VolumeX } from 'lucide-react';
 import {
   ACT_MS, BET_MS, canDouble, canSplit, CHIPS, handValue, INSURANCE_MS, isNatural, MAX_BET, MIN_BET, REFILL_CHIPS, SEATS,
 } from '@/lib/games/blackjack/engine';
@@ -12,11 +13,15 @@ import { isMuted, setMuted, sfx, startAmbient, stopAmbient, unlockAudio } from '
 
 /** Koltuk merkezleri (felt kutusunun %'si). Koltuk 0 krupiyenin solunda, yani ekranda sağda: ilk o oynar. */
 const SEAT_POS = [
-  { x: 87, y: 57 }, { x: 76, y: 69 }, { x: 63.5, y: 76 }, { x: 50, y: 79 },
-  { x: 36.5, y: 76 }, { x: 24, y: 69 }, { x: 13, y: 57 },
+  { x: 89, y: 53 }, { x: 77.5, y: 67 }, { x: 64.5, y: 76 }, { x: 50, y: 79.5 },
+  { x: 35.5, y: 76 }, { x: 22.5, y: 67 }, { x: 11, y: 53 },
+];
+/** Dar (dikey) alanda koltuklar at nalı biçiminde dizilir. */
+const SEAT_POS_NARROW = [
+  { x: 83, y: 40 }, { x: 83, y: 63 }, { x: 83, y: 87 }, { x: 50, y: 87 },
+  { x: 17, y: 87 }, { x: 17, y: 63 }, { x: 17, y: 40 },
 ];
 const SHOE = { x: 83, y: 11 };
-const ASPECT = 0.5875;
 const fmt = (n: number) => n.toLocaleString('tr-TR');
 
 function useNow(now: () => number, active: boolean) {
@@ -53,7 +58,7 @@ function HandView({ hand, active, showTotal, from, resultsOn }: {
       )}
       {resultsOn && hand.result && <span className={`bj-badge ${hand.result}`}>{RESULT_TEXT[hand.result]}</span>}
       <div className="bj-hand-bet">
-        {hand.bet > 0 && <ChipStack amount={hand.bet} size="2.1cqw" />}
+        {hand.bet > 0 && <ChipStack amount={hand.bet} size="calc(var(--u) * 2.1)" />}
         {hand.doubled && <em>2×</em>}
       </div>
     </div>
@@ -64,12 +69,13 @@ function SeatView({ i, seat, state, me, t, onSit, canSit }: {
   i: number; seat: BJSeat | null; state: BJState; me: boolean; t: number; onSit: () => void; canSit: boolean;
 }) {
   const pos = SEAT_POS[i];
-  const from = { x: SHOE.x - pos.x, y: (SHOE.y - (pos.y - 9)) * ASPECT };
+  const narrow = SEAT_POS_NARROW[i];
+  const from = { x: SHOE.x - pos.x, y: SHOE.y - (pos.y - 9) };
   const turn = state.phase === 'playing' && state.turn?.seat === i;
   const showTotal = t >= state.startAt;
   const results = state.phase === 'payout';
   return (
-    <div className={`bj-seat ${me ? 'me' : ''} ${turn ? 'turn' : ''} ${seat ? 'taken' : ''}`} style={{ left: `${pos.x}%`, top: `${pos.y}%` }}>
+    <div className={`bj-seat ${me ? 'me' : ''} ${turn ? 'turn' : ''} ${seat ? 'taken' : ''} ${seat && seat.hands.length > 1 ? 'split' : ''}`} style={{ '--x': `${pos.x}%`, '--y': `${pos.y}%`, '--nx': `${narrow.x}%`, '--ny': `${narrow.y}%` } as CSSProperties}>
       {seat && seat.hands.length > 0 && (
         <div className="bj-hands">
           {seat.hands.map((h, hi) => (
@@ -81,7 +87,7 @@ function SeatView({ i, seat, state, me, t, onSit, canSit }: {
       <div className="bj-spot">
         <span className="bj-spot-no">{i + 1}</span>
         {seat && seat.bet > 0 && <span className="bj-spot-chips"><ChipStack amount={seat.bet} /></span>}
-        {seat && seat.insurance ? <span className="bj-ins" title="Sigorta"><Chip v={50} size="1.5cqw" /><i>SİGORTA {seat.insurance}</i></span> : null}
+        {seat && seat.insurance ? <span className="bj-ins" title="Sigorta"><Chip v={50} size="calc(var(--u) * 1.5)" /><i>SİGORTA {seat.insurance}</i></span> : null}
         {!seat && canSit && <button type="button" className="bj-sit" onClick={onSit}>OTUR</button>}
         {turn && <span className="bj-turn-ring" />}
       </div>
@@ -190,7 +196,7 @@ export function BlackjackTable({ state, userId, now, onAction, onLeaveTable }: {
   }, [muted]);
 
   const dealerCards = state.dealer.cards;
-  const dealerFrom = { x: SHOE.x - 50, y: (SHOE.y - 24) * ASPECT };
+  const dealerFrom = { x: SHOE.x - 50, y: SHOE.y - 24 };
   const dealerVisible = useMemo(() => {
     if (state.phase === 'payout') return dealerCards;
     if (state.phase === 'dealer') return dealerCards.filter((k, i) => i === 0 || t - state.dealerAt >= k.o + 350);
@@ -252,24 +258,13 @@ export function BlackjackTable({ state, userId, now, onAction, onLeaveTable }: {
 
   return (
     <div className="bj-room" onPointerDown={unlockAudio}>
-      <div className="bj-lamps" aria-hidden><i /><i /><i /></div>
-      <div className="bj-neon" aria-hidden><span>KULE</span> CASINO</div>
       <div className="bj-stage">
         <div className="bj-rail">
           <div className="bj-felt">
-            <svg className="bj-print" viewBox="0 0 1000 625" aria-hidden>
-              <defs>
-                <path id="bj-arc1" d="M 170 300 Q 500 380 830 300" />
-                <path id="bj-arc2" d="M 210 340 Q 500 418 790 340" />
-              </defs>
-              <text className="pr-big"><textPath href="#bj-arc1" startOffset="50%" textAnchor="middle">BLACKJACK PAYS 3 TO 2</textPath></text>
-              <text className="pr-small"><textPath href="#bj-arc2" startOffset="50%" textAnchor="middle">INSURANCE PAYS 2 TO 1  ·  DEALER STANDS ON ALL 17</textPath></text>
-              <path className="pr-line" d="M 130 270 Q 500 350 870 270" />
-              <text className="pr-wm" x="500" y="205" textAnchor="middle">21</text>
-            </svg>
+            <p className="bj-print" aria-hidden><b>Blackjack 3:2 öder</b><span>Krupiye 17&apos;de durur · Sigorta 2:1</span></p>
 
             <div className="bj-tray" aria-hidden>
-              {[...CHIPS].map((v) => <span key={v} className="bj-tray-col">{Array.from({ length: 4 }, (_, i) => <span key={i} style={{ bottom: `${i * 0.28}cqw` }}><Chip v={v} size="2.1cqw" /></span>)}</span>)}
+              {[...CHIPS].map((v) => <span key={v} className="bj-tray-col">{Array.from({ length: 4 }, (_, i) => <span key={i} style={{ bottom: `calc(var(--u) * ${i * 0.28})` }}><Chip v={v} size="calc(var(--u) * 2.1)" /></span>)}</span>)}
             </div>
             <div className="bj-croupier-wrap"><Croupier talking={state.phase === 'betting' || state.phase === 'dealer'} /></div>
             <div className={`bj-bubble ${talk ? 'on' : ''}`} key={talk}>{talk}</div>
@@ -314,7 +309,7 @@ export function BlackjackTable({ state, userId, now, onAction, onLeaveTable }: {
           {me && state.phase === 'betting' && !needsRebuy && (
             <>
               <div className="bj-rack">
-                {CHIPS.map((v) => <Chip key={v} v={v} size="4.2rem" onClick={() => addBet(v)} disabled={me.ready || v > avail || bet + v > MAX_BET} />)}
+                {CHIPS.map((v) => <Chip key={v} v={v} size="var(--rack-chip)" onClick={() => addBet(v)} disabled={me.ready || v > avail || bet + v > MAX_BET} />)}
               </div>
               <div className="bj-btns">
                 <button type="button" className="bj-btn ghost" disabled={bet === 0 || me.ready} onClick={() => setBet(0, true)}>Temizle</button>
@@ -355,7 +350,7 @@ export function BlackjackTable({ state, userId, now, onAction, onLeaveTable }: {
 
         <div className="bj-hud-right">
           <button type="button" className="bj-icon" aria-label={muted ? 'Sesi aç' : 'Sesi kapat'} onClick={() => { unlockAudio(); setMuted(!muted); setMutedState(!muted); }}>
-            {muted ? '🔇' : '🔊'}
+            {muted ? <VolumeX size={17} /> : <Volume2 size={17} />}
           </button>
           {me && <button type="button" className="bj-btn ghost small" onClick={onLeaveTable}>Masadan kalk</button>}
         </div>

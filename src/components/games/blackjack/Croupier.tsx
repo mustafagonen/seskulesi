@@ -6,9 +6,7 @@ export function Croupier({ talking }: { talking?: boolean }) {
         <linearGradient id="cr-suit" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#2b2b33" /><stop offset="1" stopColor="#0d0d11" /></linearGradient>
         <linearGradient id="cr-skin" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stopColor="#f0c9a4" /><stop offset="1" stopColor="#d9a57d" /></linearGradient>
         <linearGradient id="cr-vest" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor="#8b1a1a" /><stop offset="1" stopColor="#4d0b0b" /></linearGradient>
-        <radialGradient id="cr-glow" cx=".5" cy=".3" r=".8"><stop offset="0" stopColor="#ffd98a" stopOpacity=".35" /><stop offset="1" stopColor="#ffd98a" stopOpacity="0" /></radialGradient>
       </defs>
-      <ellipse cx="110" cy="70" rx="100" ry="80" fill="url(#cr-glow)" />
       {/* omuzlar ve smokin */}
       <path d="M10 230 Q14 150 70 134 L150 134 Q206 150 210 230 Z" fill="url(#cr-suit)" />
       <path d="M78 134 L110 232 L142 134 Z" fill="#f4f1ea" />

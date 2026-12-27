@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, History, LogOut, Volume2, VolumeX } from 'lucide-react';
 import { PokerScene, type Anchors } from './three/scene';
-import { drawFace } from './three/textures';
+import { layoutVars, tableLayout, type TableLayout } from '@/components/games/cards/layout';
+import { CardFace } from '@/components/games/cards/CardArt';
 import { isMuted, setMuted, sfx, startAmbient, stopAmbient, unlockAudio } from '@/components/games/blackjack/sound';
 import {
   AUTO_MS, bare, canAct, holeOpen, LEVELS, live, options, potTotal, seatOf, TURN_MS,
@@ -16,15 +17,9 @@ const fmt = (n: number) => Math.round(n).toLocaleString('tr-TR');
 const RESULT_DELAY_MS = 1500;
 const RANK_TR = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'Vale', 'Kız', 'Papaz', 'As'];
 
-const faceCache = new Map<number, string>();
-function faceUrl(c: number) {
-  let u = faceCache.get(c);
-  if (!u) { u = drawFace(c).toDataURL('image/png'); faceCache.set(c, u); }
-  return u;
-}
+const RANK_LABELS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 function MiniCard({ c }: { c: number }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img className="pk-mini" src={faceUrl(c)} alt="" draggable={false} />;
+  return <CardFace className="pk-mini" label={RANK_LABELS[c % 13]} suit={Math.floor(c / 13)} />;
 }
 
 function useNow(now: () => number, every = 250) {
@@ -117,7 +112,6 @@ function ActionBar({ s, my, t, hand, onMove }: { s: PokerState; my: number; t: n
   return (
     <div className="pk-bar">
       <div className="pk-bar-top">
-        <span className="pk-bar-title">Sıra sende</span>
         {hand && <span className="pk-bar-hand">{hand}</span>}
         <span className="pk-bar-info">Pot <b>{fmt(pot)}</b>{o.toCall > 0 && <> · Görmek için <b>{fmt(o.callAmt)}</b></>}</span>
         <span className="bk-count">{Math.ceil(left / 1000)}</span>
@@ -189,6 +183,7 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<PokerScene | null>(null);
   const [anchors, setAnchors] = useState<Anchors | null>(null);
+  const [ui, setUi] = useState<TableLayout | null>(null);
   const [hint, setHint] = useState('');
   useEffect(() => {
     const host = hostRef.current;
@@ -201,28 +196,13 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
       return () => cancelAnimationFrame(f);
     }
     sceneRef.current = sc;
-    const ro = new ResizeObserver(() => sc.resize());
+    const ro = new ResizeObserver(() => { setUi(tableLayout('poker', Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))); sc.resize(); });
     ro.observe(host);
     return () => { ro.disconnect(); sc.dispose(); sceneRef.current = null; };
   }, []);
   useEffect(() => { sceneRef.current?.setActive(active); }, [active]);
-  /* Dar ekranda bahis paneli kartlarımın üstüne gelirse kartlar yukarı kalkar. */
-  const barRef = useRef<HTMLDivElement>(null);
-  const [lift, setLift] = useState(0);
   const barOpen = myTurn && open;
-  useEffect(() => {
-    const el = barRef.current;
-    const host = hostRef.current;
-    if (!el || !host) { const f = requestAnimationFrame(() => setLift(0)); return () => cancelAnimationFrame(f); }
-    const bar = el.firstElementChild as HTMLElement | null;
-    const measure = () => setLift(host.clientWidth < 1100 && bar ? bar.offsetHeight + 8 : 0);
-    const ro = new ResizeObserver(measure);
-    ro.observe(bar ?? el);
-    ro.observe(host);
-    measure();
-    return () => ro.disconnect();
-  }, [barOpen]);
-  useEffect(() => { sceneRef.current?.update({ state: s, my, seated: seated && open, lift }); }, [s, my, seated, open, lift]);
+  useEffect(() => { sceneRef.current?.update({ state: s, my, seated: seated && open }); }, [s, my, seated, open]);
   useEffect(() => { if (!hint) return; const id = window.setTimeout(() => setHint(''), 2600); return () => window.clearTimeout(id); }, [hint]);
 
   /* Hamleler: biri sürerken ikincisi gönderilmez. */
@@ -386,12 +366,11 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
 
   return (
     <div
-      className={`bk-table pk-table ${s.phase === 'lobby' ? 'is-lobby' : ''} ${barOpen ? 'bar-open' : ''}`}
-      style={{ ['--pk-lift' as string]: `${lift}px` }}
+      className={`bk-table pk-table ${s.phase === 'lobby' ? 'is-lobby' : ''} ${barOpen ? 'bar-open' : ''} ${ui?.stack ? 'is-stack' : ''}`}
+      style={layoutVars(ui) as CSSProperties}
       onPointerDown={() => unlockAudio()}
     >
       <div ref={hostRef} className="bk-stage" />
-      <div className="bk-vignette" />
 
       <header className="bk-top">
         <button type="button" className="bk-iconbtn" onClick={onBack} aria-label="Masalara dön"><ChevronLeft size={18} /> <span>Masalar</span></button>
@@ -464,11 +443,11 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
       )}
 
       {/* Elimin adı */}
-      {open && inGame && !barOpen && <div className="pk-myhand">{myHand}</div>}
+      {open && inGame && !(barOpen && ui?.stack) && <div className="pk-myhand">{myHand}</div>}
       {hint && <div className="bk-hint">{hint}</div>}
 
       {/* Bahis paneli */}
-      {barOpen && <div ref={barRef} className="pk-barwrap"><ActionBar key={`${s.dealId}-${s.street}-${s.currentBet}`} s={s} my={my} t={t} hand={myHand} onMove={move} /></div>}
+      {barOpen && <ActionBar key={`${s.dealId}-${s.street}-${s.currentBet}`} s={s} my={my} t={t} hand={myHand} onMove={move} />}
       {canPre && (
         <div className="pk-pre">
           <label className={preKind === 'checkfold' ? 'on' : ''}><input type="checkbox" checked={preKind === 'checkfold'} onChange={() => togglePre('checkfold')} />{preCall > 0 ? 'Çekil' : 'Pas / Çekil'}</label>

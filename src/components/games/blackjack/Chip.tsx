@@ -46,7 +46,7 @@ export function ChipStack({ amount, size }: { amount: number; size?: string }) {
       {stacks.map(({ v, n }) => (
         <span key={v} className="bj-stack-col">
           {Array.from({ length: Math.min(n, 8) }, (_, i) => (
-            <span key={i} className="bj-stack-chip" style={{ bottom: `calc(var(--chip-s, 3.2cqw) * 0.13 * ${i})` }}>
+            <span key={i} className="bj-stack-chip" style={{ bottom: `calc(var(--chip-s, calc(var(--u) * 3.2)) * 0.13 * ${i})` }}>
               <Chip v={v} />
             </span>
           ))}

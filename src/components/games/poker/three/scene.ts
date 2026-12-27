@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { PokerState } from '@/lib/games/poker/types';
+import { tableLayout, type TableLayout } from '@/components/games/cards/layout';
 import {
-  cardTextures, carpetTexture, chipTexture, chipTopTexture, dealerTexture, glowTexture, noiseTexture, pokerFeltTexture, woodTexture,
-} from './textures';
+  addLights, buildLogo, buildTable, cardGeometry, cardKit, CH, CW, fitCamera, makeRenderer, outline, RAIL_OUT, screenPoint,
+} from '@/components/games/cards/tableKit';
+import { chipTexture, chipTopTexture, dealerTexture } from '@/components/games/cards/textures';
 
 /**
  * Poker masasının three.js sahnesi. React'ten bağımsızdır: `update()` ile durumu alır, kartları ve fişleri
@@ -13,16 +14,14 @@ import {
  * saat yönünde dizilir: rel 1 sol altta, karşı koltuk üstte. Her koltuğun yerel ekseninde +z oyuncuya doğrudur.
  */
 
-const CW = 0.95;
-const CH = 1.33;
-const FELT_A = 6.9;
-const FELT_B = 3.75;
-const RAIL_R = 0.42;
+/** Çuhanın yarı uzunlukları: yatay düzen ve dikey (90° dönmüş, daha tombul) düzen. */
+const LAND: [number, number] = [6.9, 3.75];
+const PORT: [number, number] = [5.2, 4.1];
 const CHIP_R = 0.2;
 const CHIP_H = 0.058;
 const DENOMS: [number, string, string][] = [
   [5000, '#e0567a', '5K'], [1000, '#d9a521', '1K'], [500, '#6b2fa3', '500'], [100, '#141414', '100'],
-  [25, '#1f8a4c', '25'], [5, '#b3121f', '5'], [1, '#ece6d8', '1'],
+  [25, '#1f8a4c', '25'], [5, '#b3121f', '5'], [1, '#dfe2e8', '1'],
 ];
 
 export interface SceneInput {
@@ -31,8 +30,6 @@ export interface SceneInput {
   my: number;
   /** Oturuyor ve kartları biliniyor. */
   seated: boolean;
-  /** Bahis paneli kartlarımın üstüne geliyorsa kartlar bu kadar piksel yukarı kalkar. */
-  lift?: number;
 }
 
 export interface Anchor { x: number; y: number }
@@ -61,29 +58,6 @@ class Body {
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-function stadium(a: number, b: number, segs = 48) {
-  const L = a - b;
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= segs; i++) { const t = -Math.PI / 2 + (Math.PI * i) / segs; pts.push(new THREE.Vector2(L + b * Math.cos(t), b * Math.sin(t))); }
-  for (let i = 0; i <= segs; i++) { const t = Math.PI / 2 + (Math.PI * i) / segs; pts.push(new THREE.Vector2(-L + b * Math.cos(t), b * Math.sin(t))); }
-  return pts;
-}
-
-function cardGeometry() {
-  const s = new THREE.Shape();
-  const w = CW, h = CH, r = 0.06;
-  s.moveTo(-w / 2 + r, -h / 2);
-  s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
-  s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2);
-  s.lineTo(-w / 2 + r, h / 2); s.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r);
-  s.lineTo(-w / 2, -h / 2 + r); s.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
-  const g = new THREE.ShapeGeometry(s, 4);
-  const pos = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
-  uv.needsUpdate = true;
-  return g;
-}
-
 /** Miktarı fişlere böler. Yığınlar renkli görünsün diye her renkten birkaç fiş bir alt renge bırakılır. */
 function decompose(amount: number, colorful: boolean) {
   const out: [number, number][] = [];
@@ -99,13 +73,12 @@ function decompose(amount: number, colorful: boolean) {
 export class PokerScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+  private camera = new THREE.PerspectiveCamera(40, 1, 0.5, 80);
   private faces: Body[] = [];
   private fronts: THREE.Mesh[] = [];
   private blinds: Body[] = [];
-  private burns: Body[] = [];
+  private rings: THREE.Mesh[] = [];
   private dealerBtn: Body;
-  private deck = new THREE.Group();
   private chipMats: THREE.Material[][] = [];
   private chipGeo = new THREE.CylinderGeometry(CHIP_R, CHIP_R, CHIP_H, 28);
   private stackPiles: THREE.Group[] = [];
@@ -118,7 +91,6 @@ export class PokerScene {
   private betHold: Hold[][] = [];
   private potHold: Hold[] = [];
   private flights: Flight[] = [];
-  private glows: THREE.Sprite[] = [];
   private input: SceneInput | null = null;
   private prev: PokerState | null = null;
   private winCards = new Set<number>();
@@ -130,31 +102,17 @@ export class PokerScene {
   private height = 1;
   /** Dikey ekranda masa 90° döner; uzun kenar ekranın boyuna gelir. */
   private portrait = false;
-  private tableGroup = new THREE.Group();
+  private table: ReturnType<typeof buildTable> | null = null;
+  private ui: TableLayout = tableLayout('poker', 1, 1);
+  private off = { ox: 0, oy: 0 };
+
+  private logo: THREE.Mesh;
 
   constructor(private host: HTMLElement, private cb: { onLayout?: (a: Anchors) => void }) {
-    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.1;
-    r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFShadowMap;
-    r.domElement.className = 'pk-canvas';
-    host.appendChild(r.domElement);
-    this.renderer = r;
-
-    const pmrem = new THREE.PMREMGenerator(r);
-    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environment = env;
-    this.scene.environmentIntensity = 0.34;
-    this.disposables.push(env, pmrem);
-
-    this.scene.background = new THREE.Color('#05060a');
-    this.scene.fog = new THREE.Fog('#05060a', 18, 48);
-
-    this.buildRoom();
-    this.buildTable();
+    this.renderer = makeRenderer(host, 'pk-canvas');
+    addLights(this.scene);
+    this.logo = buildLogo(this.renderer, 'KULE POKER', 4.6, this.disposables);
+    this.scene.add(this.logo);
     this.buildCards();
     this.dealerBtn = this.buildDealer();
     this.buildChips();
@@ -164,126 +122,47 @@ export class PokerScene {
 
   /* ───────── kurulum ───────── */
 
-  private buildRoom() {
-    const s = this.scene;
-    s.add(new THREE.HemisphereLight('#ffe6c4', '#0a0812', 0.5));
-    const spot = new THREE.SpotLight('#fff0d6', 470, 42, 0.66, 0.5, 1.6);
-    spot.position.set(0, 13.5, 0.4);
-    spot.target.position.set(0, 0, 0.2);
-    spot.castShadow = true;
-    spot.shadow.mapSize.set(2048, 2048);
-    spot.shadow.bias = -0.0004;
-    spot.shadow.normalBias = 0.02;
-    spot.shadow.radius = 5;
-    spot.shadow.camera.near = 6; spot.shadow.camera.far = 20;
-    s.add(spot, spot.target);
-    const warm = new THREE.PointLight('#ff5a7a', 28, 30, 1.6); warm.position.set(-12, 3, -9); s.add(warm);
-    const cool = new THREE.PointLight('#5a6dff', 26, 30, 1.6); cool.position.set(12, 3, -8); s.add(cool);
-    const front = new THREE.PointLight('#ffd7a0', 13, 20, 1.6); front.position.set(0, 5, 10); s.add(front);
-
-    const carpet = carpetTexture(this.renderer);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ map: carpet, color: '#3a3446', roughness: 1 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -3.2; floor.receiveShadow = true;
-    s.add(floor);
-    this.disposables.push(carpet, floor.geometry, floor.material as THREE.Material);
-
-    const glow = glowTexture(this.renderer);
-    this.disposables.push(glow);
-    const colors = ['#ffcc66', '#ff4d7a', '#5f8bff', '#c77dff', '#ffd98a', '#4de1c1', '#ff8a3d'];
-    for (let i = 0; i < 52; i++) {
-      const m = new THREE.SpriteMaterial({ map: glow, color: colors[i % colors.length], transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-      const sp = new THREE.Sprite(m);
-      const ang = -Math.PI * 0.95 + hash(i + 40) * Math.PI * 0.9;
-      const rad = 25 + hash(i + 19) * 14;
-      sp.position.set(Math.cos(ang) * rad, 0.5 + hash(i + 7) * 10, Math.sin(ang) * rad * 0.8 - 6);
-      const sc = 1.3 + hash(i + 3) * 3.8;
-      sp.scale.set(sc, sc, 1);
-      sp.userData.phase = hash(i + 2) * 6.28;
-      s.add(sp);
-      this.glows.push(sp);
-      this.disposables.push(m);
-    }
-  }
-
-  private buildTable() {
-    this.scene.add(this.tableGroup);
-    const felt = pokerFeltTexture(this.renderer, FELT_A * 2, FELT_B * 2);
-    const fnoise = noiseTexture(this.renderer, 256, 30);
-    const feltGeo = new THREE.ShapeGeometry(new THREE.Shape(stadium(FELT_A, FELT_B)), 6);
-    const pos = feltGeo.attributes.position, uv = feltGeo.attributes.uv;
-    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + FELT_A) / (2 * FELT_A), (pos.getY(i) + FELT_B) / (2 * FELT_B));
-    const feltMat = new THREE.MeshStandardMaterial({ map: felt, roughness: 0.92, roughnessMap: fnoise, bumpMap: fnoise, bumpScale: 0.4 });
-    const top = new THREE.Mesh(feltGeo, feltMat);
-    top.rotation.x = -Math.PI / 2; top.receiveShadow = true;
-    this.tableGroup.add(top);
-
-    const wood = woodTexture(this.renderer);
-    const woodMat = new THREE.MeshPhysicalMaterial({ map: wood, color: '#8a4a26', roughness: 0.3, clearcoat: 0.9, clearcoatRoughness: 0.12 });
-    const band = new THREE.Shape(stadium(FELT_A + 0.32, FELT_B + 0.32));
-    band.holes.push(new THREE.Path(stadium(FELT_A, FELT_B).reverse()));
-    const bandGeo = new THREE.ExtrudeGeometry(band, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 6 });
-    const bandMesh = new THREE.Mesh(bandGeo, woodMat);
-    bandMesh.rotation.x = -Math.PI / 2; bandMesh.position.y = -0.02; bandMesh.receiveShadow = true;
-    this.tableGroup.add(bandMesh);
-
-    // Siyah deri kol dayama
-    const railPts = stadium(FELT_A + 0.32 + RAIL_R * 0.9, FELT_B + 0.32 + RAIL_R * 0.9, 40).map((v) => new THREE.Vector3(v.x, 0.17, -v.y));
-    const railCurve = new THREE.CatmullRomCurve3(railPts, true, 'centripetal');
-    const leatherBump = noiseTexture(this.renderer, 128, 60);
-    const railMat = new THREE.MeshPhysicalMaterial({ color: '#141014', roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.35, bumpMap: leatherBump, bumpScale: 0.6, sheen: 0.5, sheenColor: new THREE.Color('#3a2a3a') });
-    const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 320, RAIL_R, 24, true), railMat);
-    rail.castShadow = true; rail.receiveShadow = true;
-    this.tableGroup.add(rail);
-
-    const body = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(new THREE.Shape(stadium(FELT_A + 0.6, FELT_B + 0.6)), { depth: 0.7, bevelEnabled: false, curveSegments: 6 }),
-      new THREE.MeshStandardMaterial({ color: '#120b0a', roughness: 0.6 }),
-    );
-    body.rotation.x = -Math.PI / 2; body.position.y = -0.78;
-    this.tableGroup.add(body);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.9, 2.5, 32), new THREE.MeshStandardMaterial({ color: '#0e0806', roughness: 0.5, metalness: 0.25 }));
-    leg.position.y = -2; this.scene.add(leg);
-    this.disposables.push(felt, fnoise, feltGeo, feltMat, wood, woodMat, bandGeo, leatherBump, railMat, rail.geometry, body.geometry, body.material as THREE.Material, leg.geometry, leg.material as THREE.Material);
+  /** Masa düzene göre kurulur; yatay ↔ dikey geçişte yeniden çizilir. */
+  private setTable(portrait: boolean) {
+    if (this.table && this.portrait === portrait) return;
+    this.portrait = portrait;
+    if (this.table) { this.scene.remove(this.table.group); this.table.dispose(); }
+    const [a, b] = portrait ? PORT : LAND;
+    this.table = buildTable(this.renderer, a, b, ['#17705a', '#0c4a3b'], 1.55, '#24262d');
+    this.table.group.rotation.y = portrait ? Math.PI / 2 : 0;
+    this.scene.add(this.table.group);
+    this.logo.position.z = portrait ? 2.6 : 1.75;
   }
 
   private buildCards() {
-    const geo = cardGeometry();
-    const { faces, back } = cardTextures(this.renderer);
-    const backMat = new THREE.MeshStandardMaterial({ map: back, roughness: 0.5 });
-    this.disposables.push(geo, back, backMat, ...faces);
-    const make = (frontMat: THREE.Material) => {
-      const g = new THREE.Group();
-      const f = new THREE.Mesh(geo, frontMat); f.position.z = 0.003; f.castShadow = true;
-      const b = new THREE.Mesh(geo, backMat); b.rotation.y = Math.PI; b.position.z = -0.003; b.castShadow = true;
-      g.add(f, b);
-      this.scene.add(g);
-      return { g, f };
-    };
+    const { faces, backMat, make } = cardKit(this.renderer, this.disposables);
+    // Kazanan kartların çevresindeki ince altın çerçeve.
+    const ringGeo = cardGeometry(0.09);
+    const ringMat = new THREE.MeshBasicMaterial({ color: '#f0b93a' });
+    this.disposables.push(ringGeo, ringMat);
     for (let i = 0; i < 52; i++) {
-      const mat = new THREE.MeshStandardMaterial({ map: faces[i], roughness: 0.42, emissive: new THREE.Color('#ffc94a'), emissiveIntensity: 0 });
+      const mat = new THREE.MeshBasicMaterial({ map: faces[i] });
       this.disposables.push(mat);
       const { g, f } = make(mat);
+      const ring = new THREE.Mesh(ringGeo, ringMat);
+      ring.visible = false;
+      g.add(ring);
+      this.scene.add(g);
+      this.rings.push(ring);
       this.fronts.push(f);
       this.faces.push(new Body(g));
     }
-    for (let i = 0; i < 12; i++) this.blinds.push(new Body(make(backMat).g));
-    for (let i = 0; i < 3; i++) this.burns.push(new Body(make(backMat).g));
-    // Deste: üst üste kapalı kartlar
-    const edge = new THREE.MeshStandardMaterial({ color: '#efe8d8', roughness: 0.7 });
-    const box = new THREE.Mesh(new THREE.BoxGeometry(CW * 0.98, 0.16, CH * 0.98), [edge, edge, backMat, edge, edge, edge]);
-    box.position.y = 0.08; box.castShadow = true; box.receiveShadow = true;
-    this.deck.add(box);
-    this.scene.add(this.deck);
-    this.disposables.push(edge, box.geometry);
+    for (let i = 0; i < 12; i++) { const { g } = make(backMat); this.scene.add(g); this.blinds.push(new Body(g)); }
   }
 
   private buildDealer() {
     const tex = dealerTexture(this.renderer);
-    const geo = new THREE.CylinderGeometry(0.3, 0.3, 0.07, 40);
-    const side = new THREE.MeshStandardMaterial({ color: '#efe9dc', roughness: 0.35 });
-    const top = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 });
+    const geo = new THREE.CylinderGeometry(0.27, 0.27, 0.07, 40);
+    const side = new THREE.MeshLambertMaterial({ color: '#d9dce2' });
+    const top = new THREE.MeshLambertMaterial({ map: tex });
     const m = new THREE.Mesh(geo, [side, top, side]);
     m.castShadow = true;
+    m.rotation.y = Math.PI / 2;
     const g = new THREE.Group(); g.add(m);
     this.scene.add(g);
     this.disposables.push(tex, geo, side, top);
@@ -293,9 +172,9 @@ export class PokerScene {
   private buildChips() {
     for (const [, color, label] of DENOMS) {
       const sideT = chipTexture(this.renderer, color);
-      const topT = chipTopTexture(this.renderer, color, label);
-      const side = new THREE.MeshStandardMaterial({ map: sideT, roughness: 0.38, metalness: 0.05 });
-      const top = new THREE.MeshStandardMaterial({ map: topT, roughness: 0.38, metalness: 0.05 });
+      const topT = chipTopTexture(this.renderer, color, label, label === '1' ? '#3a4150' : undefined);
+      const side = new THREE.MeshLambertMaterial({ map: sideT });
+      const top = new THREE.MeshLambertMaterial({ map: topT });
       this.chipMats.push([side, top, side]);
       this.disposables.push(sideT, topT, side, top);
     }
@@ -339,11 +218,13 @@ export class PokerScene {
 
   /* ───────── yerleşim ───────── */
 
-  private axes(): [number, number] { return this.portrait ? [FELT_B, FELT_A] : [FELT_A, FELT_B]; }
+  private axes(): [number, number] { return this.portrait ? [PORT[1], PORT[0]] : LAND; }
 
   /** Koltuğun masa kenarındaki noktası ve yüzü (yaw). */
   private seatFrame(r: number, n: number) {
-    const phi = (2 * Math.PI * r) / n;
+    let phi = (2 * Math.PI * r) / n;
+    // Dikey masada tam yanda oturan oyuncu ortadaki kartlara değmesin diye biraz yukarı kayar.
+    if (this.portrait && n === 4 && r % 2) phi = r === 1 ? 1.95 : 2 * Math.PI - 1.95;
     const [a, b] = this.axes();
     const x = -a * Math.sin(phi), z = b * Math.cos(phi);
     const nx = x / (a * a), nz = z / (b * b);
@@ -359,59 +240,54 @@ export class PokerScene {
   private faceUp(yaw: number) { return this.quat(-Math.PI / 2, yaw, 0); }
   private faceDown(yaw: number) { return this.quat(Math.PI / 2, yaw, 0); }
 
-  private spot(name: 'deck' | 'pot' | 'muck' | 'burn') {
-    const P = this.portrait;
-    switch (name) {
-      case 'deck': return P ? new THREE.Vector3(-2.05, 0, -1.7) : new THREE.Vector3(-3.6, 0, -1.0);
-      case 'burn': return P ? new THREE.Vector3(-0.95, 0, -1.75) : new THREE.Vector3(-3.6, 0, 0.55);
-      case 'muck': return P ? new THREE.Vector3(2.05, 0, -1.7) : new THREE.Vector3(3.6, 0, -1.0);
-      case 'pot': return P ? new THREE.Vector3(0, 0, 1.55) : new THREE.Vector3(0, 0, -1.25);
-    }
+  /** Kartların dağıtıldığı ve çekilen kartların toplandığı nokta ile pot. */
+  private spot(name: 'deck' | 'pot') {
+    if (name === 'deck') return new THREE.Vector3(0, 0, -1.6);
+    return this.portrait ? new THREE.Vector3(0.45, 0, 1.45) : new THREE.Vector3(0.45, 0, -1.2);
   }
   private deckPose(k = 0): Pose {
-    const p = this.spot('deck').add(new THREE.Vector3(0, 0.17 + k * 0.004, 0));
-    return { p, q: this.faceDown(0), s: 1 };
+    return { p: this.spot('deck').add(new THREE.Vector3(0, 0.17 + k * 0.004, 0)), q: this.faceDown(0), s: 0.8 };
   }
   private boardPose(i: number): Pose {
-    return { p: new THREE.Vector3((i - 2) * 1.08, 0.012, 0.15), q: this.faceUp(0), s: 1 };
-  }
-  private burnPose(i: number): Pose {
-    const p = this.spot('burn').add(new THREE.Vector3(i * 0.14, 0.012 + i * 0.004, i * 0.05));
-    return { p, q: this.faceDown(0.3 + i * 0.12), s: 0.8 };
+    const s = 1.34;
+    return { p: new THREE.Vector3((i - 2) * (CW + 0.07) * s, 0.012, this.portrait ? -0.15 : 0.35), q: this.faceUp(0), s };
   }
   private muckPose(seat: number, k: number): Pose {
-    const p = this.spot('muck').add(new THREE.Vector3((hash(seat * 5 + k) - 0.5) * 0.5, 0.012 + hash(seat + k * 9) * 0.03, (hash(seat * 3 + k) - 0.5) * 0.4));
+    const p = this.spot('deck').add(new THREE.Vector3((hash(seat * 5 + k) - 0.5) * 0.5, 0.012 + hash(seat + k * 9) * 0.03, (hash(seat * 3 + k) - 0.5) * 0.4));
     return { p, q: this.faceDown(hash(seat * 11 + k) * 6.28), s: 0.8 };
   }
   private holePose(r: number, n: number, k: number, open: boolean): Pose {
     const f = this.seatFrame(r, n);
     if (open) {
       // Açılan kartlar bize dönük, biraz büyük ve merkeze yakın.
-      const p = this.seatPoint(r, n, (k - 0.5) * 0.62, 0.02 + k * 0.006, -1.25);
-      return { p, q: this.faceUp((k - 0.5) * -0.12), s: 0.98 };
+      const p = this.seatPoint(r, n, (k - 0.5) * 0.74, 0.02 + k * 0.006, -1.2);
+      return { p, q: this.faceUp(0), s: 1.12 };
     }
     const p = this.seatPoint(r, n, (k - 0.5) * 0.42, 0.012 + k * 0.006, -1.0);
-    return { p, q: this.faceDown(f.yaw + (k - 0.5) * 0.18), s: 0.82 };
+    return { p, q: this.faceDown(f.yaw + (k - 0.5) * 0.1), s: 0.82 };
   }
-  private stackPos(r: number, n: number) { return this.seatPoint(r, n, 1.25, 0, -0.85); }
-  private betPos(r: number, n: number) { return this.seatPoint(r, n, 0, 0, -1.85); }
+  private stackPos(r: number, n: number) { return this.portrait ? this.seatPoint(r, n, 1.05, 0, -0.5) : this.seatPoint(r, n, 1.25, 0, -0.85); }
+  private betPos(r: number, n: number) { 
+    // Tam karşıdaki oyuncunun bahsi pota karışmasın diye yana açılır.
+    const across = r * 2 === n;
+    return this.seatPoint(r, n, across ? 1.1 : 0, 0, across ? -1.75 : -1.95);
+  }
 
   /** Kendi kartlarım: kameraya bağlı, ekranın altında. */
   private myPoses(open: boolean): Pose[] {
     const cam = this.camera;
     cam.updateMatrixWorld();
+    const { hand } = this.ui;
     const dist = 5;
-    const halfH = dist * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const halfW = halfH * cam.aspect;
-    const scale = Math.min(0.6, (halfH * 2 * 0.2) / CH, (halfW * 2 * 0.26) / (CW * 1.7));
-    const w = CW * scale;
-    const lift = ((this.input?.lift ?? 0) / this.height) * halfH * 2;
-    const baseY = -halfH + CH * scale * 0.5 + halfH * 0.035 + lift;
+    const cy = this.height - hand.bottom - hand.h / 2;
+    const { x, y, unit } = screenPoint(cam, this.off, this.width, this.height, hand.cx, cy, dist);
+    const scale = (hand.h * 0.96 * unit) / CH;
     return [0, 1].map((k) => {
       const d = k - 0.5;
-      const local = new THREE.Vector3(d * w * 0.78, baseY - Math.abs(d) * 0.02 * scale, -dist + k * 0.02);
-      const p = local.applyMatrix4(cam.matrixWorld);
-      const lq = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.1, open ? 0 : Math.PI, -d * 0.2));
+      // Öndeki kart kameraya biraz yakın; ekrandaki yeri kaymasın diye konumu da orantılanır.
+      const near = 1 - (k * 0.02) / dist;
+      const p = new THREE.Vector3((x + d * CW * scale * 0.8) * near, y * near, -dist * near).applyMatrix4(cam.matrixWorld);
+      const lq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, open ? 0 : Math.PI, -d * 0.1));
       return { p, q: cam.quaternion.clone().multiply(lq), s: scale };
     });
   }
@@ -530,9 +406,9 @@ export class PokerScene {
     const dealing = !!p && s.dealId !== p.dealId && s.phase !== 'lobby';
     this.winCards.clear();
     if (s.phase === 'handEnd' && s.result && !s.result.uncontested) for (const pt of s.result.pots) for (const c of pt.best) this.winCards.add(c);
-    const lifted = (c: number, pose: Pose): Pose => (this.winCards.has(c) ? { p: pose.p.clone().add(new THREE.Vector3(0, 0.08, 0.12)), q: pose.q, s: pose.s * 1.08 } : pose);
+    const lifted = (c: number, pose: Pose): Pose => (this.winCards.has(c) ? { p: pose.p.clone().add(new THREE.Vector3(0, 0.08, 0)), q: pose.q, s: pose.s } : pose);
     const touched = new Set<Body>();
-    if (fresh) { for (const b of [...this.faces, ...this.blinds, ...this.burns]) this.hide(b); }
+    if (fresh) { for (const b of [...this.faces, ...this.blinds]) this.hide(b); }
 
     // Dağıtım sırası: küçük körden başlayarak saat yönünde.
     const order: number[] = [];
@@ -582,15 +458,7 @@ export class PokerScene {
       });
     }
 
-    // Yanan kartlar ve board
     const newBoard = p && !fresh ? s.board.length - p.board.length : 0;
-    for (let i = 0; i < 3; i++) {
-      const b = this.burns[i];
-      if (i < s.burned) {
-        this.retarget(b, this.burnPose(i), newBoard > 0 && !b.shown ? { dur: 300, arc: 0.2, from: this.deckPose(6) } : { dur: 250 }, now);
-        touched.add(b);
-      }
-    }
     s.board.forEach((c, i) => {
       const b = this.faces[c];
       const to = lifted(c, this.boardPose(i));
@@ -601,15 +469,14 @@ export class PokerScene {
       touched.add(b);
     });
 
-    for (const b of [...this.faces, ...this.blinds, ...this.burns]) if (!touched.has(b) && !b.hideAt) this.hide(b);
+    for (const b of [...this.faces, ...this.blinds]) if (!touched.has(b) && !b.hideAt) this.hide(b);
 
-    // Deste ve düğme
+    this.logo.visible = s.board.length === 0 || this.portrait;
+    // Dağıtıcı düğmesi
     const live = s.phase !== 'lobby' && s.phase !== 'finished';
-    this.deck.visible = live;
-    this.deck.position.copy(this.spot('deck'));
     if (live) {
       const r = rel(s.button);
-      this.retarget(this.dealerBtn, { p: this.seatPoint(r, n, -1.05, 0.035, -1.4), q: new THREE.Quaternion(), s: 1 }, { dur: 700, arc: 0.35 }, now);
+      this.retarget(this.dealerBtn, { p: this.seatPoint(r, n, -1.05, 0.035, this.portrait ? -0.5 : -1.1), q: new THREE.Quaternion(), s: 1 }, { dur: 700, arc: 0.35 }, now);
     } else this.hide(this.dealerBtn);
 
     // Fiş yığınlarının yerleri
@@ -656,22 +523,13 @@ export class PokerScene {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     this.width = w; this.height = h;
     this.renderer.setSize(w, h, false);
+    this.ui = tableLayout('poker', w, h);
+    this.setTable(this.ui.table.w / this.ui.table.h < 1.12);
     const cam = this.camera;
-    cam.aspect = w / h;
-    this.portrait = cam.aspect < 0.85;
-    this.tableGroup.rotation.y = this.portrait ? Math.PI / 2 : 0;
-    cam.fov = this.portrait ? 50 : 40;
-    const tanV = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const tanH = tanV * cam.aspect;
-    const dir = this.portrait ? new THREE.Vector3(0, 0.9, 0.44).normalize() : new THREE.Vector3(0, 0.76, 0.65).normalize();
-    const dist = this.portrait ? Math.max(15, 5.4 / tanH + 1.5, 10 / tanV) : Math.max(12.5, (FELT_A + 0.9) / tanH + 1.2, 6.6 / tanV);
-    const look = new THREE.Vector3(0, 0, this.portrait ? 0.9 : 0.7);
-    cam.position.copy(look).addScaledVector(dir, dist);
-    const fog = this.scene.fog as THREE.Fog;
-    fog.near = dist + 2; fog.far = dist + 26;
-    cam.lookAt(look);
-    cam.updateProjectionMatrix();
-    cam.updateMatrixWorld();
+    cam.fov = 32;
+    const dir = (this.portrait ? new THREE.Vector3(0, 0.93, 0.36) : new THREE.Vector3(0, 0.82, 0.57)).normalize();
+    const [a, b] = this.portrait ? PORT : LAND;
+    this.off = fitCamera(cam, dir, outline(a, b, this.portrait), this.ui.table, w, h);
     // Yeniden yerleşimde animasyon olmasın
     const keep = this.prev;
     this.layout();
@@ -689,16 +547,23 @@ export class PokerScene {
     const n = this.input?.state.seats.length ?? 6;
     const plates: Anchor[] = [];
     const bets: Anchor[] = [];
-    const pad = Math.min(96, this.width * 0.17);
+    const { plate, table, bar, stack } = this.ui;
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     for (let r = 0; r < n; r++) {
-      const a = this.project(this.seatPoint(r, n, 0, 0.3, 0.95));
-      plates.push({ x: Math.min(this.width - pad, Math.max(pad, a.x)), y: Math.min(this.height - 40, Math.max(70, a.y)) });
-      bets.push(this.project(this.betPos(r, n).add(new THREE.Vector3(0, 0.05, 0))));
+      // Plaka kol dayamanın dış kenarına, masadan dışarı doğru yaslanır; çuhayı ve kartları örtmez.
+      const e = this.project(this.seatPoint(r, n, 0, 0.3, RAIL_OUT));
+      const i = this.project(this.seatPoint(r, n, 0, 0.3, 0));
+      const len = Math.hypot(e.x - i.x, e.y - i.y) || 1;
+      const x = e.x + ((e.x - i.x) / len) * plate.w * 0.42;
+      const y = e.y + ((e.y - i.y) / len) * plate.h * 0.42;
+      const maxY = stack ? table.y + table.h - plate.h / 2 : this.height - bar.h - 24 - plate.h / 2;
+      plates.push({ x: clamp(x, plate.w / 2 + 6, this.width - plate.w / 2 - 6), y: clamp(y, table.y - plate.h / 2 - 2, maxY) });
+      bets.push(this.project(this.betPos(r, n)));
     }
     // Pot etiketi fişlerin solunda durur; karşıdaki açılan kartları örtmez.
     const potV = this.spot('pot');
-    potV.x -= 0.85;
-    this.cb.onLayout({ plates, bets, pot: this.project(potV), board: this.project(new THREE.Vector3(0, 0, 0.15)) });
+    potV.x -= 0.5;
+    this.cb.onLayout({ plates, bets, pot: this.project(potV), board: this.project(new THREE.Vector3(0, 0, this.boardPose(2).p.z - 1.05)) });
   }
 
   setActive(on: boolean) { if (on) this.start(); else this.stop(); }
@@ -721,7 +586,7 @@ export class PokerScene {
     const now = performance.now();
     const inp = this.input;
     if (inp && inp.state.seats.length !== this.lastSeats) { this.lastSeats = inp.state.seats.length; this.emitAnchors(); }
-    for (const b of [...this.faces, ...this.blinds, ...this.burns]) {
+    for (const b of [...this.faces, ...this.blinds]) {
       if (!b.shown) continue;
       if (b.hideAt && now >= b.hideAt) { this.hide(b); continue; }
       this.apply(b, now);
@@ -739,22 +604,21 @@ export class PokerScene {
       if (k >= 1) { this.scene.remove(f.g); this.flights.splice(i, 1); }
     }
     this.syncPiles(now);
-    // Kazanan beşli altın parlar, diğer açık kartlar biraz kararır.
+    // Kazanan beşli altın çerçeve alır, diğer açık kartlar kararır.
     const showdown = this.winCards.size > 0;
-    const pulse = 0.22 + Math.sin(now / 240) * 0.1;
+    const mine = inp?.seated ? inp.state.holes[inp.my] ?? [] : [];
     this.fronts.forEach((f, i) => {
-      const m = f.material as THREE.MeshStandardMaterial;
       const win = this.winCards.has(i);
-      m.emissiveIntensity = win ? pulse : 0;
-      m.color.setScalar(showdown && !win ? 0.55 : 1);
+      this.rings[i].visible = win;
+      (f.material as THREE.MeshBasicMaterial).color.setScalar(showdown && !win && !mine.includes(i) ? 0.55 : 1);
     });
-    for (const sp of this.glows) (sp.material as THREE.SpriteMaterial).opacity = 0.3 + Math.sin(now / 900 + (sp.userData.phase as number)) * 0.16;
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
     this.disposed = true;
     this.stop();
+    this.table?.dispose();
     for (const d of this.disposables) d.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();

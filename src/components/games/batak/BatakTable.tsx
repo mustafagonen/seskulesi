@@ -1,9 +1,10 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ChevronLeft, History, ListOrdered, LogOut, Volume2, VolumeX } from 'lucide-react';
 import { BatakScene, type Anchor } from './three/scene';
-import { drawFace } from './three/textures';
+import { layoutVars, tableLayout, type TableLayout } from '@/components/games/cards/layout';
+import { CardFace } from '@/components/games/cards/CardArt';
 import { isMuted, setMuted, sfx, startAmbient, stopAmbient, unlockAudio } from '@/components/games/blackjack/sound';
 import {
   AUTO_MS, BID_MS, canPass, handOpen, legalCards, minBidFor, partnerOf, playRuleHint, seatOf,
@@ -15,13 +16,6 @@ import type { BatakAction, BatakSeat, BatakState, Suit } from '@/lib/games/batak
 type Act = (a: Partial<BatakAction> & { type: string }) => Promise<boolean>;
 const RED = (s: number) => s === 1 || s === 2;
 const RESULT_DELAY_MS = 1300;
-
-const faceCache = new Map<number, string>();
-function faceUrl(c: number) {
-  let u = faceCache.get(c);
-  if (!u) { u = drawFace(c).toDataURL('image/png'); faceCache.set(c, u); }
-  return u;
-}
 
 function useNow(now: () => number, every = 250) {
   const [t, setT] = useState(() => now());
@@ -36,9 +30,9 @@ export function Suit({ s, className = '' }: { s: number; className?: string }) {
   return <span className={`bk-suit ${RED(s) ? 'red' : 'blk'} ${className}`}>{SUIT_SYMBOL[s]}</span>;
 }
 
+const RANK_LABELS = ['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
 function MiniCard({ c }: { c: number }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img className="bk-mini" src={faceUrl(c)} alt="" draggable={false} />;
+  return <CardFace className="bk-mini" label={RANK_LABELS[c % 13]} suit={suitOf(c)} />;
 }
 
 function actorOf(s: BatakState) {
@@ -202,6 +196,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<BatakScene | null>(null);
   const [anchors, setAnchors] = useState<Anchor[]>([]);
+  const [ui, setUi] = useState<TableLayout | null>(null);
   const [hint, setHint] = useState('');
   const pickRef = useRef<(c: number) => void>(() => {});
   useEffect(() => {
@@ -215,7 +210,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       return () => cancelAnimationFrame(f);
     }
     sceneRef.current = sc;
-    const ro = new ResizeObserver(() => sc.resize());
+    const ro = new ResizeObserver(() => { setUi(tableLayout('batak', Math.max(1, host.clientWidth), Math.max(1, host.clientHeight))); sc.resize(); });
     ro.observe(host);
     return () => { ro.disconnect(); sc.dispose(); sceneRef.current = null; };
   }, []);
@@ -333,9 +328,8 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
   const toggleMute = () => { const v = !muted; setMuted(v); setMute(v); if (!v) unlockAudio(); };
 
   return (
-    <div className={`bk-table ${state.phase === 'lobby' ? 'is-lobby' : ''}`} onPointerDown={() => unlockAudio()}>
+    <div className={`bk-table ${state.phase === 'lobby' ? 'is-lobby' : ''} ${ui?.stack ? 'is-stack' : ''}`} style={layoutVars(ui) as CSSProperties} onPointerDown={() => unlockAudio()}>
       <div ref={hostRef} className="bk-stage" />
-      <div className="bk-vignette" />
 
       {/* Üst şerit */}
       <header className="bk-top">
@@ -393,7 +387,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       {/* Alt bilgi şeridi */}
       {seated && state.phase === 'playing' && (
         <div className={`bk-turnbar ${myTurn ? 'mine' : ''}`}>
-          {myTurn ? <>Sıra sende · parlayan kartlardan birini oyna <em>{secLeft < 99 ? secLeft : ''}</em></> : <>Sıra {state.seats[state.turn]?.name.replace(/\s*\(Bot\)$/, '')}&apos;da</>}
+          {myTurn ? <>Sıra sende, bir kart oyna <em>{secLeft < 99 ? secLeft : ''}</em></> : <>Sıra {state.seats[state.turn]?.name.replace(/\s*\(Bot\)$/, '')}&apos;da</>}
         </div>
       )}
       {hint && <div className="bk-hint">{hint}</div>}

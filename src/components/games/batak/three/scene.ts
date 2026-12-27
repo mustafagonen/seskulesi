@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { BatakState } from '@/lib/games/batak/types';
+import { tableLayout, type TableLayout } from '@/components/games/cards/layout';
 import {
-  cardTextures, carpetTexture, chipTexture, chipTopTexture, dealerTexture, feltTexture, glowTexture, noiseTexture, woodTexture,
-} from './textures';
+  addLights, buildLogo, buildTable, cardKit, CH, CW, fitCamera, makeRenderer, outline, RAIL_OUT, screenPoint,
+} from '@/components/games/cards/tableKit';
+import { chipTexture, chipTopTexture, dealerTexture } from '@/components/games/cards/textures';
 
 /**
  * Batak masasının three.js sahnesi. React'ten bağımsızdır: `update()` ile durumu alır, her kart için
@@ -14,13 +15,10 @@ import {
  * Oyun saat yönünün tersine döner: benden sonraki koltuk (seat + 1) rel 3'tür, yani sağımda.
  */
 
-export const CW = 0.95;
-export const CH = 1.33;
-const FELT_A = 6.3;
-const FELT_B = 3.95;
-const RAIL_R = 0.42;
+/** Çuhanın yarı uzunlukları: yatay düzen ve dikey (90° dönmüş, daha tombul) düzen. */
+const LAND: [number, number] = [6.3, 3.95];
+const PORT: [number, number] = [5, 3.95];
 const YAW = [0, -Math.PI / 2, Math.PI, Math.PI / 2];
-const SEAT_D = [3.55, 5.75, 3.55, 5.75];
 
 export interface SceneInput {
   state: BatakState;
@@ -54,33 +52,10 @@ class Body {
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const hash = (n: number) => { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
 
-function stadium(a: number, b: number, segs = 48) {
-  const L = a - b;
-  const pts: THREE.Vector2[] = [];
-  for (let i = 0; i <= segs; i++) { const t = -Math.PI / 2 + (Math.PI * i) / segs; pts.push(new THREE.Vector2(L + b * Math.cos(t), b * Math.sin(t))); }
-  for (let i = 0; i <= segs; i++) { const t = Math.PI / 2 + (Math.PI * i) / segs; pts.push(new THREE.Vector2(-L + b * Math.cos(t), b * Math.sin(t))); }
-  return pts;
-}
-
-function cardGeometry() {
-  const s = new THREE.Shape();
-  const w = CW, h = CH, r = 0.06;
-  s.moveTo(-w / 2 + r, -h / 2);
-  s.lineTo(w / 2 - r, -h / 2); s.quadraticCurveTo(w / 2, -h / 2, w / 2, -h / 2 + r);
-  s.lineTo(w / 2, h / 2 - r); s.quadraticCurveTo(w / 2, h / 2, w / 2 - r, h / 2);
-  s.lineTo(-w / 2 + r, h / 2); s.quadraticCurveTo(-w / 2, h / 2, -w / 2, h / 2 - r);
-  s.lineTo(-w / 2, -h / 2 + r); s.quadraticCurveTo(-w / 2, -h / 2, -w / 2 + r, -h / 2);
-  const g = new THREE.ShapeGeometry(s, 4);
-  const pos = g.attributes.position, uv = g.attributes.uv;
-  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + w / 2) / w, (pos.getY(i) + h / 2) / h);
-  uv.needsUpdate = true;
-  return g;
-}
-
 export class BatakScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(40, 1, 0.1, 200);
+  private camera = new THREE.PerspectiveCamera(40, 1, 0.5, 80);
   private cards: Body[] = [];
   private fronts: THREE.Mesh[] = [];
   private blinds: Body[] = [];
@@ -89,7 +64,6 @@ export class BatakScene {
   private chipMats: { side: THREE.Material; top: THREE.Material }[] = [];
   private chipGeo = new THREE.CylinderGeometry(0.27, 0.27, 0.07, 32);
   private chipCount = [-1, -1, -1, -1];
-  private glows: THREE.Sprite[] = [];
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2(-9, -9);
   private hovered = -1;
@@ -103,36 +77,21 @@ export class BatakScene {
   private width = 1;
   /** Dikey ekranda masa 90° döner; uzun kenar ekranın boyuna gelir. */
   private portrait = false;
-  private tableGroup = new THREE.Group();
+  private table: ReturnType<typeof buildTable> | null = null;
+  private logo: THREE.Mesh;
+  private ui: TableLayout = tableLayout('batak', 1, 1);
+  private off = { ox: 0, oy: 0 };
   private height = 1;
 
   constructor(
     private host: HTMLElement,
     private cb: { onPick: (card: number) => void; onHover?: (card: number) => void; onLayout?: (a: Anchor[]) => void },
   ) {
-    const r = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    r.outputColorSpace = THREE.SRGBColorSpace;
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.08;
-    r.shadowMap.enabled = true;
-    r.shadowMap.type = THREE.PCFShadowMap;
-    r.domElement.className = 'bk-canvas';
-    host.appendChild(r.domElement);
+    const r = makeRenderer(host, 'bk-canvas');
     this.renderer = r;
-
-    const pmrem = new THREE.PMREMGenerator(r);
-    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environment = env;
-    this.scene.environmentIntensity = 0.32;
-    this.disposables.push(env, pmrem);
-
-    this.scene.background = new THREE.Color('#070404');
-    // Sis kamera mesafesine göre resize() içinde ayarlanır: masa hep net, oda karanlıkta kalır.
-    this.scene.fog = new THREE.Fog('#070404', 18, 48);
-
-    this.buildRoom();
-    this.buildTable();
+    addLights(this.scene);
+    this.logo = buildLogo(r, 'BATAK', 4, this.disposables);
+    this.scene.add(this.logo);
     this.buildCards();
     this.dealerBtn = this.buildDealer();
     this.buildChips();
@@ -147,131 +106,39 @@ export class BatakScene {
 
   /* ───────── kurulum ───────── */
 
-  private buildRoom() {
-    const s = this.scene;
-    s.add(new THREE.HemisphereLight('#ffe2b8', '#160806', 0.55));
-
-    // Masanın üstündeki sarkıt lamba: sıcak, yumuşak kenarlı bir ışık konisi.
-    const spot = new THREE.SpotLight('#ffe9c7', 420, 40, 0.62, 0.55, 1.6);
-    spot.position.set(0, 13, 0.6);
-    spot.target.position.set(0, 0, 0.3);
-    spot.castShadow = true;
-    spot.shadow.mapSize.set(2048, 2048);
-    spot.shadow.bias = -0.0004;
-    spot.shadow.normalBias = 0.02;
-    spot.shadow.radius = 5;
-    spot.shadow.camera.near = 6; spot.shadow.camera.far = 20;
-    s.add(spot, spot.target);
-
-    // Arka plandaki makinelerden gelen kırmızı ve mavi yansımalar.
-    const warm = new THREE.PointLight('#ff6a3c', 30, 30, 1.6); warm.position.set(-11, 3, -9); s.add(warm);
-    const cool = new THREE.PointLight('#4a6dff', 22, 30, 1.6); cool.position.set(12, 3, -8); s.add(cool);
-    const front = new THREE.PointLight('#ffd7a0', 14, 20, 1.6); front.position.set(0, 5, 10); s.add(front);
-
-    const carpet = carpetTexture(this.renderer);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(120, 120), new THREE.MeshStandardMaterial({ map: carpet, color: '#4a3e3c', roughness: 1 }));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -3.2; floor.receiveShadow = true;
-    s.add(floor);
-    this.disposables.push(carpet, floor.geometry, floor.material as THREE.Material);
-
-    // Uzaktaki kumarhane ışıkları (bokeh).
-    const glow = glowTexture(this.renderer);
-    this.disposables.push(glow);
-    const colors = ['#ffcc66', '#ff4d5e', '#5f8bff', '#c77dff', '#ffd98a', '#ff8a3d', '#4de1c1'];
-    for (let i = 0; i < 46; i++) {
-      const m = new THREE.SpriteMaterial({ map: glow, color: colors[i % colors.length], transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-      const sp = new THREE.Sprite(m);
-      const ang = -Math.PI * 0.95 + hash(i) * Math.PI * 0.9;
-      const rad = 24 + hash(i + 9) * 14;
-      sp.position.set(Math.cos(ang) * rad, 0.5 + hash(i + 3) * 9, Math.sin(ang) * rad * 0.8 - 6);
-      const sc = 1.4 + hash(i + 5) * 3.6;
-      sp.scale.set(sc, sc, 1);
-      sp.userData.phase = hash(i + 1) * 6.28;
-      s.add(sp);
-      this.glows.push(sp);
-      this.disposables.push(m);
-    }
-  }
-
-  private buildTable() {
-    this.scene.add(this.tableGroup);
-    const s = this.scene;
-    const felt = feltTexture(this.renderer, FELT_A * 2, FELT_B * 2);
-    const fnoise = noiseTexture(this.renderer, 256, 30);
-    const outline = stadium(FELT_A, FELT_B);
-    const feltGeo = new THREE.ShapeGeometry(new THREE.Shape(outline), 6);
-    const pos = feltGeo.attributes.position, uv = feltGeo.attributes.uv;
-    for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + FELT_A) / (2 * FELT_A), (pos.getY(i) + FELT_B) / (2 * FELT_B));
-    const feltMat = new THREE.MeshStandardMaterial({ map: felt, roughness: 0.92, roughnessMap: fnoise, bumpMap: fnoise, bumpScale: 0.4 });
-    const top = new THREE.Mesh(feltGeo, feltMat);
-    top.rotation.x = -Math.PI / 2;
-    top.receiveShadow = true;
-    this.tableGroup.add(top);
-
-    // Ahşap kuşak
-    const wood = woodTexture(this.renderer);
-    const woodMat = new THREE.MeshPhysicalMaterial({ map: wood, color: '#a8653a', roughness: 0.32, clearcoat: 0.9, clearcoatRoughness: 0.12 });
-    const band = new THREE.Shape(stadium(FELT_A + 0.32, FELT_B + 0.32));
-    band.holes.push(new THREE.Path(stadium(FELT_A, FELT_B).reverse()));
-    const bandGeo = new THREE.ExtrudeGeometry(band, { depth: 0.08, bevelEnabled: true, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 6 });
-    const bandMesh = new THREE.Mesh(bandGeo, woodMat);
-    bandMesh.rotation.x = -Math.PI / 2; bandMesh.position.y = -0.02;
-    bandMesh.receiveShadow = true;
-    this.tableGroup.add(bandMesh);
-
-    // Deri kol dayama (rail)
-    const railPts = stadium(FELT_A + 0.32 + RAIL_R * 0.9, FELT_B + 0.32 + RAIL_R * 0.9, 40).map((v) => new THREE.Vector3(v.x, 0.17, -v.y));
-    const railCurve = new THREE.CatmullRomCurve3(railPts, true, 'centripetal');
-    const leatherBump = noiseTexture(this.renderer, 128, 60);
-    const railMat = new THREE.MeshPhysicalMaterial({ color: '#2a0f0c', roughness: 0.48, clearcoat: 0.55, clearcoatRoughness: 0.4, bumpMap: leatherBump, bumpScale: 0.6, sheen: 0.4, sheenColor: new THREE.Color('#5a2a20') });
-    const rail = new THREE.Mesh(new THREE.TubeGeometry(railCurve, 320, RAIL_R, 24, true), railMat);
-    rail.castShadow = true; rail.receiveShadow = true;
-    this.tableGroup.add(rail);
-
-    // Masa gövdesi ve ayak
-    const body = new THREE.Mesh(
-      new THREE.ExtrudeGeometry(new THREE.Shape(stadium(FELT_A + 0.6, FELT_B + 0.6)), { depth: 0.7, bevelEnabled: false, curveSegments: 6 }),
-      new THREE.MeshStandardMaterial({ color: '#1a0d08', roughness: 0.6 }),
-    );
-    body.rotation.x = -Math.PI / 2; body.position.y = -0.78;
-    this.tableGroup.add(body);
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.8, 2.5, 32), new THREE.MeshStandardMaterial({ color: '#120804', roughness: 0.5, metalness: 0.2 }));
-    leg.position.y = -2; s.add(leg);
-
-    this.disposables.push(felt, fnoise, feltGeo, feltMat, wood, woodMat, bandGeo, leatherBump, railMat, rail.geometry, body.geometry, body.material as THREE.Material, leg.geometry, leg.material as THREE.Material);
+  /** Masa düzene göre kurulur; yatay ↔ dikey geçişte yeniden çizilir. */
+  private setTable(portrait: boolean) {
+    if (this.table && this.portrait === portrait) return;
+    this.portrait = portrait;
+    if (this.table) { this.scene.remove(this.table.group); this.table.dispose(); }
+    const [a, b] = portrait ? PORT : LAND;
+    this.table = buildTable(this.renderer, a, b, ['#1c6f49', '#10492f'], 1.5, '#33231d');
+    this.table.group.rotation.y = portrait ? Math.PI / 2 : 0;
+    this.scene.add(this.table.group);
   }
 
   private buildCards() {
-    const geo = cardGeometry();
-    const { faces, back } = cardTextures(this.renderer);
-    const backMat = new THREE.MeshStandardMaterial({ map: back, roughness: 0.5, side: THREE.FrontSide });
-    this.disposables.push(geo, back, backMat, ...faces);
-    const make = (frontMat: THREE.Material) => {
-      const g = new THREE.Group();
-      const f = new THREE.Mesh(geo, frontMat); f.position.z = 0.003; f.castShadow = true;
-      const b = new THREE.Mesh(geo, backMat); b.rotation.y = Math.PI; b.position.z = -0.003; b.castShadow = true;
-      g.add(f, b);
-      this.scene.add(g);
-      return { g, f };
-    };
+    const { faces, backMat, make } = cardKit(this.renderer, this.disposables);
     for (let i = 0; i < 52; i++) {
-      const mat = new THREE.MeshStandardMaterial({ map: faces[i], roughness: 0.42, emissive: new THREE.Color('#ffc94a'), emissiveIntensity: 0 });
+      const mat = new THREE.MeshBasicMaterial({ map: faces[i] });
       this.disposables.push(mat);
       const { g, f } = make(mat);
+      this.scene.add(g);
       f.userData.card = i;
       this.fronts.push(f);
       this.cards.push(new Body(g));
     }
-    for (let i = 0; i < 52; i++) this.blinds.push(new Body(make(backMat).g));
+    for (let i = 0; i < 52; i++) { const { g } = make(backMat); this.scene.add(g); this.blinds.push(new Body(g)); }
   }
 
   private buildDealer() {
     const tex = dealerTexture(this.renderer);
     const geo = new THREE.CylinderGeometry(0.3, 0.3, 0.06, 40);
-    const side = new THREE.MeshStandardMaterial({ color: '#efe9dc', roughness: 0.35 });
-    const top = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.35 });
+    const side = new THREE.MeshLambertMaterial({ color: '#d9dce2' });
+    const top = new THREE.MeshLambertMaterial({ map: tex });
     const m = new THREE.Mesh(geo, [side, top, side]);
     m.castShadow = true;
+    m.rotation.y = Math.PI / 2;
     const g = new THREE.Group(); g.add(m);
     this.scene.add(g);
     this.disposables.push(tex, geo, side, top);
@@ -283,8 +150,8 @@ export class BatakScene {
     for (const [color, label] of defs) {
       const sideT = chipTexture(this.renderer, color);
       const topT = chipTopTexture(this.renderer, color, label);
-      const side = new THREE.MeshStandardMaterial({ map: sideT, roughness: 0.4 });
-      const top = new THREE.MeshStandardMaterial({ map: topT, roughness: 0.4 });
+      const side = new THREE.MeshLambertMaterial({ map: sideT });
+      const top = new THREE.MeshLambertMaterial({ map: topT });
       this.chipMats.push({ side, top });
       this.disposables.push(sideT, topT, side, top);
     }
@@ -294,9 +161,9 @@ export class BatakScene {
 
   /* ───────── koltuk çerçevesi ───────── */
 
-  private seatD(rel: number) { return SEAT_D[(rel + (this.portrait ? 1 : 0)) % 4]; }
-  /** Koltuk masanın uzun eksenin ucunda mı (merkezden uzak). */
-  private far(rel: number) { return this.seatD(rel) > 4.5; }
+  /** Koltuk masanın uzun ekseninin ucunda mı (merkezden uzak). */
+  private far(rel: number) { return (rel % 2 === 1) !== this.portrait; }
+  private seatD(rel: number) { return this.far(rel) ? (this.portrait ? PORT : LAND)[0] - 0.55 : LAND[1] - 0.4; }
 
   private seatPoint(rel: number, lx: number, ly: number, lz: number) {
     const y = YAW[rel];
@@ -317,7 +184,7 @@ export class BatakScene {
     const side = this.far(rel);
     const spread = side ? 0.22 : 0.24;
     const lx = (i - mid) * spread;
-    const lz = this.seatD(rel) - 0.25 + Math.abs(i - mid) * 0.012;
+    const lz = this.seatD(rel) - 0.25 + (i - mid) * 0.014;
     const ly = (side ? 0.5 : 0.78) - Math.abs(i - mid) ** 2 * 0.0035;
     // Kartlar oyuncuya dönük, geriye yaslanmış yelpaze; bize sırtları görünür. Yandakiler bize
     // yandan bakmasın diye masaya daha yatık tutulur.
@@ -325,14 +192,14 @@ export class BatakScene {
     return { p: this.seatPoint(rel, lx, ly, lz), q, s: 0.8 };
   }
   private trickPose(rel: number, order: number, card: number): Pose {
-    const off = this.far(rel) ? 1.35 : 0.98;
+    const off = this.far(rel) ? 1.55 : 1.1;
     const p = this.seatPoint(rel, (hash(card) - 0.5) * 0.18, 0.012 + order * 0.006, off);
-    return { p, q: this.faceUp((hash(card + 7) - 0.5) * 0.28), s: 1.22 };
+    return { p, q: this.faceUp((hash(card + 7) - 0.5) * 0.14), s: 1.5 };
   }
   private pilePose(rel: number, j: number, k: number, card: number): Pose {
     const lx = 1.55 + j * 0.36;
     const lz = this.seatD(rel) - 1.35;
-    const p = this.seatPoint(rel, lx, 0.012 + k * 0.005, lz);
+    const p = this.seatPoint(rel, lx, 0.012 + k * 0.009 + j * 0.004, lz);
     const yaw = YAW[rel] + (j % 2 ? 0.12 : -0.08) + (hash(card) - 0.5) * 0.08;
     return { p, q: this.faceDown(yaw), s: 0.9 };
   }
@@ -341,26 +208,31 @@ export class BatakScene {
   private handPoses(hand: number[]): Pose[] {
     const cam = this.camera;
     cam.updateMatrixWorld();
+    const { hand: area } = this.ui;
     const dist = 5;
-    const halfH = dist * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const halfW = halfH * cam.aspect;
     const n = hand.length;
-    const scale = Math.min(0.5, (halfH * 2 * 0.25) / CH, (halfW * 2 * 0.9) / (CW * (1 + Math.max(0, n - 1) * 0.5)));
+    const cy = this.height - area.bottom - area.h / 2;
+    const at = screenPoint(cam, this.off, this.width, this.height, area.cx, cy, dist);
+    const maxW = area.w * at.unit;
+    // Kartın sol sütunu (sayı) hep görünsün: sığmıyorsa kartlar küçülür, iç içe girmez.
+    const scale = Math.min((area.h * 0.9 * at.unit) / CH, maxW / (CW * (1 + Math.max(0, n - 1) * 0.37)));
     const w = CW * scale;
-    const spacing = n > 1 ? Math.min(w * 0.58, (halfW * 2 * 0.9 - w) / (n - 1)) : 0;
+    const spacing = n > 1 ? Math.min(w * 0.62, (maxW - w) / (n - 1)) : 0;
     const mid = (n - 1) / 2;
-    const baseY = -halfH + CH * scale * 0.5 + halfH * 0.07;
+    const baseY = at.y - (area.h * at.unit - CH * scale) / 2;
     return hand.map((card, i) => {
       const d = i - mid;
-      let y = baseY - d * d * 0.0028 * scale * 3;
+      let y = baseY;
       // Kartlar arası derinlik payı, kaldırılan kartın komşusunun arkasına kaymasını önleyecek kadar büyük.
       let z = -dist + i * 0.02;
       const legal = this.input?.myTurn && this.input.legal.has(card);
-      if (legal) y += 0.07 * scale * 2;
-      if (card === this.hovered && legal) { y += 0.22 * scale * 2; z += 0.15; }
-      const local = new THREE.Vector3(d * spacing, y, z);
+      if (legal) y += CH * scale * 0.07;
+      if (card === this.hovered && legal) { y += CH * scale * 0.1; z += 0.15; }
+      // Kameraya yaklaşan kartın ekrandaki yeri kaymasın diye konumu da orantılanır.
+      const near = -z / dist;
+      const local = new THREE.Vector3((at.x + d * spacing) * near, y * near, z);
       const p = local.applyMatrix4(cam.matrixWorld);
-      const lq = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, 0, -d * 0.022));
+      const lq = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, 0));
       const q = cam.quaternion.clone().multiply(lq);
       return { p, q, s: scale };
     });
@@ -557,23 +429,13 @@ export class BatakScene {
     const w = Math.max(1, this.host.clientWidth), h = Math.max(1, this.host.clientHeight);
     this.width = w; this.height = h;
     this.renderer.setSize(w, h, false);
+    this.ui = tableLayout('batak', w, h);
+    this.setTable(this.ui.table.w / this.ui.table.h < 1.12);
     const cam = this.camera;
-    cam.aspect = w / h;
-    // Masanın tamamı (kol dayamalar dahil) görünecek kadar geri çekil.
-    this.portrait = cam.aspect < 0.85;
-    this.tableGroup.rotation.y = this.portrait ? Math.PI / 2 : 0;
-    cam.fov = this.portrait ? 50 : 40;
-    const tanV = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
-    const tanH = tanV * cam.aspect;
-    const dir = this.portrait ? new THREE.Vector3(0, 0.9, 0.44).normalize() : new THREE.Vector3(0, 0.74, 0.67).normalize();
-    const dist = this.portrait ? Math.max(15, 5.6 / tanH + 1.5, 9.2 / tanV) : Math.max(14.6, 8.9 / tanH + 2.5);
-    const look = new THREE.Vector3(0, 0, 0.75);
-    cam.position.copy(look).addScaledVector(dir, dist);
-    const fog = this.scene.fog as THREE.Fog;
-    fog.near = dist + 2; fog.far = dist + 26;
-    cam.lookAt(look);
-    cam.updateProjectionMatrix();
-    cam.updateMatrixWorld();
+    cam.fov = 32;
+    const dir = (this.portrait ? new THREE.Vector3(0, 0.93, 0.36) : new THREE.Vector3(0, 0.82, 0.57)).normalize();
+    const [a, b] = this.portrait ? PORT : LAND;
+    this.off = fitCamera(cam, dir, outline(a, b, this.portrait), this.ui.table, w, h);
     this.layout();
     this.emitAnchors();
   }
@@ -582,10 +444,15 @@ export class BatakScene {
   private emitAnchors() {
     if (!this.cb.onLayout) return;
     const out: Anchor[] = [];
+    const { plate, table } = this.ui;
+    const [a, b] = this.portrait ? [PORT[1], PORT[0]] : LAND;
+    const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     for (let r = 0; r < 4; r++) {
-      const v = this.seatPoint(r, 0, 0.3, this.seatD(r) + (this.far(r) ? 0.95 : 0.85)).project(this.camera);
-      const pad = Math.min(110, this.width * 0.2);
-      out.push({ x: Math.min(this.width - pad, Math.max(pad, ((v.x + 1) / 2) * this.width)), y: ((1 - v.y) / 2) * this.height });
+      // Plaka kol dayamanın dış kenarına, masadan dışarı doğru yaslanır.
+      const v = this.seatPoint(r, 0, 0.3, (r % 2 ? a : b) + RAIL_OUT).project(this.camera);
+      const x = ((v.x + 1) / 2) * this.width + (r === 1 ? -1 : r === 3 ? 1 : 0) * plate.w * 0.42;
+      const y = ((1 - v.y) / 2) * this.height - (r === 2 ? plate.h * 0.42 : 0);
+      out.push({ x: clamp(x, plate.w / 2 + 6, this.width - plate.w / 2 - 6), y: Math.max(table.y - plate.h / 2 - 2, y) });
     }
     this.cb.onLayout(out);
   }
@@ -611,17 +478,12 @@ export class BatakScene {
     for (const b of this.blinds) if (b.shown) this.apply(b, now);
     if (this.dealerBtn.shown) this.apply(this.dealerBtn, now);
     const inp = this.input;
-    // Oynanabilir kartlarım hafifçe parlar, oynanamayanlar kararır.
+    // Sıra bendeyken oynanabilir kartlar öne çıkar, oynanamayanlar kararır.
     if (inp) {
       const mine = inp.open ? new Set(inp.state.hands[inp.my] ?? []) : new Set<number>();
-      const pulse = 0.08 + Math.sin(now / 260) * 0.04;
       this.fronts.forEach((f, i) => {
-        const m = f.material as THREE.MeshStandardMaterial;
-        const inHand = mine.has(i);
-        const legal = inHand && inp.myTurn && inp.legal.has(i);
-        const dim = inHand && inp.myTurn && !legal;
-        m.color.setScalar(dim ? 0.3 : 1);
-        m.emissiveIntensity = legal ? (i === this.hovered ? 0.2 : pulse) : 0;
+        const dim = mine.has(i) && inp.myTurn && !inp.legal.has(i);
+        (f.material as THREE.MeshBasicMaterial).color.setScalar(dim ? 0.6 : 1);
       });
     }
     // Fişler düşerek gelir
@@ -636,9 +498,6 @@ export class BatakScene {
         if (k >= 1) { c.position.y = c.userData.baseY as number; delete c.userData.drop; }
       }
     }
-    for (const sp of this.glows) {
-      (sp.material as THREE.SpriteMaterial).opacity = 0.32 + Math.sin(now / 900 + (sp.userData.phase as number)) * 0.16;
-    }
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -650,6 +509,7 @@ export class BatakScene {
     el.removeEventListener('pointerdown', this.onDown);
     el.removeEventListener('pointerup', this.onUp);
     el.removeEventListener('pointerleave', this.onLeave);
+    this.table?.dispose();
     for (const d of this.disposables) d.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
