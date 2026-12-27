@@ -367,7 +367,9 @@ export function settle(state: LinkupState, now: number, updatedAt: number, rng: 
   }
   const due = state.phase === 'roundEnd' ? state.nextAt : state.deadline;
   const abandoned = !human || now - due > 15_000;
-  if (!abandoned && due - now > 300 && !(state.plan && now >= state.plan.at)) return 'keep';
+  const q = state.phase === 'playing' ? state.q : null;
+  const clueDue = q?.kind === 'career' && q.shown < q.path.length && now >= q.nextAt;
+  if (!abandoned && due - now > 300 && !clueDue && !(state.plan && now >= state.plan.at)) return 'keep';
   let cur = state;
   for (let i = 0; i < (abandoned ? maxSteps : 1); i++) {
     if (cur.phase === 'lobby' || cur.phase === 'finished') break;

@@ -1,7 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { collection, query, where, onSnapshot, doc } from 'firebase/firestore';
+import { collection, query, where, onSnapshot, doc, getDoc } from 'firebase/firestore';
+import { ACTIVE_WINDOW_MS } from '@/hooks/usePresence';
 import { db } from '@/lib/firebase';
 import Link from 'next/link';
 import { getRoleColor, getRoleLabel, isRootCommander, isSuper } from '@/lib/roles';
@@ -131,32 +132,41 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
   );
 }
 
+const STATUS_TTL_MS = 5 * 60_000;
+const statusCache = new Map<string, { at: number; status: Promise<string> }>();
+
+/** Üyenin çevrimiçi durumu; sekme değiştirip dönünce yeniden okunmaz. */
+function memberStatus(userId: string): Promise<string> {
+    const hit = statusCache.get(userId);
+    if (hit && Date.now() - hit.at < STATUS_TTL_MS - 1_000) return hit.status;
+    if (!db) return Promise.resolve('offline');
+    const status = getDoc(doc(db, 'users', userId)).then((snap) => {
+        if (!snap.exists()) return 'offline';
+        const data = snap.data();
+        if (data.status === 'spy') return 'spy';
+        const lastSeen = data.lastSeen?.toMillis?.() ?? 0;
+        return Date.now() - lastSeen < ACTIVE_WINDOW_MS ? data.status || 'offline' : 'offline';
+    });
+    statusCache.set(userId, { at: Date.now(), status });
+    status.catch(() => statusCache.delete(userId));
+    return status;
+}
+
 function MemberItem({ member, roleKey }: { member: MemberRecord, roleKey: TowerRole }) {
     const [status, setStatus] = useState<string>('offline');
     const userId = member.userId || member.id;
 
+    // Canlı dinlenmez: her üyenin her nabzı, listeye bakan herkese bir okuma yazıyordu.
     useEffect(() => {
-        if (!db || !userId) return;
-        const unsub = onSnapshot(doc(db, 'users', userId), (snap) => {
-            if (snap.exists()) {
-                const userData = snap.data();
-                const currentStatus = userData.status || 'offline';
-                const lastSeen = userData.lastSeen?.toDate?.() || new Date(0);
-                const now = new Date();
-                
-                // Eğer status spy değilse ve son görülme 2 dakikadan fazlaysa offline say
-                const isRecentlyActive = (now.getTime() - lastSeen.getTime()) < 3 * 60 * 1000;
-                
-                if (currentStatus === 'spy') {
-                    setStatus('spy');
-                } else if (!isRecentlyActive) {
-                    setStatus('offline');
-                } else {
-                    setStatus(currentStatus);
-                }
-            }
-        });
-        return () => unsub();
+        if (!userId) return;
+        let stop = false;
+        const load = () => {
+            if (document.hidden) return;
+            memberStatus(userId).then((next) => { if (!stop) setStatus(next); }).catch(() => {});
+        };
+        load();
+        const timer = window.setInterval(load, STATUS_TTL_MS);
+        return () => { stop = true; window.clearInterval(timer); };
     }, [userId]);
 
     const getStatusColor = () => {

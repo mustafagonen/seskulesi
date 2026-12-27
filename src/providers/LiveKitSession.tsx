@@ -1,17 +1,20 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { LiveKitRoom, useParticipants, useLocalParticipant, RoomAudioRenderer, useTracks } from '@livekit/components-react';
+import { LiveKitRoom, useParticipants, useLocalParticipant, useRoomContext, RoomAudioRenderer, useTracks } from '@livekit/components-react';
 import type { LocalParticipant, Participant, RemoteParticipant, TrackPublication } from 'livekit-client';
-import { Track } from 'livekit-client';
+import { ConnectionState, RoomEvent, Track } from 'livekit-client';
 import { useSession } from 'next-auth/react';
 import { db } from '@/lib/firebase';
-import { doc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, query, where, onSnapshot, getDocs, getDoc } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, serverTimestamp, collection, query, where, onSnapshot } from 'firebase/firestore';
 import { useTower } from '@/providers/TowerProvider';
 import { getBatchSteamPresence, getSteamPresence } from '@/lib/steam';
 import type { SteamGamePresence } from '@/types';
 import { ScreenShareViewer } from '@/components/room/ScreenShareViewer';
 import { closeVisit, openVisit, touchVisit } from '@/lib/history/record';
+import { cachedSteamLink } from '@/lib/steam-links';
+import { PRESENCE_HEARTBEAT_MS } from '@/hooks/useTowerData';
+import { LIVE_TOPIC, receiveLive, refreshTables, setPeerNudge } from '@/lib/games/live-client';
 
 /**
  * LiveKit bağlantısını ve oda içi senkronizasyonu (katılımcılar, presence,
@@ -28,6 +31,8 @@ export interface LiveKitSessionProps {
   outputVolume: number;
   roomGain: number;
   onDisconnected: () => void;
+  /** Sabit referans olmalı: değişirse LiveKitRoom yeniden bağlanır. */
+  onError: (error: Error) => void;
   // VoiceSync
   setParticipants: (p: Participant[]) => void;
   isMicMuted: boolean;
@@ -41,6 +46,12 @@ export interface LiveKitSessionProps {
   onLocalScreenShareChange: (isSharing: boolean) => void;
 }
 
+/** LiveKit'te görünmeyen kişinin oda kaydı bu süre sonunda silinir (yeniden bağlanana pay). */
+const GHOST_MS = 30_000;
+
+/** Steam bilgisinin yalnızca içeriği; saat damgası her sorguda değişir. */
+const steamSignature = (p: SteamGamePresence) => JSON.stringify({ ...p, lastUpdated: 0 });
+
 type UserSettingsLike = { steamId?: string; showSteamPresence?: boolean } | undefined;
 
 export default function LiveKitSession({
@@ -52,6 +63,7 @@ export default function LiveKitSession({
   outputVolume,
   roomGain,
   onDisconnected,
+  onError,
   ...syncProps
 }: LiveKitSessionProps) {
   return (
@@ -67,6 +79,7 @@ export default function LiveKitSession({
       }}
       video={false}
       onDisconnected={onDisconnected}
+      onError={onError}
       style={{ display: 'none' }}
     >
       {/* Deafen: ses çıkışını sıfırla, mute: mikrofonu kapat — ikisi bağımsız */}
@@ -161,35 +174,85 @@ function VoiceSync({
     });
   }, [participants, participantVolumes, roomGain, outputVolume, isDeafened]);
 
-  // Kuledeki roomPresences'ları dinle ve steamPresences haritasını anlık güncelle
+  const room = useRoomContext();
+
+  // Oyun masaları Firestore'dan değil, bu kanaldan gelir (bkz. lib/games/live.ts).
+  useEffect(() => {
+    if (!activeRoomId) return;
+    const onData = (data: Uint8Array, from?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+      if (topic === LIVE_TOPIC) void receiveLive(activeRoomId, data, !from);
+    };
+    // Kopukken kaçan paketler için liste yeniden istenir.
+    const onBack = () => refreshTables(activeRoomId);
+    room.on(RoomEvent.DataReceived, onData);
+    room.on(RoomEvent.Connected, onBack);
+    room.on(RoomEvent.Reconnected, onBack);
+    setPeerNudge(() => {
+      room.localParticipant.publishData(new Uint8Array([1]), { reliable: true, topic: LIVE_TOPIC }).catch(() => {});
+    });
+    return () => {
+      room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.Connected, onBack);
+      room.off(RoomEvent.Reconnected, onBack);
+      setPeerNudge(null);
+    };
+  }, [room, activeRoomId]);
+
+  // Kuledeki roomPresences'ları dinle: Steam haritası ve kimlerin seste olduğu buradan gelir.
+  const towerPeopleRef = useRef<{ docId: string; userId: string; roomId: string }[]>([]);
+  const [towerPeopleKey, setTowerPeopleKey] = useState('');
   useEffect(() => {
     if (!db || !activeTowerId) return;
     const q = query(collection(db, 'roomPresences'), where('towerId', '==', activeTowerId));
     const unsub = onSnapshot(q, (snap) => {
       const presences: Record<string, SteamGamePresence> = {};
+      const people: typeof towerPeopleRef.current = [];
       snap.docs.forEach(d => {
         const data = d.data();
-        if (data.userId && data.steamPresence) {
-          presences[data.userId] = data.steamPresence;
-        }
+        if (!data.userId) return;
+        people.push({ docId: d.id, userId: String(data.userId), roomId: String(data.roomId || '') });
+        if (data.steamPresence) presences[data.userId] = data.steamPresence;
       });
+      towerPeopleRef.current = people;
+      setTowerPeopleKey([...new Set(people.map((p) => p.userId))].sort().join('|'));
       setSteamPresences(prev => ({ ...prev, ...presences }));
     });
     return () => unsub();
   }, [activeTowerId, setSteamPresences]);
 
+  // Çöken ya da bağlantısı kopan kişinin kaydını odada kalanlardan biri siler;
+  // nabız seyrek olduğu için dışarıdan bakanlar onu dakikalarca odada görmesin.
+  useEffect(() => {
+    if (!db || !activeRoomId || !activeTowerId) return;
+    const firestore = db;
+    const missing = new Map<string, number>();
+    const check = () => {
+      if (room.state !== ConnectionState.Connected) { missing.clear(); return; }
+      const here = [room.localParticipant.identity, ...[...room.remoteParticipants.values()].map((p) => p.identity)].sort();
+      const now = Date.now();
+      const ghosts = towerPeopleRef.current.filter((p) => p.roomId === activeRoomId && !here.includes(p.userId));
+      for (const id of [...missing.keys()]) if (!ghosts.some((g) => g.docId === id)) missing.delete(id);
+      for (const ghost of ghosts) {
+        const since = missing.get(ghost.docId) ?? now;
+        missing.set(ghost.docId, since);
+        // Silmeyi tek kişi yapar.
+        if (now - since < GHOST_MS || here[0] !== room.localParticipant.identity) continue;
+        missing.delete(ghost.docId);
+        deleteDoc(doc(firestore, 'roomPresences', ghost.docId)).catch(() => {});
+      }
+    };
+    const timer = window.setInterval(check, 10_000);
+    return () => window.clearInterval(timer);
+  }, [room, activeRoomId, activeTowerId]);
+
   // Komutanın bağladığı Steam profilleri: kullanıcı kendi profilini yazmasa da canlı oyun çekilir.
   useEffect(() => {
-    if (!db || !activeTowerId) return;
-    const firestore = db;
+    if (!towerPeopleKey) return;
     let stop = false;
     const tick = async () => {
       try {
-        const presSnap = await getDocs(query(collection(firestore, 'roomPresences'), where('towerId', '==', activeTowerId)));
-        const userIds = [...new Set(presSnap.docs.map((d) => String(d.data().userId || '')).filter(Boolean))];
-        const links = (await Promise.all(userIds.map(async (userId) => {
-          const snap = await getDoc(doc(firestore, 'steamLinks', userId));
-          const steamId = snap.exists() ? String(snap.data().steamId || '') : '';
+        const links = (await Promise.all(towerPeopleKey.split('|').map(async (userId) => {
+          const steamId = String((await cachedSteamLink(userId))?.steamId || '');
           return steamId ? { userId, steamId } : null;
         }))).filter((row): row is { userId: string; steamId: string } => !!row);
         if (!links.length || stop) return;
@@ -213,10 +276,12 @@ function VoiceSync({
       stop = true;
       window.clearInterval(timer);
     };
-  }, [activeTowerId, setSteamPresences]);
+  }, [towerPeopleKey, setSteamPresences]);
 
   // Steam Game Presence polling for local user (Live from Firestore)
   const localSteamPresenceRef = useRef<SteamGamePresence | null>(null);
+  /** Oda kaydına en son yazılan Steam bilgisi: aynısı yeniden yazılmaz. */
+  const writtenSteamRef = useRef('');
   const [liveSteamId, setLiveSteamId] = useState<string>(userSettings?.steamId || '');
   const [liveShowSteam, setLiveShowSteam] = useState<boolean>(userSettings?.showSteamPresence !== false);
 
@@ -264,7 +329,12 @@ function VoiceSync({
           const userId = session?.user?.id || session?.user?.email;
           if (activeRoomId && activeTowerId && userId) {
             const presenceId = `${activeTowerId}_${activeRoomId}_${userId}`;
-            updateDoc(doc(firestore, 'roomPresences', presenceId), { steamPresence: presence }).catch(() => {});
+            const signature = `${presenceId}|${steamSignature(presence)}`;
+            if (writtenSteamRef.current !== signature) {
+              writtenSteamRef.current = signature;
+              updateDoc(doc(firestore, 'roomPresences', presenceId), { steamPresence: presence })
+                .catch(() => { writtenSteamRef.current = ''; });
+            }
           }
         }
       } catch (err) {
@@ -285,6 +355,8 @@ function VoiceSync({
   const deafenRef = useRef(isDeafened);
   muteRef.current = isMicMuted;
   deafenRef.current = isDeafened;
+  /** Oda kaydına en son yazılan mikrofon/kulaklık durumu. */
+  const writtenVoiceRef = useRef('');
 
   useEffect(() => {
     if (!db) return;
@@ -319,7 +391,11 @@ function VoiceSync({
         isDeafened: deafenRef.current,
         lastSeen: serverTimestamp(),
       };
-      if (localSteamPresenceRef.current) payload.steamPresence = localSteamPresenceRef.current;
+      writtenVoiceRef.current = `${nextId}|${muteRef.current}|${deafenRef.current}`;
+      if (localSteamPresenceRef.current) {
+        payload.steamPresence = localSteamPresenceRef.current;
+        writtenSteamRef.current = `${nextId}|${steamSignature(localSteamPresenceRef.current)}`;
+      }
       return setDoc(presenceRef, payload, { merge: true });
     };
 
@@ -342,7 +418,7 @@ function VoiceSync({
       });
       const visitId = visitIdRef.current;
       if (visitId) touchVisit(visitId).catch(() => {});
-    }, 20_000);
+    }, PRESENCE_HEARTBEAT_MS);
 
     const flush = () => {
       deleteDoc(doc(firestore, 'roomPresences', nextId)).catch(() => {});
@@ -369,16 +445,19 @@ function VoiceSync({
     };
   }, [activeRoomId, activeTowerId, session?.user?.id, session?.user?.email, session?.user?.nickname, session?.user?.name, session?.user?.image]);
 
+  // Art arda aç/kapa tek yazma olsun; değişmeyen durum hiç yazılmasın.
   useEffect(() => {
-    const presenceId = presenceIdRef.current;
-    if (!db || !presenceId) return;
-    const patch: Record<string, unknown> = {
-      isMuted: isMicMuted,
-      isDeafened,
-      lastSeen: serverTimestamp(),
-    };
-    if (localSteamPresenceRef.current) patch.steamPresence = localSteamPresenceRef.current;
-    updateDoc(doc(db, 'roomPresences', presenceId), patch).catch(() => {});
+    if (!db) return;
+    const firestore = db;
+    const timer = window.setTimeout(() => {
+      const presenceId = presenceIdRef.current;
+      const signature = `${presenceId}|${isMicMuted}|${isDeafened}`;
+      if (!presenceId || writtenVoiceRef.current === signature) return;
+      writtenVoiceRef.current = signature;
+      updateDoc(doc(firestore, 'roomPresences', presenceId), { isMuted: isMicMuted, isDeafened, lastSeen: serverTimestamp() })
+        .catch(() => { writtenVoiceRef.current = ''; });
+    }, 700);
+    return () => window.clearTimeout(timer);
   }, [isMicMuted, isDeafened]);
 
   // Mikrofonu sadece gerçek mute durumuna göre aç/kapat — deafen etkilememeli

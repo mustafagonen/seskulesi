@@ -9,6 +9,10 @@
  *    gizli anahtar sızdırılmaz; istemci için maskelenmiş "draft" üretilir.
  *  - Veritabanında kayıt yoksa ortam değişkenleri (env) yedek olarak kullanılır;
  *    böylece eski kurulumlar ilk kayıt yapılana kadar bozulmadan çalışır.
+ *  - Her kayıt Firestore'dan bağımsız bir yedek depoya da (Netlify Blobs,
+ *    `settings-mirror.ts`) yazılır. İkisinden EN YENİSİ geçerlidir; Firestore
+ *    kotası dolsa bile ayarlar okunur ve LiveKit hesabı değiştirilebilir.
+ *    Firestore geri gelince eksik kayıtlar oraya kendiliğinden işlenir.
  *  - Kısa süreli bellek içi önbellek (TTL) her istekte Firestore'a gidilmesini
  *    önler; kayıt sonrası önbellek anında temizlenir.
  *  - Her değişiklik `systemSettingsAudit` koleksiyonuna işlenir (kim, ne zaman,
@@ -16,12 +20,19 @@
  */
 import { adminDb, adminInitError } from '@/lib/firebase-admin';
 import { registerSuperCommanders, normalizeEmail, SUPER_COMMANDER_EMAIL } from '@/lib/roles';
+import { readMirror, writeMirror, type MirrorAudit, type MirrorRecord } from '@/lib/settings-mirror';
 
 export const SETTINGS_COLLECTION = 'systemSettings';
 export const AUDIT_COLLECTION = 'systemSettingsAudit';
 
 /** Önbellek ömrü. Ayarlar seyrek değişir; her oturum isteğinde okumak kotayı yer. */
 const CACHE_TTL_MS = 10 * 60_000;
+/** Yedek depo Firestore kotası yemez; başka örnekte yapılan kayıt bu sürede görülür. */
+const MIRROR_RECHECK_MS = 30_000;
+/** Kota dolunca SDK ~9 sn yeniden dener; sayfa bunu beklemesin. */
+const FIRESTORE_TIMEOUT_MS = 6_000;
+/** Hata sonrası Firestore'a bu süre boyunca hiç gidilmez. */
+const FIRESTORE_COOLDOWN_MS = 20_000;
 
 // ─── Tipler ────────────────────────────────────────────────────────────────
 
@@ -52,12 +63,17 @@ export interface SettingsSections {
 export type SectionKey = keyof SettingsSections;
 export const SECTION_KEYS: SectionKey[] = ['livekit', 'access', 'mail'];
 
-export type SettingsSource = 'database' | 'environment' | 'empty';
+export type SettingsSource = 'database' | 'mirror' | 'environment' | 'empty';
 
 export interface SectionMeta {
   source: SettingsSource;
   updatedAt: string | null;
   updatedBy: string | null;
+  /**
+   * Değer kesin mi? Firestore okunamadı ve yedekte de kayıt yoksa `false`:
+   * gösterilen env değeri, gerçek kaydın yerine geçen bir tahmindir.
+   */
+  known: boolean;
 }
 
 export interface SectionRecord<K extends SectionKey> extends SectionMeta {
@@ -197,16 +213,23 @@ function validateSection<K extends SectionKey>(key: K, input: Partial<SettingsSe
 interface CacheEntry<K extends SectionKey> {
   record: SectionRecord<K>;
   expires: number;
+  mirrorCheckedAt: number;
 }
 
 const cache = new Map<SectionKey, CacheEntry<SectionKey>>();
 
 /** Son Firestore (Admin SDK) hatası — konsolda gerçek bağlantı durumunu göstermek için. */
 let lastAdminError: string | null = null;
+let firestoreRetryAt = 0;
+/** Yedek depo bu ortamda çalışıyor mu? (Netlify dışında çalışmaz.) */
+let mirrorAvailable = false;
 
 /** gRPC/OpenSSL hatalarını yöneticinin anlayacağı dile çevirir. */
 export function describeAdminError(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
+  if (/RESOURCE_EXHAUSTED|quota exceeded/i.test(msg)) {
+    return 'Firestore kullanım kotası doldu (RESOURCE_EXHAUSTED). Ücretsiz planda günlük kota Pasifik saatiyle gece yarısı (Türkiye saatiyle 10:00–11:00) sıfırlanır.';
+  }
   if (/DECODER routines|unsupported|PEM|private key|Getting metadata from plugin/i.test(msg)) {
     return 'FIREBASE_PRIVATE_KEY geçersiz (PEM çözülemedi). Netlify\'daki değeri tırnaksız, "-----BEGIN PRIVATE KEY-----" ile başlayan ve satır sonları \\n ile yazılmış şekilde yeniden girin.';
   }
@@ -239,83 +262,167 @@ function pickSectionFields<K extends SectionKey>(key: K, raw: Record<string, unk
   return out as Partial<SettingsSections[K]>;
 }
 
+/** Firestore işlemini süreyle sınırlar; hatayı (geç gelse bile) tanı için saklar. */
+export async function guardFirestore<T>(work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Firestore ${FIRESTORE_TIMEOUT_MS / 1000} sn içinde yanıt vermedi; kota dolmuş olabilir.`)),
+      FIRESTORE_TIMEOUT_MS,
+    );
+  });
+  // Süre dolduktan sonra gelen asıl hata daha açıklayıcıdır; onu göster.
+  work.catch(err => { lastAdminError = describeAdminError(err); });
+  try {
+    return await Promise.race([work, limit]);
+  } catch (err) {
+    lastAdminError = describeAdminError(err);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Depodan gelen ham alanları güvenli bir bölüm nesnesine çevirir. */
+function parseSection<K extends SectionKey>(key: K, raw: Record<string, unknown>): SettingsSections[K] {
+  const data = { ...envFallback(key), ...pickSectionFields(key, raw) } as SettingsSections[K];
+  if (key !== 'access') return data;
+  // Elle düzenlenmiş bir belgeye karşı savunma: normalize et, kökü ve tekrarları at.
+  const list = (data as AccessSettings).superCommanderEmails;
+  const emails = Array.from(new Set(
+    (Array.isArray(list) ? list : []).map(e => normalizeEmail(String(e))).filter(e => e && e !== SUPER_COMMANDER_EMAIL)
+  ));
+  return { superCommanderEmails: emails } as SettingsSections[K];
+}
+
+type FirestoreRead<K extends SectionKey> = { ok: true; record: SectionRecord<K> | null } | { ok: false };
+
+async function readFirestore<K extends SectionKey>(key: K): Promise<FirestoreRead<K>> {
+  if (!adminDb || Date.now() < firestoreRetryAt) return { ok: false };
+  try {
+    const snap = await guardFirestore(adminDb.collection(SETTINGS_COLLECTION).doc(key).get());
+    lastAdminError = null; // okuma başarılı → bağlantı sağlıklı
+    if (!snap.exists) return { ok: true, record: null };
+    const raw = (snap.data() || {}) as Record<string, unknown>;
+    return {
+      ok: true,
+      record: {
+        data: parseSection(key, raw),
+        source: 'database',
+        updatedAt: toIso(raw.updatedAt),
+        updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : null,
+        known: true,
+      },
+    };
+  } catch (err) {
+    firestoreRetryAt = Date.now() + FIRESTORE_COOLDOWN_MS;
+    console.error(`[systemSettings] "${key}" Firestore'dan okunamadı:`, err instanceof Error ? err.message : err);
+    return { ok: false };
+  }
+}
+
+/** Bölümü ve bekleyen denetim kayıtlarını tek seferde yazar. Kimlikler sabit olduğundan tekrar yazmak zararsızdır. */
+async function writeFirestore(key: SectionKey, record: MirrorRecord, audits: MirrorAudit[]): Promise<boolean> {
+  if (!adminDb) return false;
+  try {
+    const batch = adminDb.batch();
+    batch.set(adminDb.collection(SETTINGS_COLLECTION).doc(key), {
+      ...record.data,
+      updatedAt: record.updatedAt ? new Date(record.updatedAt) : new Date(),
+      updatedBy: record.updatedBy,
+    });
+    for (const { id, ...audit } of audits) {
+      batch.set(adminDb.collection(AUDIT_COLLECTION).doc(id), { ...audit, at: new Date(audit.at) });
+    }
+    await guardFirestore(batch.commit());
+    return true;
+  } catch (err) {
+    console.error(`[systemSettings] "${key}" Firestore'a yazılamadı:`, err instanceof Error ? err.message : err);
+    return false;
+  }
+}
+
+function fromMirror<K extends SectionKey>(key: K, mirror: MirrorRecord): SectionRecord<K> {
+  return {
+    data: parseSection(key, mirror.data),
+    source: 'mirror',
+    updatedAt: mirror.updatedAt,
+    updatedBy: mirror.updatedBy,
+    known: true,
+  };
+}
+
+const stampOf = (record: { updatedAt: string | null } | null | undefined): number =>
+  (record?.updatedAt && Date.parse(record.updatedAt)) || 0;
+
+const isStored = (record: SectionMeta): boolean => record.source === 'database' || record.source === 'mirror';
+
+function remember<K extends SectionKey>(key: K, record: SectionRecord<K>, ttl: number): SectionRecord<K> {
+  const now = Date.now();
+  if (key === 'access') registerSuperCommanders((record.data as AccessSettings).superCommanderEmails);
+  cache.set(key, { record, expires: now + ttl, mirrorCheckedAt: now });
+  return record;
+}
+
 /**
- * Bir ayar bölümünü döndürür: önce önbellek, sonra Firestore, en son env.
+ * Bir ayar bölümünü döndürür: önce önbellek, sonra Firestore ile yedek
+ * deponun en yenisi, en son env.
  * `access` bölümü okunduğunda süper komutan kayıt defteri de güncellenir.
  */
 export async function readSection<K extends SectionKey>(key: K, opts?: { fresh?: boolean }): Promise<SectionRecord<K>> {
   const now = Date.now();
   const cached = cache.get(key) as CacheEntry<K> | undefined;
+
   if (!opts?.fresh && cached && cached.expires > now) {
+    if (now - cached.mirrorCheckedAt > MIRROR_RECHECK_MS) {
+      cached.mirrorCheckedAt = now;
+      const mirror = await readMirror(key);
+      if (mirror.ok && mirror.record && stampOf(mirror.record) > stampOf(cached.record)) {
+        return remember(key, fromMirror(key, mirror.record), CACHE_TTL_MS);
+      }
+    }
     if (key === 'access') registerSuperCommanders((cached.record.data as AccessSettings).superCommanderEmails);
     return cached.record;
   }
 
-  let record: SectionRecord<K>;
-  const fallback = envFallback(key);
+  const [primary, mirror] = await Promise.all([readFirestore(key), readMirror(key)]);
+  mirrorAvailable = mirror.ok;
+  const mirrored = mirror.ok ? mirror.record : null;
 
-  if (adminDb) {
-    try {
-      const snap = await adminDb.collection(SETTINGS_COLLECTION).doc(key).get();
-      lastAdminError = null; // okuma başarılı → bağlantı sağlıklı
-      if (snap.exists) {
-        const raw = (snap.data() || {}) as Record<string, unknown>;
-        let data = { ...fallback, ...pickSectionFields(key, raw) } as SettingsSections[K];
-        if (key === 'access') {
-          // Elle düzenlenmiş bir belgeye karşı savunma: normalize et, kökü ve tekrarları at.
-          const list = Array.isArray((data as AccessSettings).superCommanderEmails) ? (data as AccessSettings).superCommanderEmails : [];
-          const emails = Array.from(new Set(list.map(e => normalizeEmail(String(e))).filter(e => e && e !== SUPER_COMMANDER_EMAIL)));
-          data = { superCommanderEmails: emails } as SettingsSections[K];
-        }
-        record = {
-          data,
-          source: 'database',
-          updatedAt: toIso(raw.updatedAt),
-          updatedBy: typeof raw.updatedBy === 'string' ? raw.updatedBy : null,
-        };
-      } else {
-        record = {
-          data: fallback,
-          source: isEmptySection(key, fallback) ? 'empty' : 'environment',
-          updatedAt: null,
-          updatedBy: null,
-        };
+  if (primary.ok) {
+    const stored = primary.record;
+    if (mirrored && (!stored || stampOf(mirrored) > stampOf(stored))) {
+      // Firestore kapalıyken yapılan kayıt: şimdi oraya da işle.
+      const synced = await writeFirestore(key, mirrored, mirrored.pendingAudit ?? []);
+      if (synced && mirrored.pendingAudit?.length) {
+        await writeMirror(key, { data: mirrored.data, updatedAt: mirrored.updatedAt, updatedBy: mirrored.updatedBy });
       }
-    } catch (err) {
-      lastAdminError = describeAdminError(err);
-      if (cached?.record.source === 'database') {
-        cache.set(key, { record: cached.record, expires: now + CACHE_TTL_MS });
-        if (key === 'access') registerSuperCommanders((cached.record.data as AccessSettings).superCommanderEmails);
-        return cached.record;
+      const record = fromMirror(key, mirrored);
+      return remember(key, synced ? { ...record, source: 'database' } : record, CACHE_TTL_MS);
+    }
+    if (stored) {
+      const stale = !mirrored || stampOf(mirrored) !== stampOf(stored)
+        || diffFields(asRecord(parseSection(key, mirrored.data)), asRecord(stored.data)).length > 0;
+      if (mirror.ok && stale) {
+        await writeMirror(key, { data: { ...asRecord(stored.data) }, updatedAt: stored.updatedAt, updatedBy: stored.updatedBy });
       }
-      console.error(`[systemSettings] "${key}" okunamadı, env yedeğine düşülüyor:`, err);
-      record = {
-        data: fallback,
-        source: isEmptySection(key, fallback) ? 'empty' : 'environment',
-        updatedAt: null,
-        updatedBy: null,
-      };
-      cache.set(key, { record, expires: now + 60_000 });
-      if (key === 'access') registerSuperCommanders((record.data as AccessSettings).superCommanderEmails);
-      return record;
+      return remember(key, stored, CACHE_TTL_MS);
     }
   } else {
-    record = {
-      data: fallback,
-      source: isEmptySection(key, fallback) ? 'empty' : 'environment',
-      updatedAt: null,
-      updatedBy: null,
-    };
+    // Firestore yok: yedek ile bellekteki son bilinen değerin en yenisi.
+    const lastKnown = cached && isStored(cached.record) ? cached.record : null;
+    if (mirrored && stampOf(mirrored) >= stampOf(lastKnown)) return remember(key, fromMirror(key, mirrored), CACHE_TTL_MS);
+    if (lastKnown) return remember(key, lastKnown, CACHE_TTL_MS);
   }
 
-  if (key === 'access') registerSuperCommanders((record.data as AccessSettings).superCommanderEmails);
-  cache.set(key, { record, expires: now + CACHE_TTL_MS });
-  return record;
-}
-
-export function invalidateSettingsCache(key?: SectionKey): void {
-  if (key) cache.delete(key);
-  else cache.clear();
+  const fallback = envFallback(key);
+  return remember(key, {
+    data: fallback,
+    source: isEmptySection(key, fallback) ? 'empty' : 'environment',
+    updatedAt: null,
+    updatedBy: null,
+    known: primary.ok,
+  }, primary.ok ? CACHE_TTL_MS : 60_000);
 }
 
 // Kısayollar — uygulama kodu bunları kullanır
@@ -386,6 +493,8 @@ export interface WriteOptions {
 /**
  * Bir bölümü doğrulayıp kaydeder. Gizli alanlar boş gönderilirse mevcut
  * değer korunur; silmek için `clearSecrets` kullanılır.
+ *
+ * Firestore ve yedek depodan en az birine yazılması yeterlidir.
  */
 export async function writeSection<K extends SectionKey>(
   key: K,
@@ -393,11 +502,19 @@ export async function writeSection<K extends SectionKey>(
   actorEmail: string,
   options: WriteOptions = {},
 ): Promise<SectionRecord<K>> {
-  if (!adminDb) {
-    throw new Error('Firebase Admin bağlantısı yok (FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY). Ayarlar veritabanına yazılamıyor.');
+  const current = await readSection(key, { fresh: true });
+
+  if (!current.known) {
+    // Gerçek kayıt okunamıyor. Üzerine tahminle yazmak süper komutan listesini
+    // veya posta anahtarını silebilir; LiveKit ise ancak eksiksiz girilirse güvenlidir.
+    if (key !== 'livekit') {
+      throw new Error('Firestore\'a ulaşılamadığı için mevcut kayıt okunamıyor. Üzerine yazmamak için bu bölüm şu an kaydedilemez.');
+    }
+    if (!(input as Partial<LiveKitSettings>).apiSecret?.trim()) {
+      throw new SettingsValidationError('Kayıtlı secret şu an okunamıyor. Yeni hesabın API Secret değerini de girin.', 'apiSecret');
+    }
   }
 
-  const current = await readSection(key, { fresh: true });
   const merged: Record<string, unknown> = { ...asRecord(current.data) };
   const allowedFields = new Set(Object.keys(asRecord(envFallback(key))));
   const secretFields = SECRET_FIELDS[key];
@@ -412,44 +529,46 @@ export async function writeSection<K extends SectionKey>(
 
   const validated = validateSection(key, merged as Partial<SettingsSections[K]>);
   const changed = diffFields(asRecord(current.data), asRecord(validated));
-  const now = new Date();
+  const at = new Date().toISOString();
 
-  try {
-    const docRef = adminDb.collection(SETTINGS_COLLECTION).doc(key);
-    await docRef.set({ ...validated, updatedAt: now, updatedBy: actorEmail }, { merge: false });
-
-    if (changed.length > 0 || current.source !== 'database') {
-      await adminDb.collection(AUDIT_COLLECTION).add({
-        section: key,
-        actorEmail,
-        at: now,
-        changedFields: changed,
-        summary: current.source === 'database' ? summarize(key, changed, validated) : `İlk kayıt (${current.source === 'environment' ? 'env değerlerinden taşındı' : 'yeni'})`,
-      });
-    }
-    lastAdminError = null;
-  } catch (err) {
-    lastAdminError = describeAdminError(err);
-    console.error(`[systemSettings] "${key}" yazılamadı:`, err);
-    throw new Error(`Veritabanına yazılamadı: ${lastAdminError}`);
+  const audits: MirrorAudit[] = [];
+  if (changed.length > 0 || !isStored(current)) {
+    const firstSave = `İlk kayıt (${current.source === 'environment' ? 'env değerlerinden taşındı' : 'yeni'})`;
+    audits.push({
+      id: `${key}_${Date.parse(at)}`,
+      section: key,
+      actorEmail,
+      at,
+      changedFields: changed,
+      summary: current.known && !isStored(current) ? firstSave : summarize(key, changed, validated),
+    });
   }
 
-  invalidateSettingsCache(key);
-  const record: SectionRecord<K> = {
+  // Önce yedek: Firestore yanıt vermese de kayıt güvende olsun.
+  const previous = await readMirror(key);
+  const pendingAudit = [...((previous.ok && previous.record?.pendingAudit) || []), ...audits].slice(-20);
+  const stored: MirrorRecord = { data: { ...asRecord(validated) }, updatedAt: at, updatedBy: actorEmail };
+  const mirrorSaved = await writeMirror(key, { ...stored, pendingAudit });
+  const firestoreSaved = await writeFirestore(key, stored, pendingAudit);
+
+  if (!mirrorSaved && !firestoreSaved) {
+    throw new Error(`Ayarlar kaydedilemedi: ${lastAdminError || adminInitError || 'Firestore\'a ve yedek depoya ulaşılamıyor.'}`);
+  }
+  if (mirrorSaved && firestoreSaved && pendingAudit.length > 0) await writeMirror(key, stored);
+
+  return remember(key, {
     data: validated,
-    source: 'database',
-    updatedAt: now.toISOString(),
+    source: firestoreSaved ? 'database' : 'mirror',
+    updatedAt: at,
     updatedBy: actorEmail,
-  };
-  cache.set(key, { record, expires: Date.now() + CACHE_TTL_MS });
-  if (key === 'access') registerSuperCommanders((validated as AccessSettings).superCommanderEmails);
-  return record;
+    known: true,
+  }, CACHE_TTL_MS);
 }
 
 export async function listAudit(limit = 25): Promise<AuditEntry[]> {
-  if (!adminDb) return [];
+  if (!adminDb || Date.now() < firestoreRetryAt) return [];
   try {
-    const snap = await adminDb.collection(AUDIT_COLLECTION).orderBy('at', 'desc').limit(limit).get();
+    const snap = await guardFirestore(adminDb.collection(AUDIT_COLLECTION).orderBy('at', 'desc').limit(limit).get());
     return snap.docs.map(d => {
       const r = d.data();
       return {
@@ -509,6 +628,8 @@ export interface SettingsOverview {
   adminDbConnected: boolean;
   /** Bağlantı sorunluysa yöneticiye gösterilecek açıklama. */
   adminDbError: string | null;
+  /** Firestore'dan bağımsız yedek depo kullanılabiliyor mu? */
+  mirrorAvailable: boolean;
   livekit: SectionMeta & { url: string; apiKey: string; apiSecretMasked: string; hasApiSecret: boolean };
   access: SectionMeta & { superCommanderEmails: string[] };
   mail: SectionMeta & { fromName: string; fromAddress: string; resendApiKeyMasked: string; hasResendApiKey: boolean };
@@ -530,19 +651,20 @@ export async function getSettingsOverview(): Promise<SettingsOverview> {
     rootCommanderEmail: SUPER_COMMANDER_EMAIL,
     adminDbConnected: !!adminDb && !adminDbError,
     adminDbError,
+    mirrorAvailable,
     livekit: {
-      source: livekit.source, updatedAt: livekit.updatedAt, updatedBy: livekit.updatedBy,
+      source: livekit.source, updatedAt: livekit.updatedAt, updatedBy: livekit.updatedBy, known: livekit.known,
       url: livekit.data.url,
       apiKey: livekit.data.apiKey,
       apiSecretMasked: maskSecret(livekit.data.apiSecret),
       hasApiSecret: !!livekit.data.apiSecret,
     },
     access: {
-      source: access.source, updatedAt: access.updatedAt, updatedBy: access.updatedBy,
+      source: access.source, updatedAt: access.updatedAt, updatedBy: access.updatedBy, known: access.known,
       superCommanderEmails: access.data.superCommanderEmails,
     },
     mail: {
-      source: mail.source, updatedAt: mail.updatedAt, updatedBy: mail.updatedBy,
+      source: mail.source, updatedAt: mail.updatedAt, updatedBy: mail.updatedBy, known: mail.known,
       fromName: mail.data.fromName,
       fromAddress: mail.data.fromAddress,
       resendApiKeyMasked: maskSecret(mail.data.resendApiKey),

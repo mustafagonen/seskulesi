@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { ChevronRight, Headphones, LayoutGrid } from 'lucide-react';
 import { useOkeyPlusUi, type GamesView } from '@/providers/OkeyPlusProvider';
@@ -15,6 +15,10 @@ import { useLinkupGame } from '@/hooks/useLinkupGame';
 import { useBlackjackGame } from '@/hooks/useBlackjackGame';
 import { useBatakGame } from '@/hooks/useBatakGame';
 import { usePokerGame } from '@/hooks/usePokerGame';
+import { useTableDriver, type DrivenTable } from '@/hooks/useTableDriver';
+import { useVoiceGlobal } from '@/providers/VoiceProvider';
+import { applyPackets, gameCall, type LiveReply } from '@/lib/games/live-client';
+import type { LivePacket } from '@/lib/games/live-types';
 import { matchOver } from '@/lib/games/okeyplus/engine';
 
 const GAME_IDS: StoreGameId[] = ['okey', 'linkup', 'blackjack', 'batak', 'poker'];
@@ -22,6 +26,7 @@ const isGame = (v: GamesView): v is StoreGameId => (GAME_IDS as string[]).includ
 
 type SeatLike = { type: string; userId: string };
 const humansOf = (seats: SeatLike[]) => seats.filter((s) => s.type === 'human').length;
+const humanIds = (seats: SeatLike[]) => seats.filter((s) => s.type === 'human').map((s) => s.userId);
 
 /**
  * Bir oyunun içindeyken her zaman aynı köşede duran gezinme: mağazaya ya da
@@ -73,7 +78,7 @@ export function GamesHub({ roomId }: { roomId: string }) {
   const { view, setView } = useOkeyPlusUi();
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
-  const { tables } = useServerGame('okeyplus', 'okeytables', roomId, userId);
+  const { tables } = useServerGame('okeyplus', roomId, userId);
   const { matches } = useLinkupGame(roomId);
   const blackjack = useBlackjackGame(roomId);
   const bj = blackjack.state;
@@ -100,136 +105,54 @@ export function GamesHub({ roomId }: { roomId: string }) {
   const running = GAME_IDS.filter((id) => active[id]);
 
   const [canClear, setCanClear] = useState(false);
-  // Arka plandaki sekmede tarayıcı zamanlayıcıları yavaşlatır; sekmeye dönünce
-  // bekleyen adımlar (bot hamlesi, süre dolumu) hemen işlensin.
-  const [wake, setWake] = useState(0);
-  useEffect(() => {
-    const onVis = () => { if (document.visibilityState === 'visible') setWake((n) => n + 1); };
-    document.addEventListener('visibilitychange', onVis);
-    window.addEventListener('online', onVis);
-    return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('online', onVis); };
-  }, []);
-  const phaseSeen = useRef(new Map<string, { phase: string; at: number }>());
   useEffect(() => {
     let stop = false;
-    fetch('/api/games/kule101', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, op: 'sweep', permissions: true }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
-        if (!stop && typeof data.canClear === 'boolean') setCanClear(data.canClear);
-      })
+    gameCall<LiveReply & { canClear?: boolean }>('/api/games/live', { roomId, op: 'permissions' })
+      .then((data) => { if (!stop) setCanClear(data.canClear === true); })
       .catch(() => {});
     return () => { stop = true; };
   }, [roomId]);
-  useEffect(() => {
-    const now = Date.now();
-    let next = Infinity;
-    const arm = (key: string, phase: string, wait: number) => {
-      const prev = phaseSeen.current.get(key);
-      if (!prev || prev.phase !== phase) phaseSeen.current.set(key, { phase, at: now });
-      next = Math.min(next, (phaseSeen.current.get(key)?.at ?? now) + wait);
-    };
-    let okey = false;
-    let idle = false;
-    for (const table of tables) {
-      const phase = table.state.phase;
-      if (phase === 'playing' && table.state.turnDeadline) {
-        okey = true;
-        next = Math.min(next, table.state.turnDeadline + 200);
-      } else if (phase === 'finished') {
-        okey = true;
-        idle = true;
-        arm(`ok:${table.id}`, phase, matchOver(table.state) ? 90_000 : 25_000);
-      } else if (phase === 'lobby') {
-        okey = true;
-        idle = true;
-        arm(`ok:${table.id}`, phase, 15 * 60_000);
-      }
-    }
-    let linkup = false;
-    for (const match of matches) {
-      const state = match.state;
-      if (state.phase === 'playing' || state.phase === 'roundEnd') {
-        linkup = true;
-        const due = state.phase === 'roundEnd' ? state.nextAt : state.deadline;
-        const plan = state.plan?.at ?? Infinity;
-        next = Math.min(next, due + 200, plan + 200);
-      } else if (state.phase === 'finished') {
-        linkup = true;
-        idle = true;
-        arm(`lu:${match.id}`, state.phase, 45_000);
-      } else if (state.phase === 'lobby') {
-        linkup = true;
-        idle = true;
-        arm(`lu:${match.id}`, state.phase, 15 * 60_000);
-      }
-    }
-    let casino = false;
-    if (bj && bj.seats.some(Boolean)) {
-      casino = true;
-      if (bj.phase === 'betting') {
-        if (bj.deadline) next = Math.min(next, bj.deadline + 200);
-        else arm('bj', `betting-${bj.round}`, 11 * 60_000);
-      } else {
-        const due = bj.phase === 'dealer' ? bj.settleAt : bj.phase === 'payout' ? bj.nextAt : bj.deadline;
-        next = Math.min(next, due + 400);
-      }
-    }
-    let batakOn = false;
-    for (const bt of batak.tables) {
-      const st = bt.state;
-      if (st.phase === 'finished') {
-        batakOn = true; idle = true; arm(`bt:${bt.id}`, st.phase, 60_000);
-      } else if (st.phase === 'lobby') {
-        batakOn = true; idle = true; arm(`bt:${bt.id}`, st.phase, 15 * 60_000);
-      } else {
-        batakOn = true;
-        const due = st.phase === 'trickEnd' || st.phase === 'handEnd' ? st.nextAt : (st.botAt || st.deadline);
-        if (due) next = Math.min(next, due + 300);
-      }
-    }
-    let pokerOn = false;
-    for (const pt of poker.tables) {
-      const st = pt.state;
-      pokerOn = true;
-      if (st.phase === 'finished') {
-        idle = true; arm(`pk:${pt.id}`, st.phase, 90_000);
-      } else if (st.phase === 'lobby') {
-        idle = true; arm(`pk:${pt.id}`, st.phase, 15 * 60_000);
-      } else {
-        const due = st.phase === 'deal' || st.phase === 'handEnd' ? st.nextAt : (st.botAt || st.deadline);
-        if (due) next = Math.min(next, due + 300);
-      }
-    }
-    if (!okey && !linkup && !casino && !batakOn && !pokerOn) return;
-    let stop = false;
-    const id = window.setTimeout(() => {
-      if (stop) return;
-      const games = okey ? (idle ? ['okeyplus', 'kule101'] : ['okeyplus']) : [];
-      fetch('/api/games/kule101', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomId, op: 'sweep', games, linkup, blackjack: casino, batak: batakOn, poker: pokerOn }),
-      })
-        .then((res) => res.json())
-        .then((data) => {
-          if (!stop && typeof data.canClear === 'boolean') setCanClear(data.canClear);
-        })
-        .catch(() => {});
-    }, Math.max(400, next - Date.now()));
-    return () => { stop = true; window.clearTimeout(id); };
-  }, [roomId, tables, matches, bj, batak.tables, poker.tables, wake]);
+
+  /** Sunucunun boş ya da bitmiş masayı kaldırdığı süreler (küçük pay ile). */
+  const idle = (rev: number, ms: number) => rev + ms + 500;
+  const LOBBY = 15 * 60_000;
+  const driven: DrivenTable[] = [
+    ...tables.map((t) => ({
+      game: 'okeyplus' as const, id: t.id, rev: t.rev, seated: humanIds(t.state.seats),
+      due: t.state.phase === 'playing' ? t.state.turnDeadline || Infinity
+        : idle(t.rev, t.state.phase === 'lobby' ? LOBBY : matchOver(t.state) ? 90_000 : 25_000),
+    })),
+    ...matches.map(({ id, rev, state: s }) => ({
+      game: 'linkup' as const, id, rev, seated: humanIds(s.seats),
+      due: s.phase === 'lobby' ? idle(rev, LOBBY)
+        : s.phase === 'finished' ? idle(rev, 45_000)
+          : s.phase === 'roundEnd' ? s.nextAt
+            : Math.min(s.deadline, s.plan?.at ?? Infinity, s.q?.kind === 'career' && s.q.shown < s.q.path.length ? s.q.nextAt : Infinity),
+    })),
+    ...(bj ? [{
+      game: 'blackjack' as const, id: 'main', rev: blackjack.rev, seated: humanIds(bjSeats),
+      due: bj.phase === 'betting' ? bj.deadline || idle(blackjack.rev, bjSeats.some((x) => x.userId) ? 10 * 60_000 : 30_000)
+        : bj.phase === 'dealer' ? bj.settleAt : bj.phase === 'payout' ? bj.nextAt : bj.deadline,
+    }] : []),
+    ...batak.tables.map(({ id, rev, state: s }) => ({
+      game: 'batak' as const, id, rev, seated: humanIds(s.seats),
+      due: s.phase === 'lobby' ? idle(rev, LOBBY)
+        : s.phase === 'finished' ? idle(rev, 60_000)
+          : (s.phase === 'trickEnd' || s.phase === 'handEnd' ? s.nextAt : s.botAt || s.deadline) || Infinity,
+    })),
+    ...poker.tables.map(({ id, rev, state: s }) => ({
+      game: 'poker' as const, id, rev, seated: humanIds(s.seats),
+      due: s.phase === 'lobby' ? idle(rev, LOBBY)
+        : s.phase === 'finished' ? idle(rev, 90_000)
+          : (s.phase === 'deal' || s.phase === 'handEnd' ? s.nextAt : s.botAt || s.deadline) || Infinity,
+    })),
+  ];
+  const { participants } = useVoiceGlobal();
+  useTableDriver(roomId, userId, driven, participants.map((p) => p.identity));
+
   const clearGames = async () => {
-    const res = await fetch('/api/games/kule101', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ roomId, op: 'clear' }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || 'Oyunlar kapatılamadı.');
+    const out = await gameCall<LiveReply & { packets?: LivePacket[] }>('/api/games/live', { roomId, op: 'clear' });
+    applyPackets(roomId, out.packets ?? []);
   };
 
   const toStore = () => setView('store');

@@ -1,8 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { collection, onSnapshot } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { gameCall, serverClock, watchTables, type LiveReply } from '@/lib/games/live-client';
 import { seatOf } from '@/lib/games/kule101/engine';
 import { fromGameDoc, type GameKey } from '@/lib/games/kule101/persist';
 import type { Tile } from '@/lib/games/kule101/tiles';
@@ -13,69 +12,26 @@ function handIsOpen(hand?: Tile[]) {
   return !!hand?.some((t) => t.fake || t.n > 0);
 }
 
+export { serverClock };
+
 export interface RoomTable {
   id: string;
+  rev: number;
   state: Kule101State;
+  /** Her koltuğun eli en son hangi sürümde değişti. */
+  handVer?: number[];
 }
 
-interface ApiOut {
-  ok?: boolean;
-  error?: string;
+interface ApiOut extends LiveReply {
   tableId?: string;
   state?: Kule101State | null;
   advanced?: boolean;
   removed?: boolean;
-  serverNow?: number;
 }
 
-/**
- * Sunucu saatiyle aradaki fark. Süreler (turnDeadline) sunucu saatine göre yazılır;
- * bilgisayarın saati birkaç saniye kaymışsa sayaç ve bot sırası yanlış işler.
- */
-let clockOffset = 0;
-let clockSamples = 0;
+const call = (body: Record<string, unknown>) => gameCall<ApiOut>('/api/games/kule101', body);
 
-export function serverClock() {
-  return Date.now() + clockOffset;
-}
-
-function noteServerTime(serverNow: unknown, sentAt: number) {
-  if (typeof serverNow !== 'number' || !Number.isFinite(serverNow)) return;
-  const back = Date.now();
-  // Gidiş-dönüşün ortası sunucunun cevap anına en yakın tahmin.
-  const sample = serverNow - (sentAt + back) / 2;
-  clockOffset = clockSamples === 0 ? sample : clockOffset * 0.7 + sample * 0.3;
-  clockSamples += 1;
-}
-
-/** Yanıt gelmeyen istek hamle kuyruğunu sonsuza dek kilitlemesin. */
-const CALL_TIMEOUT_MS = 15_000;
-
-async function call(body: Record<string, unknown>): Promise<ApiOut> {
-  const sentAt = Date.now();
-  const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), CALL_TIMEOUT_MS);
-  let res: Response;
-  try {
-    res = await fetch('/api/games/kule101', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: abort.signal,
-    });
-  } catch (e) {
-    clearTimeout(timer);
-    if (abort.signal.aborted) throw new Error('Masa yanıt vermedi. Bağlantını kontrol et.');
-    throw e instanceof Error ? e : new Error('Masa güncellenemedi.');
-  }
-  const data = (await res.json().catch(() => ({}))) as ApiOut;
-  clearTimeout(timer);
-  noteServerTime(data.serverNow, sentAt);
-  if (!res.ok || data.error) throw new Error(data.error || 'Masa güncellenemedi.');
-  return data;
-}
-
-export function useServerGame(game: GameKey, collectionName: string, roomId: string, userId: string) {
+export function useServerGame(game: GameKey, roomId: string, userId: string) {
   const [tables, setTables] = useState<RoomTable[]>([]);
   const [tableId, setTableId] = useState<string | null>(null);
   const tableIdRef = useRef<string | null>(null);
@@ -83,18 +39,20 @@ export function useServerGame(game: GameKey, collectionName: string, roomId: str
   const [view, setView] = useState<{ tableId: string; state: Kule101State } | null>(null);
   const [held, setHeld] = useState<RoomTable | null>(null);
   const fetching = useRef(false);
+  /** Süren hamle sayısı: yanıtı elimi zaten getirecek, ayrıca istemek boşuna okuma olur. */
+  const acting = useRef(0);
 
   useEffect(() => {
-    if (!roomId || !db) return;
-    return onSnapshot(collection(db, 'rooms', roomId, collectionName), (snap) => {
-      const next = snap.docs.flatMap((d) => {
-        const state = fromGameDoc(d.data() as Record<string, unknown>, game);
-        return state ? [{ id: d.id, state }] : [];
+    if (!roomId) return;
+    return watchTables(roomId, game, (rows) => {
+      const next = rows.flatMap((d) => {
+        const state = fromGameDoc(d.doc, game);
+        return state ? [{ id: d.id, rev: d.rev, state, handVer: Array.isArray(d.doc.handVer) ? d.doc.handVer as number[] : undefined }] : [];
       });
       next.sort((a, b) => (a.state.phase === 'lobby' ? 0 : 1) - (b.state.phase === 'lobby' ? 0 : 1));
       setTables(next);
     });
-  }, [roomId, collectionName, game]);
+  }, [roomId, game]);
 
   const selectTable = useCallback((id: string | null) => {
     tableIdRef.current = id;
@@ -102,7 +60,8 @@ export function useServerGame(game: GameKey, collectionName: string, roomId: str
     setView(null);
   }, []);
 
-  const publicTable = tables.find((t) => t.id === tableId)?.state
+  const publicRow = tables.find((t) => t.id === tableId);
+  const publicTable = publicRow?.state
     ?? (held?.id === tableId ? held.state : null);
   const ownView = view && view.tableId === tableId ? view.state : null;
 
@@ -112,21 +71,23 @@ export function useServerGame(game: GameKey, collectionName: string, roomId: str
   const ownHand = mine >= 0 ? ownView?.hands[mine] : undefined;
   const handReady = handIsOpen(ownHand) && (ownView?.dealId ?? 0) === (publicTable?.dealId ?? 0);
 
-  const pubVersion = publicTable?.version ?? 0;
+  // Elimin içeriği en son bu sürümde değişti. Başkalarının hamlesi elimi değiştirmez,
+  // o yüzden her hamlede değil, yalnızca bu sürüm ilerleyince sunucudan istenir.
+  const handVersion = mine >= 0 && publicTable ? publicRow?.handVer?.[mine] ?? publicTable.version : 0;
   const wantVersion = useRef(0);
   useEffect(() => {
-    wantVersion.current = pubVersion;
-  }, [pubVersion]);
+    wantVersion.current = handVersion;
+  }, [handVersion]);
   // Kapalı genel bakış yetmez; kendi elin açık hali gelene kadar sunucudan iste.
-  // Bir istek sürerken yeni sürüm gelirse istek bitince yeniden sorulur; el asla eski kalmaz.
+  // Bir istek sürerken elim yine değişirse istek bitince yeniden sorulur; el asla eski kalmaz.
   useEffect(() => {
     if (!roomId || !tableId || !userId || mine < 0) return;
-    if (handReady && ownView && ownView.version >= pubVersion) return;
+    if (handReady && ownView && ownView.version >= handVersion) return;
     let stop = false;
     let again = 0;
     const run = () => {
       if (stop) return;
-      if (fetching.current) {
+      if (fetching.current || acting.current) {
         window.clearTimeout(again);
         again = window.setTimeout(run, 250);
         return;
@@ -159,7 +120,7 @@ export function useServerGame(game: GameKey, collectionName: string, roomId: str
     // El hazır olsa da sürüm gerideyken istek düşerse (ağ, kota) yeniden denenir; yoksa el eski kalır, hamle kilitlenir.
     const id = window.setInterval(run, handReady ? 1500 : 2500);
     return () => { stop = true; window.clearInterval(id); window.clearTimeout(again); };
-  }, [game, roomId, tableId, userId, mine, handReady, ownView, pubVersion]);
+  }, [game, roomId, tableId, userId, mine, handReady, ownView, handVersion]);
 
   const table = useMemo<Kule101State | null>(() => {
     if (!publicTable) return null;
@@ -171,15 +132,14 @@ export function useServerGame(game: GameKey, collectionName: string, roomId: str
     return { ...publicTable, hands: publicTable.hands.map((h, i) => (i === mine ? (open ?? []) : h)) };
   }, [publicTable, ownView, mine]);
 
-  /** Açık belge elimde olmayan bir değişiklik gösteriyor (taş sayısı tutmuyor): yeni el gelene kadar hamle bekletilir. */
-  const handStale = !!table && mine >= 0 && !!publicTable && !!ownView
-    && ownView.version < publicTable.version
-    && (ownView.hands[mine]?.length ?? 0) !== (publicTable.hands[mine]?.length ?? 0);
+  /** Elim sunucuda değişti ama yenisi henüz gelmedi: o ana kadar hamle bekletilir. */
+  const handStale = !!table && mine >= 0 && !!ownView && ownView.version < handVersion;
 
   const dispatch = useCallback(async (action: Kule101Action) => {
     const id = tableIdRef.current;
     if (!id) throw new Error('Masa seçili değil.');
-    const out = await call({ game, roomId, tableId: id, op: 'act', action });
+    acting.current += 1;
+    const out = await call({ game, roomId, tableId: id, op: 'act', action }).finally(() => { acting.current -= 1; });
     if (out.removed) {
       selectTable(null);
       return out;
@@ -194,7 +154,7 @@ export function useServerGame(game: GameKey, collectionName: string, roomId: str
   const createTable = useCallback(async () => {
     const out = await call({ game, roomId, op: 'create' });
     if (!out.tableId || !out.state) throw new Error('Masa kurulamadı.');
-    setHeld({ id: out.tableId, state: out.state });
+    setHeld({ id: out.tableId, rev: 0, state: out.state });
     selectTable(out.tableId);
     return out.tableId;
   }, [game, roomId, selectTable]);

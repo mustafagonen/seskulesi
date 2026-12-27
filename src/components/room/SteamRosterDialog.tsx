@@ -2,15 +2,16 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, getDocs, query, where } from 'firebase/firestore';
 import { motion } from 'framer-motion';
 import { useSession } from 'next-auth/react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { db } from '@/lib/firebase';
 import { getSteamPresence } from '@/lib/steam';
-import { readSteamLink, saveSteamLink, type SteamLink } from '@/lib/steam-links';
-import type { RoomVisit } from '@/lib/history/types';
+import { cachedSteamLink, saveSteamLink, type SteamLink } from '@/lib/steam-links';
+import { historyEdge, loadHistory } from '@/lib/history/load';
+import { useTower } from '@/providers/TowerProvider';
 import type { SteamGamePresence } from '@/types';
 
 interface Person {
@@ -20,6 +21,7 @@ interface Person {
 
 export function SteamRosterDialog({ roomId, onClose }: { roomId: string; onClose: () => void }) {
   const { data: session } = useSession();
+  const { activeTowerId } = useTower();
   const [people, setPeople] = useState<Person[]>([]);
   const [links, setLinks] = useState<Record<string, SteamLink>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -36,34 +38,42 @@ export function SteamRosterDialog({ roomId, onClose }: { roomId: string; onClose
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // Kule üyeleri ve son günlerde odaya uğrayanlar; açılışta bir kez okunur.
   useEffect(() => {
     if (!db) return;
     const firestore = db;
-    return onSnapshot(
-      query(collection(firestore, 'roomVisits'), where('roomId', '==', roomId)),
-      async (snap) => {
-        const byId = new Map<string, Person>();
-        snap.docs.forEach((d) => {
-          const visit = d.data() as RoomVisit;
-          if (!visit.userId || visit.userId.startsWith('guest_')) return;
-          const prev = byId.get(visit.userId);
-          if (!prev || visit.joinedAt > 0) byId.set(visit.userId, { userId: visit.userId, name: visit.name || prev?.name || 'Oyuncu' });
-        });
-        const list = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
-        setPeople(list);
-        const found = await Promise.all(list.map(async (person) => [person.userId, await readSteamLink(person.userId)] as const));
-        const next: Record<string, SteamLink> = {};
-        const seeds: Record<string, string> = {};
-        for (const [id, link] of found) {
-          if (!link) continue;
-          next[id] = link;
-          seeds[id] = link.steamId;
-        }
-        setLinks(next);
-        setDrafts((prev) => ({ ...seeds, ...prev }));
-      },
-    );
-  }, [roomId]);
+    let stop = false;
+    (async () => {
+      const [members, history] = await Promise.all([
+        activeTowerId
+          ? getDocs(query(collection(firestore, 'towerMembers'), where('towerId', '==', activeTowerId))).then((s) => s.docs.map((d) => d.data()))
+          : [],
+        loadHistory(roomId, historyEdge(1), historyEdge(0)),
+      ]);
+      const byId = new Map<string, Person>();
+      const add = (userId: unknown, name: unknown) => {
+        if (typeof userId !== 'string' || !userId || userId.startsWith('guest_')) return;
+        byId.set(userId, { userId, name: (typeof name === 'string' && name) || byId.get(userId)?.name || 'Oyuncu' });
+      };
+      members.forEach((m) => add(m.userId, m.nickname || m.displayName));
+      [...history.visits].sort((a, b) => a.joinedAt - b.joinedAt).forEach((v) => add(v.userId, v.name));
+      const list = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+      if (stop) return;
+      setPeople(list);
+      const found = await Promise.all(list.map(async (person) => [person.userId, await cachedSteamLink(person.userId)] as const));
+      if (stop) return;
+      const next: Record<string, SteamLink> = {};
+      const seeds: Record<string, string> = {};
+      for (const [id, link] of found) {
+        if (!link) continue;
+        next[id] = link;
+        seeds[id] = link.steamId;
+      }
+      setLinks(next);
+      setDrafts((prev) => ({ ...seeds, ...prev }));
+    })().catch((err) => console.warn('Steam listesi okunamadı:', err));
+    return () => { stop = true; };
+  }, [roomId, activeTowerId]);
 
   const shown = useMemo(() => {
     const q = queryText.trim().toLocaleLowerCase('tr');

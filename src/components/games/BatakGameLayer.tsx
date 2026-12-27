@@ -59,7 +59,7 @@ function phaseText(s: BatakState) {
 export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
-  const { tables, table, tableId, selectTable, dispatch, createTable, dissolve, tick, now } = game;
+  const { tables, table, tableId, selectTable, dispatch, createTable, dissolve, now } = game;
   const [mode, setMode] = useState<BatakMode>('single');
   const [rounds, setRounds] = useState(5);
   const [busy, setBusy] = useState('');
@@ -78,29 +78,6 @@ export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
   const mySeat = table && userId ? seatOf(table, userId) : -1;
   const live = !!table && table.phase !== 'lobby' && table.phase !== 'finished';
   const version = table?.version ?? 0;
-
-  // Botların ve süre dolumlarının ilerlemesi: masadaki her istemci sırası gelince sunucuyu dürter.
-  useEffect(() => {
-    if (!live || !table || mySeat < 0) return;
-    let stopped = false;
-    let timer = 0;
-    const schedule = (delay: number) => {
-      timer = window.setTimeout(async () => {
-        if (stopped) return;
-        try {
-          const moved = await tick();
-          if (!moved && !stopped) schedule(900);
-        } catch {
-          if (!stopped) schedule(3000);
-        }
-      }, delay);
-    };
-    const at = table.phase === 'trickEnd' || table.phase === 'handEnd' ? table.nextAt : (table.botAt || table.deadline || Infinity);
-    if (!Number.isFinite(at)) return;
-    schedule(Math.max(0, at - now()) + 120 + mySeat * 220);
-    return () => { stopped = true; window.clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, mySeat, version, tick, now]);
 
   // Hamleler sırayla gider; biri bitmeden ikincisi gönderilmez.
   const chain = useRef<Promise<unknown>>(Promise.resolve());

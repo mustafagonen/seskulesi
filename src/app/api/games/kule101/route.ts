@@ -1,23 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
-import { deleteRoomBatak, sweepBatak } from '@/lib/games/batak/server';
-import { deleteRoomPoker, sweepPoker } from '@/lib/games/poker/server';
-import { deleteRoomBlackjack, sweepBlackjack } from '@/lib/games/blackjack/server';
-import { deleteRoomMatches, sweepMatches } from '@/lib/games/linkup/server';
-import {
-  actOnTable,
-  canClearGames,
-  createTable,
-  deleteRoomTables,
-  dissolveTable,
-  GAME_KEYS,
-  GameError,
-  ID_RE,
-  noteQuota,
-  sweepTables,
-  viewTable,
-} from '@/lib/games/kule101/server';
+import { announce, GameError, ID_RE, noteQuota } from '@/lib/games/live';
+import { actOnTable, createTable, dissolveTable, GAME_KEYS, viewTable } from '@/lib/games/kule101/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,14 +12,8 @@ interface Body {
   game?: string;
   roomId?: string;
   tableId?: string;
-  op?: 'create' | 'act' | 'view' | 'dissolve' | 'sweep' | 'clear';
+  op?: 'create' | 'act' | 'view' | 'dissolve';
   action?: Record<string, unknown>;
-  permissions?: boolean;
-  games?: string[];
-  linkup?: boolean;
-  blackjack?: boolean;
-  batak?: boolean;
-  poker?: boolean;
 }
 
 export async function POST(request: NextRequest) {
@@ -66,7 +45,7 @@ export async function POST(request: NextRequest) {
   try {
     switch (body.op) {
       case 'create': {
-        const out = await createTable(game, roomId, userId, name);
+        const out = await announce(roomId, await createTable(game, roomId, userId, name));
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'view': {
@@ -76,40 +55,13 @@ export async function POST(request: NextRequest) {
       }
       case 'act': {
         if (!tableId || !body.action || typeof body.action !== 'object') throw new GameError('Geçersiz hamle.');
-        const out = await actOnTable(game, roomId, tableId, userId, name, body.action);
+        const out = await announce(roomId, await actOnTable(game, roomId, tableId, userId, name, body.action));
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'dissolve': {
         if (!tableId) throw new GameError('Masa seçili değil.');
-        await dissolveTable(game, roomId, tableId, userId);
-        return NextResponse.json({ ok: true }, { headers: NO_STORE });
-      }
-      case 'sweep': {
-        const canClear = await canClearGames(userId, session.user.email, roomId);
-        if (!body.permissions) {
-          const games = Array.isArray(body.games)
-            ? GAME_KEYS.filter((key) => body.games?.includes(key))
-            : GAME_KEYS;
-          await Promise.all([
-            sweepTables(roomId, games),
-            body.linkup === false ? Promise.resolve() : sweepMatches(roomId),
-            body.blackjack ? sweepBlackjack(roomId) : Promise.resolve(),
-            body.batak ? sweepBatak(roomId) : Promise.resolve(),
-            body.poker ? sweepPoker(roomId) : Promise.resolve(),
-          ]);
-        }
-        return NextResponse.json({ ok: true, canClear }, { headers: NO_STORE });
-      }
-      case 'clear': {
-        if (!await canClearGames(userId, session.user.email, roomId)) {
-          throw new GameError('Açık oyunları yalnızca komutan kapatabilir.', 403);
-        }
-        const tables = await deleteRoomTables(roomId);
-        const matches = await deleteRoomMatches(roomId);
-        const casino = await deleteRoomBlackjack(roomId);
-        const batak = await deleteRoomBatak(roomId);
-        const poker = await deleteRoomPoker(roomId);
-        return NextResponse.json({ ok: true, canClear: true, removed: tables + matches + casino + batak + poker }, { headers: NO_STORE });
+        const out = await announce(roomId, { packet: await dissolveTable(game, roomId, tableId, userId) });
+        return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       default:
         throw new GameError('Bilinmeyen işlem.');

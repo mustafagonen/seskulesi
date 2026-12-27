@@ -51,12 +51,12 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
     const firestore = db;
     const q = query(
       collection(firestore, 'towers', towerId, 'foyerMessages'),
-      orderBy('createdAt', 'asc'),
+      orderBy('createdAt', 'desc'),
       limit(50)
     );
 
     const unsub = onSnapshot(q, (snap) => {
-      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() })).reverse());
       setTimeout(() => scrollRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
     });
 

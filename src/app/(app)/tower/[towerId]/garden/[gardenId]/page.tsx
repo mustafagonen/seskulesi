@@ -59,7 +59,9 @@ export default function GardenPage() {
       });
       return () => unsub();
     }
-  }, [towerId, gardenId, setActiveTowerId, session]);
+    // Oturum nesnesi her yenilemede değişir; yalnızca kimlik değişince yeniden dinle.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [towerId, gardenId, setActiveTowerId, session?.user?.id, session?.user?.email]);
 
   // Bahçe bilgilerini ve mesajları getir
   useEffect(() => {
@@ -77,12 +79,12 @@ export default function GardenPage() {
 
     const q = query(
       collection(db, 'innerGardens', gardenId, 'messages'),
-      orderBy('createdAt', 'asc'),
-      limit(100)
+      orderBy('createdAt', 'desc'),
+      limit(60)
     );
 
     const unsubMessages = onSnapshot(q, (snap) => {
-      const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() })) as GardenMessage[];
+      const msgs = snap.docs.map(d => ({ id: d.id, ...d.data() }) as GardenMessage).reverse();
       setMessages(msgs);
       setLoading(false);
       setTimeout(() => messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);

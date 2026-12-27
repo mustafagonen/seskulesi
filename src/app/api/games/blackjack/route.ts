@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { actOnTable, GameError, ID_RE } from '@/lib/games/blackjack/server';
-import { noteQuota } from '@/lib/games/kule101/server';
+import { announce, noteQuota } from '@/lib/games/live';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,7 +26,7 @@ export async function POST(request: NextRequest) {
 
   try {
     if (!body.action || typeof body.action !== 'object') throw new GameError('Geçersiz hamle.');
-    const out = await actOnTable(roomId, userId, name, body.action);
+    const out = await announce(roomId, await actOnTable(roomId, userId, name, body.action));
     return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
   } catch (e) {
     if (e instanceof GameError) return NextResponse.json({ error: e.message }, { status: e.status, headers: NO_STORE });

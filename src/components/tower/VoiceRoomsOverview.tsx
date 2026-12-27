@@ -7,6 +7,7 @@ import { AnimatePresence } from 'framer-motion';
 import { Headphones, Lock, MicOff, Plus, ArrowRight, Monitor, MoreHorizontal } from 'lucide-react';
 import { useVoiceGlobal } from '@/providers/VoiceProvider';
 import { useLoading } from '@/providers/LoadingProvider';
+import { useTowerMember } from '@/hooks/useTowerMember';
 import { useTowerModeration } from '@/hooks/useTowerModeration';
 import { hasPermission, isSuper } from '@/lib/roles';
 import { ParticipantContextMenu } from '@/components/room/ParticipantContextMenu';
@@ -33,7 +34,6 @@ interface VoiceRoomsOverviewProps {
   tower: Tower | null;
   rooms: Room[];
   roomPresences: RoomPresence[];
-  towerMembers: TowerMember[];
   userMember: TowerMember | null;
   canCreate: boolean;
 }
@@ -43,7 +43,7 @@ interface VoiceRoomsOverviewProps {
  * katılımcı listesi artık burada, geniş içerik alanında gösterilir.
  */
 export function VoiceRoomsOverview({
-  towerId, tower, rooms, roomPresences, towerMembers, userMember, canCreate,
+  towerId, tower, rooms, roomPresences, userMember, canCreate,
 }: VoiceRoomsOverviewProps) {
   const { data: session } = useSession();
   const router = useRouter();
@@ -57,6 +57,7 @@ export function VoiceRoomsOverview({
   const [pendingRoomId, setPendingRoomId] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: OverviewParticipant } | null>(null);
+  const menuMember = useTowerMember(towerId, contextMenu?.participant.identity);
   const [roomMenu, setRoomMenu] = useState<{ x: number; y: number; room: Room } | null>(null);
   const [roomToDelete, setRoomToDelete] = useState<Room | null>(null);
   const [editRoom, setEditRoom] = useState<Room | null>(null);
@@ -339,7 +340,7 @@ export function VoiceRoomsOverview({
             x={contextMenu.x}
             y={contextMenu.y}
             participant={contextMenu.participant}
-            targetMember={towerMembers.find(m => m.userId === contextMenu.participant.identity) || null}
+            targetMember={menuMember}
             currentUserMember={userMember}
             currentUserEmail={session?.user?.email}
             currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}

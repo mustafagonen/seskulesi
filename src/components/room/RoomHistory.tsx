@@ -1,43 +1,33 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
-import { db } from '@/lib/firebase';
 import { gatherHistory, durationLabel } from '@/lib/history/gather';
-import type { Gathering, RoomPlay, RoomVisit } from '@/lib/history/types';
+import { HISTORY_START, historyEdge, loadHistory, type HistoryPart } from '@/lib/history/load';
+import type { Gathering } from '@/lib/history/types';
 
 export function RoomHistory({ roomId, onClose }: { roomId: string; onClose: () => void }) {
-  const [cards, setCards] = useState<Gathering[] | null>(null);
+  const [data, setData] = useState<HistoryPart | null>(null);
+  const [steps, setSteps] = useState(1);
+  const [failed, setFailed] = useState(false);
+  const from = historyEdge(steps);
 
   useEffect(() => {
-    if (!db) {
-      return;
-    }
-    let visits: RoomVisit[] = [];
-    let plays: RoomPlay[] = [];
-    const publish = () => setCards(gatherHistory(visits, plays));
-    const unsubVisits = onSnapshot(
-      query(collection(db, 'roomVisits'), where('roomId', '==', roomId)),
-      (snap) => {
-        visits = snap.docs.map((d) => d.data() as RoomVisit);
-        publish();
-      },
-    );
-    const unsubPlays = onSnapshot(
-      query(collection(db, 'roomPlays'), where('roomId', '==', roomId)),
-      (snap) => {
-        plays = snap.docs.map((d) => d.data() as RoomPlay);
-        publish();
-      },
-    );
-    return () => {
-      unsubVisits();
-      unsubPlays();
-    };
-  }, [roomId]);
+    let stop = false;
+    loadHistory(roomId, historyEdge(steps), historyEdge(steps - 1))
+      .then((part) => {
+        if (stop) return;
+        setData((prev) => (prev && steps > 1
+          ? { visits: [...prev.visits, ...part.visits], plays: [...prev.plays, ...part.plays] }
+          : part));
+      })
+      .catch((err) => { console.warn('Oda geçmişi okunamadı:', err); if (!stop) setFailed(true); });
+    return () => { stop = true; };
+  }, [roomId, steps]);
+
+  const cards = useMemo(() => (data ? gatherHistory(data.visits, data.plays) : null), [data]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -75,7 +65,7 @@ export function RoomHistory({ roomId, onClose }: { roomId: string; onClose: () =
           </button>
         </header>
         <div className="hist-scroll">
-          {cards === null && <p className="hist-empty">Bakılıyor…</p>}
+          {cards === null && <p className="hist-empty">{failed ? 'Geçmiş şu an okunamadı, birazdan tekrar dene.' : 'Bakılıyor…'}</p>}
           {cards?.length === 0 && (
             <div className="hist-empty">
               <b>Henüz bir ekip kartı yok.</b>
@@ -83,6 +73,11 @@ export function RoomHistory({ roomId, onClose }: { roomId: string; onClose: () =
             </div>
           )}
           {cards?.map((card) => <GatheringCard key={card.id} card={card} />)}
+          {cards && from > HISTORY_START && (
+            <button type="button" className="btn btn-ghost" onClick={() => setSteps((n) => n + 1)}>
+              Daha eski günleri göster
+            </button>
+          )}
         </div>
       </motion.section>
     </motion.div>

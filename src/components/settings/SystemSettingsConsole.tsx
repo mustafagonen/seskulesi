@@ -36,6 +36,7 @@ const PANELS: { key: PanelKey; label: string; desc: string; icon: React.ReactNod
 
 const SOURCE_LABEL: Record<SettingsSource, { text: string; tone: 'ok' | 'warn' | 'muted' }> = {
   database: { text: 'Veritabanı', tone: 'ok' },
+  mirror: { text: 'Yedek depo', tone: 'ok' },
   environment: { text: 'Env yedeği', tone: 'warn' },
   empty: { text: 'Tanımsız', tone: 'muted' },
 };
@@ -207,6 +208,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
     fieldError && fieldError.section === section && fieldError.field === field ? fieldError.message : null;
 
   const dbOk = overview.adminDbConnected;
+  const quotaFull = /RESOURCE_EXHAUSTED|kota/i.test(overview.adminDbError || '');
   const isRoot = currentUserEmail === overview.rootCommanderEmail;
 
   return (
@@ -233,9 +235,12 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
           <div className="sys-alert danger">
             <AlertTriangle size={16} />
             <div>
-              <strong>Firestore&apos;a ulaşılamıyor.</strong> Ayarlar şimdilik ortam değişkenlerinden okunuyor; bu sayfadan kayıt yapılamaz.
+              <strong>Firestore&apos;a ulaşılamıyor.</strong>{' '}
+              {overview.mirrorAvailable
+                ? 'LiveKit bilgilerini yine de değiştirebilirsin: kayıt yedek depoya yazılır, hemen geçerli olur ve Firestore düzelince oraya da işlenir.'
+                : 'Yedek depo da bu ortamda yok (yalnızca Netlify üzerinde çalışır); kayıt denenir ama başarısız olabilir.'}
               {overview.adminDbError && <><br /><span style={{ opacity: 0.9 }}>Neden: {overview.adminDbError}</span></>}
-              <br />Kontrol: Netlify → Environment variables → <code>FIREBASE_CLIENT_EMAIL</code> ve <code>FIREBASE_PRIVATE_KEY</code> (tırnaksız, <code>-----BEGIN PRIVATE KEY-----</code> ile başlamalı). Değiştirdikten sonra yeniden deploy gerekir.
+              {!quotaFull && <><br />Kontrol: Netlify → Environment variables → <code>FIREBASE_CLIENT_EMAIL</code> ve <code>FIREBASE_PRIVATE_KEY</code> (tırnaksız, <code>-----BEGIN PRIVATE KEY-----</code> ile başlamalı). Değiştirdikten sonra yeniden deploy gerekir.</>}
             </div>
           </div>
         )}
@@ -285,7 +290,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                           {testing ? <Loader2 size={15} className="spin" /> : <Activity size={15} />}
                           Bağlantıyı Test Et
                         </button>
-                        <SaveButton dirty={lkDirty} saving={saving === 'livekit'} disabled={!dbOk} onClick={() => saveSection('livekit')} />
+                        <SaveButton dirty={lkDirty} saving={saving === 'livekit'} onClick={() => saveSection('livekit')} />
                       </>
                     }
                   >
@@ -313,7 +318,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                       </Field>
                       <Field
                         label="API Secret"
-                        hint={overview.livekit.hasApiSecret ? `Kayıtlı: ${overview.livekit.apiSecretMasked} · değiştirmeyeceksen boş bırak` : 'Henüz kayıtlı secret yok.'}
+                        hint={!overview.livekit.known ? 'Kayıtlı secret şu an okunamıyor; yeni hesabın secret değerini girin.' : overview.livekit.hasApiSecret ? `Kayıtlı: ${overview.livekit.apiSecretMasked} · değiştirmeyeceksen boş bırak` : 'Henüz kayıtlı secret yok.'}
                         error={errFor('livekit', 'apiSecret')}
                       >
                         <div className="sys-secret">
@@ -322,7 +327,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                             type={showSecret ? 'text' : 'password'}
                             autoComplete="new-password"
                             spellCheck={false}
-                            placeholder={overview.livekit.hasApiSecret ? '•••••••••••• (değişmeyecek)' : 'Secret girin'}
+                            placeholder={overview.livekit.known && overview.livekit.hasApiSecret ? '•••••••••••• (değişmeyecek)' : 'Secret girin'}
                             value={lk.apiSecret}
                             onChange={e => { setLk({ ...lk, apiSecret: e.target.value }); setTest(null); }}
                           />
@@ -365,7 +370,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                     desc="Bu hesaplar tüm kulelerde GENERAL yetkisine ve bu sistem konsoluna erişime sahiptir. Kök komutan kaldırılamaz."
                     icon={<Users size={18} />}
                     meta={overview.access}
-                    footer={<SaveButton dirty={acDirty} saving={saving === 'access'} disabled={!dbOk} onClick={() => saveSection('access')} />}
+                    footer={<SaveButton dirty={acDirty} saving={saving === 'access'} disabled={!overview.access.known} onClick={() => saveSection('access')} />}
                   >
                     <ul className="sys-list">
                       <li className="sys-list-item root">
@@ -428,7 +433,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                     desc="Giriş kodları Resend üzerinden gönderilir. Anahtar tanımlı değilse kod yalnızca sunucu günlüğüne yazılır (geliştirme modu)."
                     icon={<Mail size={18} />}
                     meta={overview.mail}
-                    footer={<SaveButton dirty={mlDirty} saving={saving === 'mail'} disabled={!dbOk} onClick={() => saveSection('mail')} />}
+                    footer={<SaveButton dirty={mlDirty} saving={saving === 'mail'} disabled={!overview.mail.known} onClick={() => saveSection('mail')} />}
                   >
                     <div className="sys-grid-2">
                       <Field label="Gönderen adı" error={errFor('mail', 'fromName')}>

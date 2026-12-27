@@ -16,7 +16,7 @@ export default function TowerVoiceRoomsPage({ params }: { params: Promise<{ towe
   const { data: session, status } = useSession();
   const router = useRouter();
   const { setActiveTowerId, joinedTowers } = useTower();
-  const { tower, rooms, roomPresences, towerMembers, userMember, loading } = useTowerData(
+  const { tower, rooms, roomPresences, userMember, loading } = useTowerData(
     status === 'authenticated' ? towerId : null
   );
 
@@ -87,7 +87,6 @@ export default function TowerVoiceRoomsPage({ params }: { params: Promise<{ towe
           tower={tower}
           rooms={visibleRooms}
           roomPresences={roomPresences}
-          towerMembers={towerMembers}
           userMember={userMember}
           canCreate={canCreate}
         />

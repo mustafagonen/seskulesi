@@ -3,8 +3,12 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import type { LocalParticipant, Participant, TrackPublication } from 'livekit-client';
+import { useRouter } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { toast } from 'sonner';
 import { playMuteSound, playUnmuteSound, playDeafenSound, playUndeafenSound } from '@/lib/audio';
+import { probeLiveKit } from '@/lib/livekit-errors';
+import { isSuper } from '@/lib/roles';
 import { updateUserSettings } from '@/lib/user';
 import type { SteamGamePresence, UserSettings } from '@/types';
 
@@ -18,7 +22,7 @@ export type MicPermissionState = 'unknown' | 'granted' | 'denied' | 'prompt';
 
 interface VoiceContextProps {
   activeRoomId: string | null;
-  joinRoom: (roomId: string, token: string) => void;
+  joinRoom: (roomId: string, token: string, serverUrl: string) => void;
   leaveRoom: () => void;
   participants: Participant[];
   isMuted: boolean;
@@ -126,44 +130,9 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   const [screenShareTracks, setScreenShareTracks] = useState<TrackPublication[]>([]);
   const settingsInitialized = useRef(false);
 
+  const router = useRouter();
   const { data: session } = useSession();
   const userSettings = session?.user?.settings;
-
-  // LiveKit sunucu adresi veritabanından (systemSettings/livekit) gelir.
-  // Geçici bir hata olursa artan aralıklarla yeniden dener; bir odaya
-  // bağlanılırken de (token geldiğinde) adres yoksa tekrar istenir.
-  const fetchLiveKitUrl = useCallback(async (): Promise<string> => {
-    const response = await fetch('/api/livekit/config', { cache: 'no-store' });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.url) throw new Error(result.error || 'LiveKit bağlantı ayarları alınamadı.');
-    return result.url as string;
-  }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    let attempt = 0;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const run = () => {
-      fetchLiveKitUrl()
-        .then((url) => { if (!cancelled) setLiveKitUrl(url); })
-        .catch((error) => {
-          console.error('LiveKit yapılandırması alınamadı:', error);
-          if (cancelled || attempt >= 5) return;
-          attempt += 1;
-          timer = setTimeout(run, Math.min(30_000, 1500 * 2 ** attempt));
-        });
-    };
-    run();
-    return () => { cancelled = true; if (timer) clearTimeout(timer); };
-  }, [fetchLiveKitUrl]);
-
-  // Token hazır ama adres yoksa (ör. ayarlar az önce kaydedildi) anında tekrar dene
-  useEffect(() => {
-    if (!roomToken || liveKitUrl) return;
-    let cancelled = false;
-    fetchLiveKitUrl().then((url) => { if (!cancelled) setLiveKitUrl(url); }).catch(() => {});
-    return () => { cancelled = true; };
-  }, [roomToken, liveKitUrl, fetchLiveKitUrl]);
 
   // Kullanıcı ayarlarını session'dan yükle (sadece bir kez)
   useEffect(() => {
@@ -295,7 +264,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
   useEffect(() => { activeRoomIdRef.current = activeRoomId; }, [activeRoomId]);
   const justLeftRef = useRef<{ roomId: string; until: number } | null>(null);
 
-  const joinRoom = useCallback((roomId: string, token: string) => {
+  const joinRoom = useCallback((roomId: string, token: string, serverUrl: string) => {
     const left = justLeftRef.current;
     if (left && left.roomId === roomId && Date.now() < left.until) return;
     justLeftRef.current = null;
@@ -307,6 +276,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
       if (prev === token) return prev;
       return token;
     });
+    setLiveKitUrl(serverUrl);
   }, []);
 
   const leaveRoom = useCallback(() => {
@@ -316,6 +286,37 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
     setRoomToken(null);
     setParticipants([]);
   }, []);
+
+  // Bağlantı kurulamazsa sebebini göster. Sabit referans kalmalı: LiveKitRoom
+  // onError değişince yeniden bağlanır; güncel değerler bu yüzden ref'te.
+  const connectionRef = useRef({ url: '', token: '', isSuper: false });
+  useEffect(() => {
+    connectionRef.current.isSuper = isSuper(session?.user?.email);
+    // Kopuş olayı hatadan önce gelip token'ı temizleyebilir; son denemeyi sakla.
+    if (roomToken) Object.assign(connectionRef.current, { url: liveKitUrl, token: roomToken });
+  }, [liveKitUrl, roomToken, session?.user?.email]);
+
+  const handleConnectionError = useCallback(async (error: Error) => {
+    // Mikrofon hataları da buraya düşer; onlar odadan çıkarmamalı.
+    if (error.name !== 'ConnectionError') {
+      console.warn('[LiveKit]', error);
+      return;
+    }
+    // Bağlanırken odadan çıkıldı: hata değil.
+    if ((error as Error & { reasonName?: string }).reasonName === 'Cancelled') return;
+    const { url, token, isSuper: canFix } = connectionRef.current;
+    console.error('[LiveKit] odaya bağlanılamadı:', error);
+    leaveRoom();
+    const problem = await probeLiveKit(url, token).catch(() => null);
+    toast.error('Sesli odaya bağlanılamadı', {
+      id: 'livekit-connection',
+      duration: 15_000,
+      description: problem?.message ?? 'Ses sunucusuna ulaşılamadı. Birazdan tekrar deneyin.',
+      action: canFix
+        ? { label: 'Sistem Ayarları', onClick: () => router.push('/settings/livekit') }
+        : undefined,
+    });
+  }, [leaveRoom, router]);
 
   // LiveKit paketlerini uygulama boşta kalınca arka planda ön-yükle
   useEffect(() => {
@@ -515,6 +516,7 @@ export function VoiceProvider({ children }: { children: ReactNode }) {
           outputVolume={outputVolume}
           roomGain={roomGain}
           onDisconnected={leaveRoom}
+          onError={handleConnectionError}
           setParticipants={setParticipants}
           isMicMuted={isMuted}
           participantVolumes={participantVolumes}

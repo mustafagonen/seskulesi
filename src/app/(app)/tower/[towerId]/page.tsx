@@ -1,11 +1,9 @@
 'use client';
 
 import { useState, useEffect, use, useRef } from 'react';
-import {
-  collection, onSnapshot, query, where, doc
-} from 'firebase/firestore';
+import { doc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { Tower, Room, InnerGarden, TowerMember } from '@/types';
+import type { Room, InnerGarden } from '@/types';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { 
@@ -21,6 +19,7 @@ import { FoyerChat } from '@/components/tower/FoyerChat';
 import { TowerMembersList } from '@/components/tower/TowerMembersList';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { useTower } from '@/providers/TowerProvider';
+import { useTowerData } from '@/hooks/useTowerData';
 import { useLoading } from '@/providers/LoadingProvider';
 import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
@@ -34,13 +33,12 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   const { data: session, status } = useSession();
   const router = useRouter();
   const isGuest = session?.user?.id?.startsWith('guest_') || session?.user?.isGuest;
-  const { setActiveTowerId, joinTower, joinedTowers, leaveTower } = useTower();
+  const { setActiveTowerId, joinTower, joinedTowers, leaveTower, loading: towersLoading } = useTower();
   const { showLoading, hideLoading } = useLoading();
   
-  const [tower, setTower] = useState<Tower | null>(null);
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [textChannels, setTextChannels] = useState<InnerGarden[]>([]);
-  const [loading, setLoading] = useState(true);
+  // Kule çubuğuyla aynı dinleyiciler; ayrıca abone olunmaz.
+  const { tower, rooms, gardens: textChannels, roomPresences, userMember, loading } =
+    useTowerData(status === 'authenticated' ? towerId : null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showManageModal, setShowManageModal] = useState(false);
   const [manageModalDefaultTab, setManageModalDefaultTab] = useState<'members' | 'manage_members' | 'danger'>('members');
@@ -62,7 +60,6 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
   
   type TabType = 'foyer' | 'members' | 'voice' | 'text';
   const [activeTab, setActiveTab] = useState<TabType>('foyer');
-  const [userMember, setUserMember] = useState<TowerMember | null>(null);
 
   const isMember = joinedTowers.some((t) => t.id === towerId);
   const isOwner = tower?.ownerId === session?.user?.id;
@@ -85,57 +82,11 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
     setActiveTowerId(towerId);
   }, [status, towerId, setActiveTowerId]);
 
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    if (!db) {
-      setLoading(false);
-      return;
-    }
-    const q = query(collection(db, 'towers'), where('id', '==', towerId));
-    return onSnapshot(q, (snap) => {
-      if (!snap.empty) setTower(snap.docs[0].data() as Tower);
-    });
-  }, [status, towerId]);
-
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    if (!db) {
-      setLoading(false);
-      return;
-    }
-    const q = query(collection(db, 'rooms'), where('towerId', '==', towerId));
-    return onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ ...d.data() })) as Room[];
-      setRooms(data.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
-      setLoading(false);
-    });
-  }, [status, towerId]);
-
-  useEffect(() => {
-    if (status !== 'authenticated') return;
-    if (!db) return;
-    const q = query(collection(db, 'innerGardens'), where('towerId', '==', towerId));
-    return onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({ id: d.id, ...d.data() })) as InnerGarden[];
-      setTextChannels(data.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)));
-    });
-  }, [status, towerId]);
-
-  useEffect(() => {
-    if (db && (session?.user?.id || session?.user?.email)) {
-      const userId = session.user.id || session.user.email || '';
-      const memberId = `${towerId}_${userId}`;
-      return onSnapshot(doc(db, 'towerMembers', memberId), (snap) => {
-        setUserMember(snap.exists() ? (snap.data() as TowerMember) : null);
-      });
-    }
-  }, [towerId, session]);
-
   const [isJoining, setIsJoining] = useState(false);
   const hasAttemptedJoin = useRef(false);
 
   useEffect(() => {
-    if (session?.user && tower && !loading && !isTowerMember && !isJoining && !hasAttemptedJoin.current) {
+    if (session?.user && tower && !loading && !towersLoading && !isTowerMember && !isJoining && !hasAttemptedJoin.current) {
       setIsJoining(true);
       hasAttemptedJoin.current = true;
       joinTower(towerId).finally(() => {
@@ -144,7 +95,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
         }, 2000);
       });
     }
-  }, [session, loading, tower, towerId, isTowerMember, isJoining, joinTower]);
+  }, [session, loading, towersLoading, tower, towerId, isTowerMember, isJoining, joinTower]);
 
   if (status === 'loading' || status === 'unauthenticated') return null;
   if (loading && !tower) return null;
@@ -314,6 +265,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
                     <RoomCard
                       room={room}
                       index={i}
+                      presences={roomPresences.filter((p) => p.roomId === room.id)}
                       isTowerMember={isTowerMember}
                       canManage={canManage}
                       onDelete={(id) => setRoomToDelete(id)}

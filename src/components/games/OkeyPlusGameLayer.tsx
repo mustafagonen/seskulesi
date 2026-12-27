@@ -23,7 +23,7 @@ export function OkeyPlusGameLayer({
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const userName = session?.user?.nickname || session?.user?.name || 'Oyuncu';
-  const { tables, table, selectTable, dispatch, createTable, closeTable, dissolve, tick, handStale } =
+  const { tables, table, selectTable, dispatch, createTable, closeTable, dissolve, handStale } =
     useOkeyPlusGame(roomId, userId);
   const resume = useRef(true);
   const [busy, setBusy] = useState<string | null>(null);
@@ -54,34 +54,7 @@ export function OkeyPlusGameLayer({
     resume.current = false;
   }, [open, selectTable, tables, userId]);
 
-  // Süre ve bot sırası sunucuda işlenir. Masadaki her insan oyuncu, süre dolunca sunucuyu dürter;
-  // aynı anda gelen çağrılardan yalnızca biri hamle yapar, diğerleri etkisiz kalır.
   const mySeat = table ? table.seats.findIndex((s) => s.type === 'human' && s.userId === userId) : -1;
-  const playing = table?.phase === 'playing';
-  const deadline = table?.turnDeadline || 0;
-  const tableVersion = table?.version ?? 0;
-  useEffect(() => {
-    if (!playing || mySeat < 0) return;
-    let stopped = false;
-    let timer = 0;
-    const schedule = (delay: number) => {
-      timer = window.setTimeout(async () => {
-        if (stopped) return;
-        try {
-          const moved = await tick();
-          if (!moved && !stopped) schedule(900);
-        } catch {
-          if (!stopped) schedule(2500);
-        }
-      }, delay);
-    };
-    // Süreler sunucu saatine göre; bilgisayar saati kaymış olsa da doğru anda dürtülür.
-    schedule(Math.max(0, deadline - serverClock()) + 150 + mySeat * 250);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-    };
-  }, [playing, mySeat, deadline, tableVersion, tick]);
 
   // Hamleler sırayla gider: hızlı iki tıklama (aç → at) birbirini ezmez, her biri bir öncekinin sonucunu görür.
   const queue = useRef<Promise<unknown>>(Promise.resolve());

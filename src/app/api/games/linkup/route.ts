@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { announce, noteQuota } from '@/lib/games/live';
 import { actOnMatch, createMatch, dissolveMatch, GameError, ID_RE } from '@/lib/games/linkup/server';
 import { searchPlayers } from '@/lib/games/linkup/players-db';
 
@@ -47,24 +48,25 @@ export async function POST(request: NextRequest) {
   try {
     switch (body.op) {
       case 'create': {
-        const out = await createMatch(roomId, userId, name);
+        const out = await announce(roomId, await createMatch(roomId, userId, name));
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'act': {
         if (!matchId || !body.action || typeof body.action !== 'object') throw new GameError('Geçersiz hamle.');
-        const out = await actOnMatch(roomId, matchId, userId, name, body.action);
+        const out = await announce(roomId, await actOnMatch(roomId, matchId, userId, name, body.action));
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'dissolve': {
         if (!matchId) throw new GameError('Maç seçili değil.');
-        await dissolveMatch(roomId, matchId, userId);
-        return NextResponse.json({ ok: true }, { headers: NO_STORE });
+        const out = await announce(roomId, { packet: await dissolveMatch(roomId, matchId, userId) });
+        return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       default:
         throw new GameError('Bilinmeyen işlem.');
     }
   } catch (e) {
     if (e instanceof GameError) return NextResponse.json({ error: e.message }, { status: e.status, headers: NO_STORE });
+    if (noteQuota(e)) return NextResponse.json({ error: 'Sunucu biraz yoğun. Bir an sonra tekrar dene.' }, { status: 429, headers: NO_STORE });
     console.error('linkup route error:', e);
     return NextResponse.json({ error: 'Hamle uygulanamadı.' }, { status: 500, headers: NO_STORE });
   }

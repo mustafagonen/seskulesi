@@ -71,6 +71,7 @@ import { RoomBannedState } from '@/components/room/RoomBannedState';
 import { MicPermissionBanner } from '@/components/room/MicPermissionBanner';
 import { useRoomChat } from '@/providers/RoomChatProvider';
 import { GamesHub } from '@/components/games/GamesHub';
+import { useTowerMember } from '@/hooks/useTowerMember';
 import { AttachmentCard } from '@/components/messages/AttachmentCard';
 import {
   attachmentKindLabel,
@@ -93,6 +94,7 @@ export default function RoomPage() {
 
   const [token, setToken] = useState<string | null>(null);
   const [tokenRoomId, setTokenRoomId] = useState<string | null>(null);
+  const [serverUrl, setServerUrl] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [roomData, setRoomData] = useState<Partial<Room> | null>(null);
@@ -105,7 +107,9 @@ export default function RoomPage() {
   const [userMember, setUserMember] = useState<TowerMember | null>(null);
 
   const participantName = session?.user?.nickname || session?.user?.name || guestName || 'Kullanıcı';
-  const participantId = session?.user?.id || session?.user?.email || `user_${Date.now()}`;
+  // Sabit kalmalı: her çizimde değişirse kick dinleyicisi her seferinde yeniden açılır.
+  const [fallbackId] = useState(() => `user_${Date.now()}`);
+  const participantId = session?.user?.id || session?.user?.email || fallbackId;
 
   const userEmail = session?.user?.email;
   const { activeRoomId, joinRoom } = useVoiceGlobal();
@@ -117,21 +121,32 @@ export default function RoomPage() {
   useEffect(() => {
     if (token && tokenRoomId === roomId && activeRoomId !== roomId && joinedTokenRef.current !== token) {
       joinedTokenRef.current = token;
-      joinRoom(roomId, token);
+      joinRoom(roomId, token, serverUrl);
     }
-  }, [token, tokenRoomId, roomId, activeRoomId, joinRoom]);
+  }, [token, tokenRoomId, serverUrl, roomId, activeRoomId, joinRoom]);
 
   // Kick durumunu real-time dinle
   useEffect(() => {
     if (!db || !roomId || !participantId) return;
     const kickDocRef = doc(db, 'roomKicks', `${roomId}_${participantId}`);
-    return onSnapshot(kickDocRef, (snap) => {
-      setIsKicked(snap.exists());
+    // Yalnızca sunucudan doğrulanmış kayıt geçerli: bellekteki eski kick, affedileni dışarıda bırakmasın.
+    return onSnapshot(kickDocRef, { includeMetadataChanges: true }, (snap) => {
+      if (!snap.metadata.fromCache) setIsKicked(snap.exists());
     });
   }, [roomId, participantId]);
 
   // Odaya bağlan
   const fetchedRoomIdRef = useRef<string | null>(null);
+  const memberUnsubRef = useRef<(() => void) | null>(null);
+  const aliveRef = useRef(false);
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      memberUnsubRef.current?.();
+      memberUnsubRef.current = null;
+    };
+  }, []);
 
 
   useEffect(() => {
@@ -154,9 +169,13 @@ export default function RoomPage() {
       try {
         if (!db) throw new Error('Firebase bağlantısı kullanılamıyor.');
 
-        // Oda verisi ve token'ı paralel al
+        // Oda verisi ve token'ı paralel al. Ses için yalnızca token şart:
+        // Firestore kotası doluysa oda bilgisi eksik kalır ama bağlantı kurulur.
         const [roomSnap, tokenRes] = await Promise.all([
-          getDocs(query(collection(db, 'rooms'), where('id', '==', roomId))),
+          Promise.race([
+            getDocs(query(collection(db, 'rooms'), where('id', '==', roomId))),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
+          ]).catch((err) => { console.warn('Oda verisi alınamadı:', err); return null; }),
           fetch('/api/livekit/token', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -165,7 +184,7 @@ export default function RoomPage() {
         ]);
 
         // Oda verisi
-        if (!roomSnap.empty) {
+        if (roomSnap && !roomSnap.empty) {
           const rData = roomSnap.docs[0].data();
           setRoomData(rData);
 
@@ -178,9 +197,10 @@ export default function RoomPage() {
               .catch((err) => console.warn('Kule verisi alınamadı:', err));
 
             // Üyelik durumu (ban kontrolü) — real-time dinle
-            if (!isGuest) {
+            if (!isGuest && aliveRef.current) {
               const memberId = `${rData.towerId}_${participantId}`;
-              onSnapshot(doc(db, 'towerMembers', memberId), (mSnap) => {
+              memberUnsubRef.current?.();
+              memberUnsubRef.current = onSnapshot(doc(db, 'towerMembers', memberId), (mSnap) => {
                 if (mSnap.exists()) {
                   const mData = mSnap.data();
                   setUserMember(mData as TowerMember);
@@ -203,6 +223,7 @@ export default function RoomPage() {
 
         const data = await tokenRes.json();
         setTokenRoomId(roomId);
+        setServerUrl(data.url);
         setToken(data.token);
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : 'Odaya bağlanılamadı. Lütfen tekrar deneyin.');
@@ -314,21 +335,10 @@ function RoomInner({
     refreshDevices();
   }, [refreshDevices]);
 
-  // Kule üyeleri listesi (roller ve ceza durumları için)
-  const [towerMembers, setTowerMembers] = useState<TowerMember[]>([]);
-
-  useEffect(() => {
-    if (!db || !towerData?.id) return;
-    const q = query(collection(db, 'towerMembers'), where('towerId', '==', towerData.id));
-    const unsub = onSnapshot(q, (snap) => {
-      const members = snap.docs.map(d => ({ id: d.id, ...d.data() } as TowerMember));
-      setTowerMembers(members);
-    });
-    return () => unsub();
-  }, [towerData?.id]);
-
   // Sağ tık context menu state
   const [contextMenu, setContextMenu] = useState<{ x: number; y: number; participant: Participant } | null>(null);
+  // Sağ tıklanan kişinin rolü ve ceza durumu
+  const menuMember = useTowerMember(towerData?.id, contextMenu?.participant.identity);
 
   // Mikrofon izni uyarı banner göster mi?
   const showMicBanner = micPermission === 'denied';
@@ -746,7 +756,7 @@ function RoomInner({
             x={contextMenu.x}
             y={contextMenu.y}
             participant={contextMenu.participant}
-            targetMember={towerMembers.find(m => m.userId === contextMenu.participant.identity) || null}
+            targetMember={menuMember}
             currentUserMember={userMember}
             currentUserEmail={session?.user?.email}
             currentVolume={participantVolumes[contextMenu.participant.identity] ?? 100}
@@ -999,9 +1009,9 @@ function RoomChat({
   useEffect(() => {
     if (!db) return;
 
-    const q = query(collection(db, 'rooms', roomId, 'messages'), orderBy('createdAt', 'asc'), limit(100));
+    const q = query(collection(db, 'rooms', roomId, 'messages'), orderBy('createdAt', 'desc'), limit(60));
     return onSnapshot(q, (snap) => {
-      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() } as RoomMessage)));
+      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() } as RoomMessage)).reverse());
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
     });
   }, [roomId]);

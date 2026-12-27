@@ -3,35 +3,20 @@
 import Link from 'next/link';
 import { Lock, Users, Zap, Globe, Settings, Trash2, Headphones, Mic, MicOff } from 'lucide-react';
 import type { Room, RoomPresence } from '@/types';
-import { useState, useEffect } from 'react';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
-import { isPresenceLive } from '@/hooks/useTowerData';
 
 interface RoomCardProps {
   room: Room;
   index: number;
+  /** Odadakiler; kule sayfasının dinlediği listeden gelir. */
+  presences: RoomPresence[];
   isTowerMember?: boolean;
   canManage?: boolean;
   onEdit?: (room: Room) => void;
   onDelete?: (roomId: string) => void;
 }
 
-export function RoomCard({ room, index, isTowerMember = false, canManage = false, onEdit, onDelete }: RoomCardProps) {
+export function RoomCard({ room, index, presences, isTowerMember = false, canManage = false, onEdit, onDelete }: RoomCardProps) {
   const isPrivateRoom = !room.isPublic;
-  const [presences, setPresences] = useState<RoomPresence[]>([]);
-
-  // Real-time katılımcı listesi — odaya girmeden kimler var göster
-  useEffect(() => {
-    if (!db) return;
-    const q = query(collection(db, 'roomPresences'), where('roomId', '==', room.id));
-    return onSnapshot(q, (snap) => {
-      const active = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as RoomPresence))
-        .filter((p) => isPresenceLive(p));
-      setPresences(active);
-    });
-  }, [room.id]);
 
   const participantCount = presences.length;
   const isFull = room.maxParticipants > 0 && participantCount >= room.maxParticipants;

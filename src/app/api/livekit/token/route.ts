@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createLiveKitToken } from '@/lib/livekit';
 import { adminDb } from '@/lib/firebase-admin';
+import { guardFirestore } from '@/lib/system-settings';
 
 export async function POST(request: NextRequest) {
   try {
@@ -16,11 +17,12 @@ export async function POST(request: NextRequest) {
     // 1. Kick Kontrolü (Kullanıcı bu odadan atılmış mı?)
     if (adminDb) {
       try {
-        // Kick kaydı ve oda dokümanı birbirinden bağımsız — paralel oku (daha hızlı bağlantı)
-        const [kickSnap, roomSnap] = await Promise.all([
+        // Kick kaydı ve oda dokümanı birbirinden bağımsız — paralel oku (daha hızlı bağlantı).
+        // Süre sınırlı: kota doluyken SDK'nın yeniden denemeleri bağlantıyı bekletmesin.
+        const [kickSnap, roomSnap] = await guardFirestore(Promise.all([
           adminDb.collection('roomKicks').doc(`${roomName}_${participantId}`).get(),
           adminDb.collection('rooms').where('id', '==', roomName).limit(1).get(),
-        ]);
+        ]));
         if (kickSnap.exists) {
           return NextResponse.json(
             { error: 'Bu odadan bir yetkili tarafından çıkarıldınız (Kick).', isKicked: true },
@@ -32,7 +34,7 @@ export async function POST(request: NextRequest) {
         if (!roomSnap.empty) {
           const rData = roomSnap.docs[0].data();
           if (rData.towerId) {
-            const memberSnap = await adminDb.collection('towerMembers').doc(`${rData.towerId}_${participantId}`).get();
+            const memberSnap = await guardFirestore(adminDb.collection('towerMembers').doc(`${rData.towerId}_${participantId}`).get());
             if (memberSnap.exists && memberSnap.data()?.role === 'harbis') {
               return NextResponse.json(
                 { error: 'Harbiş rolünde olduğunuz için sesli odalara girişiniz yasaklandı.', isBanned: true },
@@ -46,8 +48,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const token = await createLiveKitToken(roomName, participantName, participantId);
-    return NextResponse.json({ token });
+    const { token, url } = await createLiveKitToken(roomName, participantName, participantId);
+    return NextResponse.json({ token, url }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     console.error('LiveKit token olusturma hatasi:', error);
     return NextResponse.json({

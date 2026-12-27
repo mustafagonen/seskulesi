@@ -201,11 +201,11 @@ function ConversationView({
 
     const q = query(
       collection(firestore, 'conversations', conversationId, 'messages'),
-      orderBy('createdAt', 'asc'),
-      limit(200)
+      orderBy('createdAt', 'desc'),
+      limit(100)
     );
     const unsub = onSnapshot(q, (snap) => {
-      setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() })) as PrivateMessage[]);
+      setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() }) as PrivateMessage).reverse());
       setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
     });
     return () => unsub();

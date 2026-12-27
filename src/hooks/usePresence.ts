@@ -6,7 +6,9 @@ import { db } from '@/lib/firebase';
 import { useSession } from 'next-auth/react';
 
 const IDLE_TIMEOUT = 5 * 60 * 1000; // 5 minutes
-const HEARTBEAT_INTERVAL = 2 * 60 * 1000; // 2 minutes
+const HEARTBEAT_INTERVAL = 5 * 60 * 1000; // 5 minutes
+/** Bu süredir nabız atmayan üye çevrimdışı sayılır (iki atım + pay). */
+export const ACTIVE_WINDOW_MS = 12 * 60 * 1000;
 
 export function usePresence() {
   const { data: session } = useSession();

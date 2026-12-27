@@ -17,7 +17,7 @@ import { accumulate, type StatsDoc } from './voice-time-calc';
 
 const STATS_DOC = 'systemStats/voiceTime';
 /** Belge bu kadar eskiyse tazelenir. */
-const REFRESH_MS = 5 * 60 * 1000;
+const REFRESH_MS = 15 * 60 * 1000;
 /** Aynı sunucu örneği içinde bellek önbelleği. */
 const MEMORY_MS = 60 * 1000;
 
@@ -28,9 +28,10 @@ async function commanderIds(): Promise<string[]> {
   return [...ids];
 }
 
-async function refresh(): Promise<StatsDoc> {
+async function refresh(known: string[] = []): Promise<StatsDoc> {
   const ref = adminDb.doc(STATS_DOC);
-  const commanders = await commanderIds();
+  // Kök hesabın kimliği bir kez bulunduysa özet belgesinden gelir, yeniden aranmaz.
+  const commanders = known.length > 1 && known.includes(SUPER_COMMANDER_EMAIL) ? known : await commanderIds();
   return adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const prev = snap.exists ? (snap.data() as Partial<StatsDoc>) : {};
@@ -65,7 +66,7 @@ async function load(): Promise<RanksPayload> {
   const data = snap.exists ? (snap.data() as StatsDoc) : null;
   if (data && Date.now() - data.updatedAt < REFRESH_MS) return toPayload(data);
   try {
-    return toPayload(await refresh());
+    return toPayload(await refresh(data?.commanders));
   } catch (err) {
     console.error('[voice-time] tazeleme başarısız:', err);
     if (data) return toPayload(data);

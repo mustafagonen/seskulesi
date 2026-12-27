@@ -35,7 +35,16 @@ by super commanders at `/settings/livekit` (sidebar: **Sistem Ayarları**):
 *   Secrets (LiveKit API secret, Resend key) are only used by server routes and are never
     returned to the browser; the console shows a masked value and leaves the stored secret
     untouched when the field is submitted empty.
-*   Values are cached server-side for 30 s and invalidated immediately on save.
+*   Every save is also written to a **Netlify Blobs** store (`system-settings`), independent of
+    Firestore. The newest copy wins, so settings stay readable and the LiveKit account can be
+    changed while the Firestore quota is exhausted; Firestore is brought up to date afterwards.
+    Outside Netlify (e.g. `npm run dev`) this store is unavailable and only Firestore is used.
+*   Values are cached server-side for 10 min; saves made on another instance are picked up from
+    the Blobs store within 30 s.
+*   **Game tables do not use Firestore listeners.** Each table is one document in `gameSecrets`
+    (blackjack: `rooms/{roomId}/blackjack/main`); the server pushes the redacted state to the room over
+    the LiveKit data channel (`src/lib/games/live.ts`), and only one client advances bots and timers
+    (`src/hooks/useTableDriver.ts`). Clients must never be allowed to read `gameSecrets`.
 *   **Firestore security rules must deny client SDK access to `systemSettings` and
     `systemSettingsAudit`.** Make sure no wildcard rule grants reads or writes there; the
     server reads them through the Firebase Admin SDK only.

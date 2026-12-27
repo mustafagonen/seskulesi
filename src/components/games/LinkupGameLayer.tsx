@@ -54,7 +54,7 @@ export function LinkupGameLayer({
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const userName = session?.user?.nickname || session?.user?.name || 'Oyuncu';
-  const { matches, match, selectMatch, dispatch, createMatch, dissolve, tick, now } = useLinkupGame(roomId);
+  const { matches, match, selectMatch, dispatch, createMatch, dissolve, now } = useLinkupGame(roomId);
   const [mode, setMode] = useState<LinkupMode>('classic');
   const [level, setLevel] = useState<BotLevel>(2);
   const [busy, setBusy] = useState(false);
@@ -79,35 +79,6 @@ export function LinkupGameLayer({
   }, [open, matches, selectMatch, userId]);
 
   const mySeat = match ? match.seats.findIndex((s) => s.type === 'human' && s.userId === userId) : -1;
-  const live = match && (match.phase === 'playing' || match.phase === 'roundEnd');
-  const version = match?.version ?? 0;
-  useEffect(() => {
-    if (!live || !match || mySeat < 0) return;
-    let stopped = false;
-    let timer = 0;
-    const schedule = (delay: number) => {
-      timer = window.setTimeout(async () => {
-        if (stopped) return;
-        try {
-          const moved = await tick();
-          if (!moved && !stopped) schedule(700);
-        } catch {
-          if (!stopped) schedule(2500);
-        }
-      }, delay);
-    };
-    const q = match.q;
-    const targets = [
-      match.phase === 'roundEnd' ? match.nextAt : match.deadline,
-      match.phase === 'playing' && match.plan ? match.plan.at : Infinity,
-      match.phase === 'playing' && q?.kind === 'career' && q.shown < q.path.length ? q.nextAt : Infinity,
-    ];
-    const at = Math.min(...targets);
-    schedule(Math.max(0, at - now()) + 120 + mySeat * 220);
-    return () => { stopped = true; window.clearTimeout(timer); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, mySeat, version, tick, now]);
-
   const act = useCallback(async (action: LinkupAction) => {
     try { await dispatch(action); }
     catch (e) { toast.error(e instanceof Error ? e.message : 'Maç güncellenemedi.'); }

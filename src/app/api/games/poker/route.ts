@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { actOnTable, createTable, dissolveTable, GameError, ID_RE, viewTable } from '@/lib/games/poker/server';
-import { noteQuota } from '@/lib/games/kule101/server';
+import { announce, noteQuota } from '@/lib/games/live';
 
 export const dynamic = 'force-dynamic';
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
   try {
     switch (body.op) {
       case 'create': {
-        const out = await createTable(roomId, userId, name);
+        const out = await announce(roomId, await createTable(roomId, userId, name));
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'view': {
@@ -42,13 +42,13 @@ export async function POST(request: NextRequest) {
       }
       case 'act': {
         if (!tableId || !body.action || typeof body.action !== 'object') throw new GameError('Geçersiz hamle.');
-        const out = await actOnTable(roomId, tableId, userId, name, body.action);
+        const out = await announce(roomId, await actOnTable(roomId, tableId, userId, name, body.action));
         return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       case 'dissolve': {
         if (!tableId) throw new GameError('Masa seçili değil.');
-        await dissolveTable(roomId, tableId, userId);
-        return NextResponse.json({ ok: true }, { headers: NO_STORE });
+        const out = await announce(roomId, { packet: await dissolveTable(roomId, tableId, userId) });
+        return NextResponse.json({ ok: true, ...out }, { headers: NO_STORE });
       }
       default:
         throw new GameError('Bilinmeyen işlem.');

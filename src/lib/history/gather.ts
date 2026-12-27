@@ -4,7 +4,7 @@ const TZ = 'Europe/Istanbul';
 const SPLIT_GAP = 75 * 60 * 1000;
 const LATE_AFTER = 12 * 60 * 1000;
 const EARLY_BEFORE = 12 * 60 * 1000;
-const STALE_MS = 3 * 60 * 1000;
+const STALE_MS = 5 * 60 * 1000;
 
 function dayKey(ms: number) {
   return new Intl.DateTimeFormat('en-CA', {

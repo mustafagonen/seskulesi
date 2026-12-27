@@ -1,7 +1,8 @@
 import { initializeApp, getApps, getApp } from 'firebase/app';
 import type { FirebaseApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore } from 'firebase/firestore';
+import { getFirestore, initializeFirestore, memoryLocalCache, memoryLruGarbageCollector } from 'firebase/firestore';
+import type { Firestore } from 'firebase/firestore';
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -27,7 +28,20 @@ try {
   console.error('Firebase Initialization Error:', error);
 }
 
+/**
+ * Bırakılan dinleyicinin belgeleri bellekte tutulur. Sayfalar arasında gidip gelirken
+ * (30 dk içinde) aynı sorgu baştan değil, yalnızca değişen belgeler kadar okuma harcar.
+ */
+function openFirestore(app: FirebaseApp): Firestore {
+  try {
+    return initializeFirestore(app, { localCache: memoryLocalCache({ garbageCollector: memoryLruGarbageCollector() }) });
+  } catch {
+    // Zaten açılmış (geliştirmede modül yeniden yüklenince).
+    return getFirestore(app);
+  }
+}
+
 const auth = firebaseApp ? getAuth(firebaseApp) : null;
-const db = firebaseApp ? getFirestore(firebaseApp) : null;
+const db = firebaseApp ? openFirestore(firebaseApp) : null;
 
 export { firebaseApp as app, auth, db };

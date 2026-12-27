@@ -1,56 +1,45 @@
-import { adminDb } from '@/lib/firebase-admin';
-import { GameError, ID_RE, noteQuota, quotaHot } from '@/lib/games/kule101/server';
+import { dropTable, GameError, gameDb, ID_RE, newTableId, quotaHot, saveTable, storedTables, tableRef } from '@/lib/games/live';
+import type { LivePacket } from '@/lib/games/live-types';
 import { fromDoc, toDoc } from './doc';
 import { applyAction, humanCount, publicView, redact, seatOf, settle, waitingTable } from './engine';
 import type { PokerAction, PokerMode, PokerState } from './types';
 
 /**
  * Poker masaları:
- *  - Tam durum (eller dahil) yalnızca `gameSecrets/poker__{roomId}__{tableId}` içinde durur.
- *  - Herkese açık belge `rooms/{roomId}/poker/{tableId}` içinde eller kapalıdır (-1).
+ *  - Tam durum (eller dahil) `gameSecrets/poker__{roomId}__{tableId}` içinde durur.
+ *  - Odadakilere yalnızca elleri kapalı (-1) görünüm gönderilir (`live.ts`).
  *  - Her hamle bir Firestore işlemi içinde uygulanır.
  */
 export { GameError, ID_RE };
 
 const MAX_TABLES = 8;
 
-function db() {
-  if (!adminDb) throw new GameError('Sunucu Firebase yapılandırması eksik.', 503);
-  return adminDb;
-}
-const pubCol = (roomId: string) => db().collection('rooms').doc(roomId).collection('poker');
-const secretRef = (roomId: string, tableId: string) => db().collection('gameSecrets').doc(`poker__${roomId}__${tableId}`);
+const refOf = (roomId: string, tableId: string) => tableRef('poker', roomId, tableId);
 
-function write(tx: FirebaseFirestore.Transaction, roomId: string, tableId: string, state: PokerState) {
-  tx.set(secretRef(roomId, tableId), toDoc(state));
-  tx.set(pubCol(roomId).doc(tableId), toDoc(redact(state)));
-}
-function remove(tx: FirebaseFirestore.Transaction, roomId: string, tableId: string) {
-  tx.delete(secretRef(roomId, tableId));
-  tx.delete(pubCol(roomId).doc(tableId));
-}
+/** Odadakilerin göreceği belge. */
+export const publicDoc = (data: FirebaseFirestore.DocumentData) => {
+  const state = fromDoc(data);
+  return state ? toDoc(redact(state)) : null;
+};
+
+const write = (tx: FirebaseFirestore.Transaction | FirebaseFirestore.WriteBatch, roomId: string, tableId: string, state: PokerState, prev?: FirebaseFirestore.DocumentData) =>
+  saveTable(tx, 'poker', roomId, tableId, toDoc(state), toDoc(redact(state)), prev);
 
 export async function createTable(roomId: string, userId: string, name: string) {
-  const snap = await pubCol(roomId).get();
   let active = 0;
-  for (const d of snap.docs) {
-    const st = fromDoc(d.data());
+  for (const { tableId, data } of await storedTables(roomId, 'poker')) {
+    const st = fromDoc(data);
     if (!st) continue;
     if (humanCount(st)) active++;
-    if (seatOf(st, userId) >= 0) {
-      const sec = await secretRef(roomId, d.id).get();
-      const full = sec.exists ? fromDoc(sec.data()) : null;
-      return { tableId: d.id, existing: true, state: publicView(full ?? st, userId) };
-    }
+    if (seatOf(st, userId) >= 0) return { tableId, existing: true, state: publicView(st, userId), packet: null };
   }
   if (active >= MAX_TABLES) throw new GameError('Bu odada çok fazla masa var. Bir masayı dağıt.');
-  const ref = pubCol(roomId).doc();
+  const tableId = newTableId();
   const state = waitingTable(userId, name);
-  const batch = db().batch();
-  batch.set(secretRef(roomId, ref.id), toDoc(state));
-  batch.set(ref, toDoc(redact(state)));
+  const batch = gameDb().batch();
+  const packet = write(batch, roomId, tableId, state);
   await batch.commit();
-  return { tableId: ref.id, existing: false, state: publicView(state, userId) };
+  return { tableId, existing: false, state: publicView(state, userId), packet };
 }
 
 const MODES: PokerMode[] = ['cash', 'tournament'];
@@ -86,8 +75,8 @@ function sanitize(raw: Record<string, unknown>, userId: string, name: string): P
 }
 
 export async function actOnTable(roomId: string, tableId: string, userId: string, name: string, raw: Record<string, unknown>) {
-  return db().runTransaction(async (tx) => {
-    const ssnap = await tx.get(secretRef(roomId, tableId));
+  return gameDb().runTransaction(async (tx) => {
+    const ssnap = await tx.get(refOf(roomId, tableId));
     const state = ssnap.exists ? fromDoc(ssnap.data()) : null;
     if (!state) throw new GameError('Masa bulunamadı.', 404);
     const action = sanitize(raw, userId, name);
@@ -98,81 +87,45 @@ export async function actOnTable(roomId: string, tableId: string, userId: string
     } catch (e) {
       throw new GameError(e instanceof Error ? e.message : 'Hamle uygulanamadı.');
     }
-    if (next.version === state.version) return { state: publicView(state, userId), advanced: false, serverNow: now };
+    if (next.version === state.version) return { state: publicView(state, userId), advanced: false, serverNow: now, packet: null };
     if (!humanCount(next)) {
-      remove(tx, roomId, tableId);
-      return { state: null, advanced: true, removed: true, serverNow: now };
+      const packet = dropTable(tx, 'poker', roomId, tableId, ssnap.data());
+      return { state: null, advanced: true, removed: true, serverNow: now, packet };
     }
-    write(tx, roomId, tableId, next);
-    return { state: publicView(next, userId), advanced: true, serverNow: now };
+    const packet = write(tx, roomId, tableId, next, ssnap.data());
+    return { state: publicView(next, userId), advanced: true, serverNow: now, packet };
   });
 }
 
 export async function viewTable(roomId: string, tableId: string, userId: string) {
   if (quotaHot()) throw new GameError('Sunucu biraz yoğun. Bir an sonra açılır.', 429);
-  const snap = await secretRef(roomId, tableId).get();
+  const snap = await refOf(roomId, tableId).get();
   const state = snap.exists ? fromDoc(snap.data()) : null;
   if (!state) throw new GameError('Masa bulunamadı.', 404);
   return publicView(state, userId);
 }
 
-export async function dissolveTable(roomId: string, tableId: string, userId: string) {
-  await db().runTransaction(async (tx) => {
-    const snap = await tx.get(secretRef(roomId, tableId));
+export async function dissolveTable(roomId: string, tableId: string, userId: string): Promise<LivePacket> {
+  return gameDb().runTransaction(async (tx) => {
+    const snap = await tx.get(refOf(roomId, tableId));
     const state = snap.exists ? fromDoc(snap.data()) : null;
-    if (!state) { tx.delete(pubCol(roomId).doc(tableId)); return; }
+    if (!state) return dropTable(tx, 'poker', roomId, tableId, snap.data());
     const seated = seatOf(state, userId) >= 0;
     if (state.hostId !== userId && !(seated && state.phase === 'finished')) throw new GameError('Masayı sadece kuran kaldırabilir.', 403);
-    remove(tx, roomId, tableId);
+    return dropTable(tx, 'poker', roomId, tableId, snap.data());
   });
 }
 
-const sweptAt = new Map<string, number>();
-
-function idleOk(data: FirebaseFirestore.DocumentData | undefined, updatedAt: number, now: number) {
-  const st = data ? fromDoc(data) : null;
-  if (!st) return false;
-  if (!humanCount(st)) return false;
-  if (st.phase === 'lobby') return now - updatedAt <= 15 * 60_000;
-  if (st.phase === 'finished') return now - updatedAt <= 90_000;
-  const due = st.phase === 'deal' || st.phase === 'handEnd' ? st.nextAt : (st.botAt || st.deadline);
-  if (!due) return false;
-  return now - due <= 15_000 && due - now > 300;
-}
-
-export async function sweepPoker(roomId: string) {
-  const now = Date.now();
-  if (quotaHot()) return;
-  if (now - (sweptAt.get(roomId) ?? 0) < 3_000) return;
-  sweptAt.set(roomId, now);
-  let snap;
-  try { snap = await pubCol(roomId).get(); } catch (err) { if (noteQuota(err)) return; throw err; }
-  for (const doc of snap.docs) {
-    if (quotaHot()) return;
-    if (idleOk(doc.data(), doc.updateTime?.toMillis() ?? 0, Date.now())) continue;
-    try {
-      await db().runTransaction(async (tx) => {
-        const sref = secretRef(roomId, doc.id);
-        const ss = await tx.get(sref);
-        const state = ss.exists ? fromDoc(ss.data()) : null;
-        if (!state) { tx.delete(pubCol(roomId).doc(doc.id)); if (ss.exists) tx.delete(sref); return; }
-        const result = settle(state, Date.now(), ss.updateTime?.toMillis() ?? 0);
-        if (result === 'keep') return;
-        if (result === 'drop') remove(tx, roomId, doc.id);
-        else write(tx, roomId, doc.id, result);
-      });
-    } catch (err) {
-      if (noteQuota(err)) return;
-      console.error('poker süpürülemedi', doc.id, err);
-    }
-  }
-}
-
-export async function deleteRoomPoker(roomId: string) {
-  const snap = await pubCol(roomId).select().get();
-  if (snap.empty) return 0;
-  const batch = db().batch();
-  for (const d of snap.docs) { batch.delete(d.ref); batch.delete(secretRef(roomId, d.id)); }
-  await batch.commit();
-  return snap.size;
+/** Zamanı gelen masayı ilerletir. Dönen paket her durumda masanın son halidir. */
+export async function sweepTable(roomId: string, tableId: string): Promise<{ packet: LivePacket; changed: boolean }> {
+  return gameDb().runTransaction(async (tx) => {
+    const snap = await tx.get(refOf(roomId, tableId));
+    const data = snap.data();
+    const state = data ? fromDoc(data) : null;
+    if (!state) return { packet: dropTable(tx, 'poker', roomId, tableId, data), changed: true };
+    const result = settle(state, Date.now(), snap.updateTime?.toMillis() ?? 0);
+    if (result === 'keep') return { packet: { game: 'poker' as const, tableId, rev: Number(data?.rev) || 0, doc: toDoc(redact(state)) }, changed: false };
+    if (result === 'drop') return { packet: dropTable(tx, 'poker', roomId, tableId, data), changed: true };
+    return { packet: write(tx, roomId, tableId, result, data), changed: true };
+  });
 }

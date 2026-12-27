@@ -6,8 +6,13 @@ import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import type { InnerGarden, Room, RoomPresence, Tower, TowerMember } from '@/types';
 
-/** Nabız 20 sn; 3 kaçırılmış atım + pay için pencere. */
-export const PRESENCE_LIVE_WINDOW_MS = 90_000;
+/**
+ * Oda nabzı. Her atım kuledeki herkese bir okuma yazar; bu yüzden seyrektir.
+ * Odadan düşen kişiyi pencere dolmadan, odada kalanlar siler (LiveKitSession).
+ */
+export const PRESENCE_HEARTBEAT_MS = 120_000;
+/** İki kaçırılmış atım + pay. */
+export const PRESENCE_LIVE_WINDOW_MS = 300_000;
 
 export function lastSeenMillis(lastSeen: unknown): number | null {
   if (lastSeen == null) return null;
@@ -40,9 +45,8 @@ interface TowerData {
   tower: Tower | null;
   rooms: Room[];
   gardens: InnerGarden[];
-  /** Yalnızca canlı (son 45 sn içinde nabız atmış) presence kayıtları. */
+  /** Yalnızca canlı (son 5 dk içinde nabız atmış) presence kayıtları. */
   roomPresences: RoomPresence[];
-  towerMembers: TowerMember[];
   userMember: TowerMember | null;
   loading: boolean;
 }
@@ -52,7 +56,6 @@ const EMPTY: TowerData = {
   rooms: [],
   gardens: [],
   roomPresences: [],
-  towerMembers: [],
   userMember: null,
   loading: false,
 };
@@ -68,7 +71,6 @@ export function useTowerData(towerId: string | null | undefined): TowerData {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [gardens, setGardens] = useState<InnerGarden[]>([]);
   const [roomPresences, setRoomPresences] = useState<RoomPresence[]>([]);
-  const [towerMembers, setTowerMembers] = useState<TowerMember[]>([]);
   const [userMember, setUserMember] = useState<TowerMember | null>(null);
   const [loading, setLoading] = useState(!!towerId);
   const rawPresences = useRef<RoomPresence[]>([]);
@@ -85,7 +87,6 @@ export function useTowerData(towerId: string | null | undefined): TowerData {
     setRooms([]);
     setGardens([]);
     setRoomPresences([]);
-    setTowerMembers([]);
     setLoading(!!towerId);
   }
 
@@ -140,17 +141,11 @@ export function useTowerData(towerId: string | null | undefined): TowerData {
       setRoomPresences(filterLive(rawPresences.current));
     }, 15_000);
 
-    const unsubMembers = onSnapshot(
-      query(collection(db, 'towerMembers'), where('towerId', '==', towerId)),
-      (snap) => setTowerMembers(snap.docs.map((d) => ({ id: d.id, ...d.data() } as TowerMember)))
-    );
-
     return () => {
       unsubTower();
       unsubRooms();
       unsubGardens();
       unsubPresences();
-      unsubMembers();
       clearInterval(presenceTick);
       rawPresences.current = [];
     };
@@ -166,5 +161,5 @@ export function useTowerData(towerId: string | null | undefined): TowerData {
 
   if (!towerId) return EMPTY;
 
-  return { tower, rooms, gardens, roomPresences, towerMembers, userMember, loading };
+  return { tower, rooms, gardens, roomPresences, userMember, loading };
 }

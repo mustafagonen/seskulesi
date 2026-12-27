@@ -1,86 +1,121 @@
-import { adminDb } from '@/lib/firebase-admin';
 import { isSuper } from '@/lib/roles';
 import { loadSuperCommanders } from '@/lib/system-settings';
+import { dropTable, GameError, gameDb, ID_RE, newTableId, noteQuota, quotaHot, saveTable, storedTables, tableRef } from '@/lib/games/live';
+import type { LivePacket } from '@/lib/games/live-types';
 import { settle, tick } from './bot';
-import { applyAction, matchOver, publicView, redact, seatOf, waitingTable } from './engine';
+import { applyAction, publicView, redact, seatOf, waitingTable } from './engine';
 import { fromGameDoc, toGameDoc, type GameKey } from './persist';
 import type { Tile } from './tiles';
 import type { Kule101Action, Kule101State } from './types';
 
 /**
  * Sunucu otoriteli masa yönetimi.
- *  - Tam durum (eller + yer) sadece `gameSecrets` koleksiyonunda durur.
- *  - Herkese açık belge `rooms/{roomId}/minigames/{tableId}` içinde eller ve yer gizlidir.
+ *  - Tam durum (eller + yer) `gameSecrets` koleksiyonunda durur.
+ *  - Odadakilere yalnızca elleri ve yeri kapalı görünüm gönderilir (`live.ts`).
  *  - Her hamle bir Firestore işlemi (transaction) içinde uygulanır; böylece iki hamle
  *    aynı anda gelse bile biri diğerinin üstüne yazamaz.
  */
 
 const MAX_TABLES = 8;
 
-export class GameError extends Error {
-  status: number;
-  constructor(message: string, status = 400) {
-    super(message);
-    this.status = status;
-  }
-}
-
-function db() {
-  if (!adminDb) throw new GameError('Sunucu Firebase yapılandırması eksik.', 503);
-  return adminDb;
-}
+export { GameError, ID_RE, noteQuota, quotaHot };
 
 export const GAME_KEYS: GameKey[] = ['kule101', 'okeyplus'];
-const COLLECTION: Record<GameKey, string> = { kule101: 'minigames', okeyplus: 'okeytables' };
 
-const pubCol = (game: GameKey, roomId: string) => db().collection('rooms').doc(roomId).collection(COLLECTION[game]);
-const secretRef = (game: GameKey, roomId: string, tableId: string) => (
-  db().collection('gameSecrets').doc(`${game}__${roomId}__${tableId}`)
-);
+type Data = FirebaseFirestore.DocumentData;
 
-export const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
-
-function parseSecret(game: GameKey, data: FirebaseFirestore.DocumentData | undefined): Kule101State | null {
-  return data ? fromGameDoc(data, game) : null;
+/**
+ * Her koltuğun eli en son hangi sürümde değişti? Oyuncu, eli değişmediyse
+ * sunucudan yeniden istemez; her hamlede bir okuma tasarruf edilir.
+ */
+function handVersions(state: Kule101State, before?: Kule101State | null, prev?: Data): number[] {
+  const old = Array.isArray(prev?.handVer) ? (prev.handVer as number[]) : [];
+  return state.hands.map((hand, i) => (
+    before && old[i] !== undefined && JSON.stringify(before.hands[i]) === JSON.stringify(hand) ? old[i] : state.version
+  ));
 }
 
-async function writeBoth(
-  tx: FirebaseFirestore.Transaction,
+function openDoc(state: Kule101State, game: GameKey, handVer: number[]) {
+  return { ...toGameDoc(redact(state), game), handVer };
+}
+
+/** Odadakilerin göreceği belge. */
+export function publicDoc(game: GameKey, data: Data) {
+  const state = fromGameDoc(data, game);
+  return state ? openDoc(state, game, Array.isArray(data.handVer) ? data.handVer : handVersions(state)) : null;
+}
+
+/**
+ * Oynanan masayı oda geçmişine işler. Eskiden odadaki her istemci dakikada bir okuyup
+ * yazıyordu; şimdi yalnızca evre değişince, hamleyle aynı işlemde tek yazma yapılır.
+ */
+function notePlay(
+  tx: FirebaseFirestore.Transaction | FirebaseFirestore.WriteBatch,
+  roomId: string,
+  tableId: string,
+  before: Kule101State | null | undefined,
+  after: Kule101State | null,
+) {
+  const was = before?.phase ?? 'lobby';
+  const is = after?.phase ?? (was === 'lobby' ? 'lobby' : 'finished');
+  if (was === is || is === 'lobby') return;
+  const state = after ?? before!;
+  const now = Date.now();
+  const humans = state.seats.filter((s) => s.type === 'human');
+  const host = state.seats.find((s) => s.userId === state.hostId);
+  const key = `${roomId}_${tableId}`;
+  (tx as FirebaseFirestore.WriteBatch).set(gameDb().collection('roomPlays').doc(key), {
+    id: key,
+    roomId,
+    tableId,
+    game: '101Kule',
+    phase: is,
+    updatedAt: now,
+    endedAt: is === 'playing' ? null : now,
+    ...(was === 'lobby' ? { startedAt: now } : {}),
+    ...(humans.length ? { hostName: host?.name || humans[0].name || 'Masa', players: humans.map((s) => ({ userId: s.userId, name: s.name })) } : {}),
+  }, { merge: true });
+}
+
+/** Masayı kaldırır; yarım kalan oyun geçmişte bitmiş görünür. */
+function drop(tx: FirebaseFirestore.Transaction | FirebaseFirestore.WriteBatch, game: GameKey, roomId: string, tableId: string, state?: Kule101State | null, prev?: Data) {
+  notePlay(tx, roomId, tableId, state, null);
+  return dropTable(tx, game, roomId, tableId, prev);
+}
+
+/** Toplu kapatma: masayı ve geçmiş kaydını aynı yazmada bitirir. */
+export const closeStored = (tx: FirebaseFirestore.WriteBatch, game: GameKey, roomId: string, tableId: string, data: Data) =>
+  drop(tx, game, roomId, tableId, fromGameDoc(data, game), data);
+
+function write(
+  tx: FirebaseFirestore.Transaction | FirebaseFirestore.WriteBatch,
   game: GameKey,
   roomId: string,
   tableId: string,
   state: Kule101State,
-) {
-  tx.set(secretRef(game, roomId, tableId), toGameDoc(state, game));
-  tx.set(pubCol(game, roomId).doc(tableId), toGameDoc(redact(state), game));
-}
-
-function deleteBoth(tx: FirebaseFirestore.Transaction, game: GameKey, roomId: string, tableId: string) {
-  tx.delete(secretRef(game, roomId, tableId));
-  tx.delete(pubCol(game, roomId).doc(tableId));
+  before?: Kule101State | null,
+  prev?: Data,
+): LivePacket {
+  const handVer = handVersions(state, before, prev);
+  notePlay(tx, roomId, tableId, before, state);
+  return saveTable(tx, game, roomId, tableId, { ...toGameDoc(state, game), handVer }, openDoc(state, game, handVer), prev);
 }
 
 export async function createTable(game: GameKey, roomId: string, userId: string, name: string) {
-  const snap = await pubCol(game, roomId).get();
-  let seated: { id: string; state: Kule101State } | null = null;
   let active = 0;
-  for (const d of snap.docs) {
-    const st = fromGameDoc(d.data(), game);
+  for (const { tableId, data } of await storedTables(roomId, game)) {
+    const st = fromGameDoc(data, game);
     if (!st) continue;
     if (st.seats.some((s) => s.type === 'human')) active += 1;
-    if (!seated && st.seats.some((s) => s.type === 'human' && s.userId === userId)) {
-      seated = { id: d.id, state: st };
-    }
+    if (seatOf(st, userId) >= 0) return { tableId, existing: true, state: publicView(st, userId), packet: null };
   }
-  if (seated) return { tableId: seated.id, existing: true, state: seated.state };
   if (active >= MAX_TABLES) throw new GameError('Bu odada çok fazla masa var. Bir masayı dağıt.');
-  const ref = pubCol(game, roomId).doc();
+  const tableId = newTableId();
   const state = waitingTable(userId, name);
-  const batch = db().batch();
-  batch.set(secretRef(game, roomId, ref.id), toGameDoc(state, game));
-  batch.set(ref, toGameDoc(redact(state), game));
+  const batch = gameDb().batch();
+  const packet = write(batch, game, roomId, tableId, state);
   await batch.commit();
-  return { tableId: ref.id, existing: false, state };
+  return { tableId, existing: false, state, packet };
 }
 
 function hasHuman(state: Kule101State) {
@@ -169,6 +204,7 @@ export interface ActResult {
   advanced: boolean;
   removed?: boolean;
   serverNow: number;
+  packet: LivePacket | null;
 }
 
 export async function actOnTable(
@@ -179,15 +215,10 @@ export async function actOnTable(
   name: string,
   rawAction: Record<string, unknown>,
 ): Promise<ActResult> {
-  return db().runTransaction(async (tx) => {
-    const sref = secretRef(game, roomId, tableId);
-    const [ssnap, psnap] = await Promise.all([tx.get(sref), tx.get(pubCol(game, roomId).doc(tableId))]);
-    let state = ssnap.exists ? parseSecret(game, ssnap.data()) : null;
-    if (!state && psnap.exists) {
-      // Eski biçimde (eller açık) kalmış masayı sunucu durumuna al.
-      const legacy = fromGameDoc(psnap.data(), game);
-      if (legacy && legacy.hands.every((h) => h.every((t) => t.n > 0 || t.fake))) state = legacy;
-    }
+  return gameDb().runTransaction(async (tx) => {
+    const snap = await tx.get(tableRef(game, roomId, tableId));
+    const data = snap.data();
+    const state = data ? fromGameDoc(data, game) : null;
     if (!state) throw new GameError('Masa bulunamadı.', 404);
 
     const action = sanitize(rawAction, state, userId, name);
@@ -206,148 +237,54 @@ export async function actOnTable(
     }
 
     if (next.version === state.version) {
-      return { state: publicView(state, userId), advanced: false, serverNow: now };
+      return { state: publicView(state, userId), advanced: false, serverNow: now, packet: null };
     }
     if (!hasHuman(next)) {
-      deleteBoth(tx, game, roomId, tableId);
-      return { state: null, advanced: true, removed: true, serverNow: now };
+      const packet = drop(tx, game, roomId, tableId, state, data);
+      return { state: null, advanced: true, removed: true, serverNow: now, packet };
     }
-    await writeBoth(tx, game, roomId, tableId, next);
-    return { state: publicView(next, userId), advanced: true, serverNow: now };
+    const packet = write(tx, game, roomId, tableId, next, state, data);
+    return { state: publicView(next, userId), advanced: true, serverNow: now, packet };
   });
 }
 
-let quotaUntil = 0;
-
-export function quotaHot() {
-  return Date.now() < quotaUntil;
-}
-
-export function noteQuota(err: unknown) {
-  const code = (err as { code?: number })?.code;
-  const msg = err instanceof Error ? err.message : String(err ?? '');
-  if (code === 8 || /quota exceeded/i.test(msg)) {
-    quotaUntil = Date.now() + 90_000;
-    return true;
-  }
-  return false;
-}
-
-async function loadSecret(game: GameKey, roomId: string, tableId: string) {
-  if (quotaHot()) throw new GameError('Sunucu biraz yoğun. El az sonra açılır.', 429);
-  const keys = [game, ...GAME_KEYS.filter((key) => key !== game)];
-  for (const key of keys) {
-    try {
-      const snap = await secretRef(key, roomId, tableId).get();
-      const state = snap.exists ? parseSecret(key, snap.data()) : null;
-      if (state) return state;
-    } catch (err) {
-      if (noteQuota(err)) throw new GameError('Sunucu biraz yoğun. El az sonra açılır.', 429);
-      throw err;
-    }
-  }
-  return null;
-}
-
 export async function viewTable(game: GameKey, roomId: string, tableId: string, userId: string, also: string[] = []) {
-  const state = await loadSecret(game, roomId, tableId);
+  if (quotaHot()) throw new GameError('Sunucu biraz yoğun. El az sonra açılır.', 429);
+  const data = (await tableRef(game, roomId, tableId).get()).data();
+  const state = data ? fromGameDoc(data, game) : null;
   if (!state) throw new GameError('Masa bulunamadı.', 404);
   const ids = [userId, ...also].filter((id, i, all) => id && all.indexOf(id) === i);
   const who = ids.find((id) => seatOf(state, id) >= 0) || userId;
   return publicView(state, who);
 }
 
-const sweptAt = new Map<string, number>();
-const LOBBY_IDLE_MS = 15 * 60_000;
-const FINISHED_IDLE_MS = 25_000;
-const MATCH_OVER_IDLE_MS = 90_000;
-const LATE_MS = 20_000;
-
-/** Açık belgeden: işlem açmadan bu masanın süpürülmesi gerekmiyor. */
-function publicIdle(data: FirebaseFirestore.DocumentData | undefined, updatedAt: number, now: number) {
-  const state = data ? fromGameDoc(data) : null;
-  if (!state) return false;
-  const human = state.seats.some((s) => s.type === 'human');
-  if (state.phase === 'lobby') return human && now - updatedAt <= LOBBY_IDLE_MS;
-  if (state.phase === 'finished') return now - updatedAt < (matchOver(state) ? MATCH_OVER_IDLE_MS : FINISHED_IDLE_MS);
-  if (state.phase !== 'playing') return false;
-  if (!human) return false;
-  const deadline = state.turnDeadline || updatedAt;
-  if (now - deadline > LATE_MS) return false;
-  return deadline - now > 300;
-}
-
-/** Süresi dolan masaları ilerletir. Aynı oda birkaç saniyede bir, ve yalnız işi olan masa okunur. */
-export async function sweepTables(roomId: string, games: GameKey[] = GAME_KEYS) {
-  const now = Date.now();
-  if (quotaHot() || games.length === 0) return;
-  if (now - (sweptAt.get(roomId) ?? 0) < 3_000) return;
-  sweptAt.set(roomId, now);
-  for (const game of games) {
-    let snap;
-    try {
-      snap = await pubCol(game, roomId).get();
-    } catch (err) {
-      if (noteQuota(err)) return;
-      throw err;
-    }
-    for (const doc of snap.docs) {
-      if (quotaHot()) return;
-      if (publicIdle(doc.data(), doc.updateTime?.toMillis() ?? 0, Date.now())) continue;
-      try {
-        await db().runTransaction(async (tx) => {
-          const sref = secretRef(game, roomId, doc.id);
-          const pub = pubCol(game, roomId).doc(doc.id);
-          const [ss, ps] = await Promise.all([tx.get(sref), tx.get(pub)]);
-          const state = ss.exists ? parseSecret(game, ss.data()) : null;
-          if (!state) {
-            if (ps.exists) tx.delete(pub);
-            if (ss.exists) tx.delete(sref);
-            return;
-          }
-          const updatedAt = (ss.exists ? ss.updateTime : ps.updateTime)?.toMillis() ?? 0;
-          const result = settle(state, Date.now(), updatedAt);
-          if (result === 'keep') return;
-          if (result === 'drop') deleteBoth(tx, game, roomId, doc.id);
-          else writeBoth(tx, game, roomId, doc.id, result);
-        });
-      } catch (err) {
-        if (noteQuota(err)) return;
-        console.error('masa süpürülemedi', doc.id, err);
-      }
-    }
-  }
-}
-
-export async function deleteRoomTables(roomId: string) {
-  const batch = db().batch();
-  let n = 0;
-  for (const game of GAME_KEYS) {
-    const snap = await pubCol(game, roomId).select().get();
-    for (const doc of snap.docs) {
-      batch.delete(doc.ref);
-      batch.delete(secretRef(game, roomId, doc.id));
-      n += 1;
-    }
-  }
-  if (n) await batch.commit();
-  return n;
+/** Zamanı gelen masayı ilerletir. Dönen paket her durumda masanın son halidir. */
+export async function sweepTable(game: GameKey, roomId: string, tableId: string): Promise<{ packet: LivePacket; changed: boolean }> {
+  return gameDb().runTransaction(async (tx) => {
+    const snap = await tx.get(tableRef(game, roomId, tableId));
+    const data = snap.data();
+    const state = data ? fromGameDoc(data, game) : null;
+    if (!data || !state) return { packet: drop(tx, game, roomId, tableId, state, data), changed: true };
+    const result = settle(state, Date.now(), snap.updateTime?.toMillis() ?? 0);
+    if (result === 'keep') return { packet: { game, tableId, rev: Number(data.rev) || 0, doc: publicDoc(game, data) }, changed: false };
+    if (result === 'drop') return { packet: drop(tx, game, roomId, tableId, state, data), changed: true };
+    return { packet: write(tx, game, roomId, tableId, result, state, data), changed: true };
+  });
 }
 
 /** Masayı kaldırır: kuran her zaman, el bitmişse masadaki herkes. */
-export async function dissolveTable(game: GameKey, roomId: string, tableId: string, userId: string) {
-  await db().runTransaction(async (tx) => {
-    const ssnap = await tx.get(secretRef(game, roomId, tableId));
-    const state = ssnap.exists ? parseSecret(game, ssnap.data()) : null;
-    if (!state) {
-      tx.delete(pubCol(game, roomId).doc(tableId));
-      return;
+export async function dissolveTable(game: GameKey, roomId: string, tableId: string, userId: string): Promise<LivePacket> {
+  return gameDb().runTransaction(async (tx) => {
+    const snap = await tx.get(tableRef(game, roomId, tableId));
+    const data = snap.data();
+    const state = data ? fromGameDoc(data, game) : null;
+    if (state) {
+      const seated = seatOf(state, userId) >= 0;
+      if (state.hostId !== userId && !(seated && state.phase === 'finished')) {
+        throw new GameError('Masayı sadece kuran kaldırabilir.', 403);
+      }
     }
-    const seated = seatOf(state, userId) >= 0;
-    if (state.hostId !== userId && !(seated && state.phase === 'finished')) {
-      throw new GameError('Masayı sadece kuran kaldırabilir.', 403);
-    }
-    deleteBoth(tx, game, roomId, tableId);
+    return drop(tx, game, roomId, tableId, state, data);
   });
 }
 
@@ -361,12 +298,12 @@ export async function canClearGames(userId: string, email: string | null | undef
   await loadSuperCommanders();
   let ok = isSuper(email);
   if (!ok && userId) {
-    const room = await db().collection('rooms').doc(roomId).get();
+    const room = await gameDb().collection('rooms').doc(roomId).get();
     const towerId = room.data()?.towerId as string | undefined;
     const ids = [userId, email || ''].filter(Boolean);
     if (towerId) {
       for (const id of ids) {
-        const member = await db().collection('towerMembers').doc(`${towerId}_${id}`).get();
+        const member = await gameDb().collection('towerMembers').doc(`${towerId}_${id}`).get();
         const role = member.data()?.role as string | undefined;
         if (role === 'commander' || role === 'founder' || role === 'general') { ok = true; break; }
       }

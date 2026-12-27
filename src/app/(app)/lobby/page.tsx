@@ -1,9 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import {
-  collection, onSnapshot, query, orderBy, where, addDoc, serverTimestamp
-} from 'firebase/firestore';
+import { collection, onSnapshot, query, orderBy, where, addDoc, serverTimestamp, getCountFromServer, getDocs, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import type { Tower } from '@/types';
 import { useSession } from 'next-auth/react';
@@ -315,47 +313,35 @@ function TowerCard({ tower, index, onContextMenu }: { tower: Tower; index: numbe
   }, [tower.id]);
 
   useEffect(() => {
-    // Kendi kendini iyileştirme: Oda ve Üye sayılarını düzelt.
-    let cancelled = false;
-    const healCount = async () => {
-      if (cancelled || !db) return;
+    // Oda ve üye sayacı kaymışsa düzelt. Eskiden her lobi ziyaretinde bütün odalar ve
+    // üyeler okunuyordu; şimdi yalnızca sayılır (sayım başına 1 okuma) ve günde bir kez.
+    if (!db) return;
+    const firestore = db;
+    const stampKey = `kule-sayim:${tower.id}`;
+    const day = 24 * 60 * 60 * 1000;
+    try {
+      if (Date.now() - Number(localStorage.getItem(stampKey) || 0) < day) return;
+    } catch { return; }
+    const timer = setTimeout(async () => {
       try {
-        const { collection, query, where, getDocs, updateDoc } = await import('firebase/firestore');
-
-        // Oda ve üye sayılarını paralel oku
-        const [snapRooms, snapMembers] = await Promise.all([
-          getDocs(query(collection(db, 'rooms'), where('towerId', '==', tower.id))),
-          getDocs(query(collection(db, 'towerMembers'), where('towerId', '==', tower.id))),
+        localStorage.setItem(stampKey, String(Date.now()));
+        const ofTower = (name: string) => query(collection(firestore, name), where('towerId', '==', tower.id));
+        const [roomsAgg, membersAgg] = await Promise.all([
+          getCountFromServer(ofTower('rooms')),
+          getCountFromServer(ofTower('towerMembers')),
         ]);
-        if (cancelled) return;
-        const actualRoomCount = snapRooms.size;
-        const actualMemberCount = snapMembers.size;
-        
-        const needsRoomHeal = tower.roomCount !== actualRoomCount;
-        const needsMemberHeal = (tower.memberCount || 0) !== actualMemberCount;
-
-        if (needsRoomHeal || needsMemberHeal) {
-          // Kuleyi 'id' alanına göre bul (Doküman ID'si farklı olabilir)
-          const qTower = query(collection(db, 'towers'), where('id', '==', tower.id));
-          const towerSnap = await getDocs(qTower);
-          
-          if (!towerSnap.empty) {
-            console.log(`Heal stats for ${tower.name}: Rooms ${tower.roomCount}->${actualRoomCount}, Members ${tower.memberCount}->${actualMemberCount}`);
-            await updateDoc(towerSnap.docs[0].ref, { 
-              roomCount: actualRoomCount,
-              memberCount: actualMemberCount
-            });
-          }
-        }
+        const roomCount = roomsAgg.data().count;
+        const memberCount = membersAgg.data().count;
+        if (tower.roomCount === roomCount && (tower.memberCount || 0) === memberCount) return;
+        // Belge kimliği `id` alanından farklı olabilir
+        const towerSnap = await getDocs(query(collection(firestore, 'towers'), where('id', '==', tower.id)));
+        if (!towerSnap.empty) await updateDoc(towerSnap.docs[0].ref, { roomCount, memberCount });
       } catch (err) {
-        console.warn('İstatistik iyileştirme hatası:', err);
+        console.warn('Kule sayacı düzeltilemedi:', err);
       }
-    };
-
-    // İlk boyama ve canlı dinleyicilerle yarışmasın: kısa bir gecikmeyle başla
-    const timer = setTimeout(healCount, 1500);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [tower.id, tower.roomCount, tower.memberCount, tower.name]);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [tower.id, tower.roomCount, tower.memberCount]);
 
   const handleJoin = async (e: React.MouseEvent) => {
     e.preventDefault();

@@ -127,7 +127,15 @@ export function TowerProvider({ children }: { children: React.ReactNode }) {
 
       const { doc: fDoc, setDoc, updateDoc, increment, serverTimestamp: fTimestamp, query: fQuery, where: fWhere, getDocs: fGetDocs, collection: fCollection } = await import('firebase/firestore');
       const memberId = `${towerId}_${userId}`;
-      
+
+      // Liste henüz gelmemiş ya da kişi 10'dan çok kulede olabilir: var olan üyeliğin
+      // rolü 'cadet'e düşmesin, üye sayısı ikinci kez artmasın.
+      const { getDoc } = await import('firebase/firestore');
+      if ((await getDoc(fDoc(db, 'towerMembers', memberId))).exists()) {
+        setActiveTowerId(towerId);
+        return;
+      }
+
       await setDoc(fDoc(db, 'towerMembers', memberId), {
         id: memberId,
         towerId,
