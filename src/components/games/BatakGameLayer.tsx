@@ -6,12 +6,13 @@ import { toast } from 'sonner';
 import type { useBatakGame } from '@/hooks/useBatakGame';
 import { seatOf } from '@/lib/games/batak/engine';
 import type { BatakMode, BatakState } from '@/lib/games/batak/types';
+import { Bulbs, CasinoLoader, Dealer, PlayMoney } from './cards/Casino';
 import dynamic from 'next/dynamic';
 
 /** three.js masası yalnızca bir masa açılınca indirilir; oda sayfası hafif kalır. */
 const BatakTable = dynamic(() => import('./batak/BatakTable').then((m) => m.BatakTable), {
   ssr: false,
-  loading: () => <div className="bk-table bk-loading"><span className="bk-spin" />Masa hazırlanıyor…</div>,
+  loading: () => <CasinoLoader game="batak" text="Masa hazırlanıyor…" boot />,
 });
 
 type Game = ReturnType<typeof useBatakGame>;
@@ -31,7 +32,7 @@ function ModePick({ mode, onMode }: { mode: BatakMode; onMode: (m: BatakMode) =>
       <button type="button" className={mode === 'team' ? 'on' : ''} onClick={() => onMode('team')}>
         <span className="bk-mode-ico">♥♣</span>
         <b>Eşli</b>
-        <small>Karşılıklı oturanlar ortak. Ortağınla birlikte ihaleyi tutturun.</small>
+        <small>Karşılıklı oturanlar ortak. Koz belli olunca ihaleyi alanın ortağı elini açar; iki eli de ihaleyi alan oynar.</small>
       </button>
     </div>
   );
@@ -56,10 +57,10 @@ function phaseText(s: BatakState) {
   return `${s.round}/${s.totalRounds}. el`;
 }
 
-export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
+export function BatakGameLayer({ game, open, onLeave, onDissolve }: { game: Game; open: boolean; onLeave: () => void; onDissolve: () => void }) {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
-  const { tables, table, tableId, selectTable, dispatch, createTable, dissolve, now } = game;
+  const { tables, table, tableId, selectTable, dispatch, createTable, now } = game;
   const [mode, setMode] = useState<BatakMode>('single');
   const [rounds, setRounds] = useState(5);
   const [busy, setBusy] = useState('');
@@ -105,16 +106,6 @@ export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
     await dispatch({ type: 'begin', mode, rounds, fillBots: true });
   });
 
-  const leave = async () => {
-    if (!table) return;
-    const host = table.hostId === userId;
-    const humans = table.seats.filter((s) => s.type === 'human').length;
-    try {
-      if ((table.phase === 'lobby' && host && humans === 1) || (table.phase === 'finished' && humans === 1 && mySeat >= 0)) await dissolve();
-      else { if (mySeat >= 0) await dispatch({ type: 'leave' }); selectTable(null); }
-    } catch { selectTable(null); }
-  };
-
   const takeSeat = (seat: number) => act({ type: 'sit', seat });
 
   const sitAt = (id: string, seat: number) => withBusy('Koltuğa oturuluyor', async () => {
@@ -135,10 +126,13 @@ export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
           </header>
           <div className="bk-home">
             <section className="bk-hero">
-              <div className="bk-hero-cards" aria-hidden>
-                <span className="c1">A<i>♠</i></span><span className="c2">K<i>♥</i></span><span className="c3">Q<i>♦</i></span>
+              <Bulbs />
+              <div className="bk-hero-dealer" aria-hidden>
+                <Dealer game="batak" sizes="340px" />
+                <div className="bk-hero-cards"><span className="c1">A<i>♠</i></span><span className="c2 red">K<i>♥</i></span><span className="c3 red">Q<i>♦</i></span></div>
               </div>
-              <h2>Yeşil çuhaya otur</h2>
+              <span className="bk-kicker">VIP batak salonu</span>
+              <h2>Kartlar dağıtılıyor, koltuğuna geç</h2>
               <p>Boş koltuklara bot oturur. Odadan biri gelince bir botun yerine geçip kaldığı yerden devam eder.</p>
               <ModePick mode={mode} onMode={setMode} />
               <RoundsPick rounds={rounds} onRounds={setRounds} />
@@ -146,6 +140,7 @@ export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
                 <button type="button" className="bk-cta" disabled={!!busy} onClick={quick}>{busy === 'Masa kuruluyor' ? 'Masa kuruluyor…' : 'Botlarla hemen başla'}</button>
                 <button type="button" className="bk-cta ghost" disabled={!!busy} onClick={() => withBusy('Masa kuruluyor', createTable)}>Arkadaşlarla masa kur</button>
               </div>
+              <PlayMoney />
             </section>
 
             <section className="bk-list-card">
@@ -200,7 +195,7 @@ export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
           active={open}
           onAction={act}
           onBack={() => selectTable(null)}
-          onLeave={leave}
+          onLeave={onLeave}
           onTakeSeat={takeSeat}
           lobby={table.phase === 'lobby' ? (
             <Lobby
@@ -212,19 +207,20 @@ export function BatakGameLayer({ game, open }: { game: Game; open: boolean }) {
               onRounds={setRounds}
               onStart={() => act({ type: 'begin', mode, rounds, fillBots: true })}
               onSit={() => act({ type: 'sit' })}
-              onLeave={leave}
+              onLeave={onLeave}
+              onDissolve={onDissolve}
             />
           ) : null}
         />
       )}
-      {busy && <div className="bk-busy"><span className="bk-spin" />{busy}…</div>}
+      {busy && <CasinoLoader game="batak" text={`${busy}…`} />}
     </div>
   );
 }
 
-function Lobby({ s, userId, mode, rounds, onMode, onRounds, onStart, onSit, onLeave }: {
+function Lobby({ s, userId, mode, rounds, onMode, onRounds, onStart, onSit, onLeave, onDissolve }: {
   s: BatakState; userId: string; mode: BatakMode; rounds: number;
-  onMode: (m: BatakMode) => void; onRounds: (n: number) => void; onStart: () => void; onSit: () => void; onLeave: () => void;
+  onMode: (m: BatakMode) => void; onRounds: (n: number) => void; onStart: () => void; onSit: () => void; onLeave: () => void; onDissolve: () => void;
 }) {
   const host = s.hostId === userId;
   const seated = seatOf(s, userId) >= 0;
@@ -240,14 +236,14 @@ function Lobby({ s, userId, mode, rounds, onMode, onRounds, onStart, onSit, onLe
           <p className="bk-note">Eşli oyunda karşılıklı koltuklar ortaktır.</p>
           <div className="bk-actions">
             <button type="button" className="bk-cta" onClick={onStart}>{empty ? 'Boşlara bot koy ve başla' : 'Oyunu başlat'}</button>
-            <button type="button" className="bk-cta ghost" onClick={onLeave}>Masayı kapat</button>
+            <button type="button" className="bk-cta ghost" onClick={onDissolve}>Masayı dağıt</button>
           </div>
         </>
       ) : (
         <div className="bk-actions">
           <span className="bk-note">Oyunu masayı kuran başlatır.</span>
           {!seated && empty > 0 && <button type="button" className="bk-cta" onClick={onSit}>Masaya otur</button>}
-          <button type="button" className="bk-cta ghost" onClick={onLeave}>Ayrıl</button>
+          <button type="button" className="bk-cta ghost" onClick={onLeave}>{seated ? 'Masadan kalk' : 'Listeye dön'}</button>
         </div>
       )}
     </div>

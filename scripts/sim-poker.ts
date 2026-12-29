@@ -3,7 +3,9 @@ import { applyAction, buildPots, canAct, options, tick, waitingTable } from '../
 import { bestHand, bestScore, catOf, equityKnown, handName } from '../src/lib/games/poker/hand';
 import type { PokerState } from '../src/lib/games/poker/types';
 
-let seed = 11;
+/** 160 oyun birbirinden bağımsızdır: SIM_PART=3/10 onda birini (3. dilimi) oynatır, dilimler aynı anda koşabilir. */
+const [PART, PARTS] = (process.env.SIM_PART ?? '0/1').split('/').map(Number);
+let seed = 11 + PART * 7919;
 const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 const fails: string[] = [];
 const fail = (m: string) => { if (fails.length < 40) fails.push(m); };
@@ -95,6 +97,7 @@ function checkCards(s: PokerState, tag: string) {
 function chips(s: PokerState) { return s.seats.reduce((a, x) => a + x.stack, 0) + s.pot + s.bets.reduce((a, b) => a + b, 0); }
 
 for (let g = 0; g < 160; g++) {
+  if (Math.floor(g / 10) % PARTS !== PART) continue; // her dilimde bütün mod ve masa boyları bulunur
   const mode = g % 2 ? 'tournament' : 'cash';
   const size = 2 + (g % 5);
   let now = 1_000;

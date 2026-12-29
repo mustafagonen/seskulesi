@@ -370,7 +370,6 @@ export function OkeyTable({
   userName,
   onAction,
   onNewTable,
-  onDissolve,
   busy = false,
   stale = false,
 }: {
@@ -379,7 +378,6 @@ export function OkeyTable({
   userName: string;
   onAction: (action: OkeyPlusAction) => Promise<unknown> | void;
   onNewTable?: () => void;
-  onDissolve?: () => void;
   /** Sunucuya giden bir hamle sürüyor. */
   busy?: boolean;
   /** Kendi elimin en son hali henüz gelmedi. */
@@ -409,7 +407,7 @@ export function OkeyTable({
   const [board, setBoard] = useState(false);
   const [menu, setMenu] = useState(false);
   const [hist, setHist] = useState<number | null>(null);
-  const [ask, setAsk] = useState<'reset' | 'end' | 'leave' | 'dissolve' | 'risky' | null>(null);
+  const [ask, setAsk] = useState<'reset' | 'end' | 'risky' | null>(null);
   const [countdown, setCountdown] = useState(NEXT_HAND_SECONDS);
   const [muted, setMutedState] = useState(() => isMuted());
   const [flights, setFlights] = useState<Flight[]>([]);
@@ -1234,20 +1232,14 @@ export function OkeyTable({
             {muted ? 'Ses kapalı' : 'Ses'}
           </button>
           <button type="button" className="ok-tool" onClick={() => setBoard(true)}>Puan</button>
-          {seated && (
+          {state.hostId === userId && (
             <div className="ok-menu">
               <button type="button" className="ok-tool strong" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>Masa</button>
               {menu && (
                 <div className="ok-menu-pop" role="menu">
-                  {state.hostId === userId && (
-                    <button type="button" onClick={() => { setMenu(false); setAsk('reset'); }}>Oyunu sıfırla</button>
-                  )}
-                  {state.hostId === userId && playing && (
+                  <button type="button" onClick={() => { setMenu(false); setAsk('reset'); }}>Oyunu sıfırla</button>
+                  {playing && (
                     <button type="button" onClick={() => { setMenu(false); setAsk('end'); }}>Oyunu bitir</button>
-                  )}
-                  <button type="button" onClick={() => { setMenu(false); setAsk('leave'); }}>Masadan ayrıl</button>
-                  {onDissolve && state.hostId === userId && (
-                    <button type="button" className="danger" onClick={() => { setMenu(false); setAsk('dissolve'); }}>Masayı dağıt</button>
                   )}
                 </div>
               )}
@@ -1548,36 +1540,27 @@ export function OkeyTable({
             <span className="ok-modal-kicker">{ask === 'risky' ? 'Dikkat' : 'Masa'}</span>
             <h2>
               {ask === 'reset' ? 'Oyunu sıfırla'
-                : ask === 'end' ? 'Oyunu bitir'
-                  : ask === 'leave' ? 'Masadan ayrıl'
-                    : ask === 'risky' ? 'Bu taşla elini açamıyorsun'
-                      : 'Masayı dağıt'}
+                : ask === 'end' ? 'Oyunu bitir' : 'Bu taşla elini açamıyorsun'}
             </h2>
             <p>
               {ask === 'reset' ? 'Puanlar silinir, aynı masada 1. el yeniden başlar.'
                 : ask === 'end' ? 'Bu el kapanır ve puanlar yazılır.'
-                  : ask === 'leave' ? 'Yerine bot geçer, istersen sonra tekrar oturabilirsin.'
-                    : ask === 'risky' ? 'Yerden alınan taş, açılışta kullanılmalıdır. Açamazsan taşı geri bırakırsın ve +101 ceza yazılır.'
-                      : 'Masa kapanır ve herkes listeye döner.'}
+                  : 'Yerden alınan taş, açılışta kullanılmalıdır. Açamazsan taşı geri bırakırsın ve +101 ceza yazılır.'}
             </p>
             <div className="ok-modal-actions">
               <button type="button" className="ok-cta ghost" onClick={() => setAsk(null)}>Vazgeç</button>
               <button
                 type="button"
-                className={`ok-cta ${ask === 'dissolve' || ask === 'risky' ? 'danger' : ''}`}
+                className={`ok-cta ${ask === 'risky' ? 'danger' : ''}`}
                 onClick={() => {
                   const next = ask;
                   setAsk(null);
                   if (next === 'reset') void onAction({ type: 'reset' });
                   else if (next === 'end') void onAction({ type: 'endMatch' });
-                  else if (next === 'risky') void onAction({ type: 'takeDiscard' });
-                  else if (next === 'leave') {
-                    void onAction({ type: 'leave', userId });
-                    onNewTable?.();
-                  } else onDissolve?.();
+                  else void onAction({ type: 'takeDiscard' });
                 }}
               >
-                {ask === 'reset' ? 'Sıfırla' : ask === 'end' ? 'Bitir' : ask === 'leave' ? 'Ayrıl' : ask === 'risky' ? 'Yine de al' : 'Dağıt'}
+                {ask === 'reset' ? 'Sıfırla' : ask === 'end' ? 'Bitir' : 'Yine de al'}
               </button>
             </div>
           </div>

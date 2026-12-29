@@ -3,28 +3,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
-import { useOkeyPlusGame } from '@/hooks/useOkeyPlusGame';
+import type { useOkeyPlusGame } from '@/hooks/useOkeyPlusGame';
 import { serverClock } from '@/hooks/useServerGame';
 import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
 import type { OkeyPlusState } from '@/lib/games/okeyplus/types';
 import { OkeyTable } from './okeyplus/OkeyTable';
 
 export function OkeyPlusGameLayer({
-  roomId,
+  game,
   open,
+  onLeave,
+  onDissolve,
   canClear = false,
   onClear,
 }: {
-  roomId: string;
+  game: ReturnType<typeof useOkeyPlusGame>;
   open: boolean;
+  onLeave: () => void;
+  onDissolve: () => void;
   canClear?: boolean;
   onClear?: () => Promise<void>;
 }) {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const userName = session?.user?.nickname || session?.user?.name || 'Oyuncu';
-  const { tables, table, selectTable, dispatch, createTable, closeTable, dissolve, handStale } =
-    useOkeyPlusGame(roomId, userId);
+  const { tables, table, selectTable, dispatch, createTable, handStale } = game;
   const resume = useRef(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [hands, setHands] = useState(11);
@@ -159,18 +162,8 @@ export function OkeyPlusGameLayer({
                   Oyunu başlat
                 </button>
               )}
-              {mine && !host && (
-                <button type="button" className="ok-gate-go ghost" disabled={!!busy} onClick={() => runBusy('Masadan kalkılıyor', () => act({ type: 'vacate' }).then(() => {}))}>
-                  Kalk
-                </button>
-              )}
-              <button
-                type="button"
-                className="ok-gate-go ghost"
-                disabled={!!busy}
-                onClick={() => runBusy(host ? 'Masa kaldırılıyor' : 'Listeye dönülüyor', async () => { resume.current = false; await closeTable(); })}
-              >
-                {host ? 'Masayı kaldır' : 'Listeye dön'}
+              <button type="button" className="ok-gate-go ghost" disabled={!!busy} onClick={host ? onDissolve : onLeave}>
+                {host ? 'Masayı dağıt' : mine ? 'Masadan kalk' : 'Listeye dön'}
               </button>
             </div>
           </div>
@@ -181,8 +174,7 @@ export function OkeyPlusGameLayer({
           state={table}
           userId={userId}
           userName={userName}
-          onNewTable={() => { resume.current = false; selectTable(null); }}
-          onDissolve={() => runBusy('Masa dağıtılıyor', () => dissolve().then(() => {}))}
+          onNewTable={onLeave}
           onAction={act}
           busy={pending > 0}
           stale={handStale}

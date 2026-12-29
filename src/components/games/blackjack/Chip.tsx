@@ -8,13 +8,16 @@ const COLORS: Record<number, [string, string]> = {
   500: ['#2a2a30', '#0b0b0e'],
   1000: ['#7b3fc4', '#40186f'],
   5000: ['#e8a317', '#8f5a00'],
+  10000: ['#e0508f', '#861a4b'],
+  25000: ['#159fb3', '#07505c'],
+  50000: ['#fbe9b0', '#b07a1c'],
 };
 
 export const chipLabel = (v: number) => (v >= 1000 ? `${v / 1000}K` : String(v));
 
 export function Chip({ v, size, onClick, disabled, title }: { v: number; size?: string; onClick?: () => void; disabled?: boolean; title?: string }) {
   const [a, b] = COLORS[v] ?? COLORS[10];
-  const style = { '--chip-a': a, '--chip-b': b, '--ink': v === 10 ? '#1d2430' : '#fff', ...(size ? { '--chip-s': size } : {}) } as CSSProperties;
+  const style = { '--chip-a': a, '--chip-b': b, '--ink': v === 10 || v === 50000 ? '#1d2430' : '#fff', ...(size ? { '--chip-s': size } : {}) } as CSSProperties;
   const inner = (
     <>
       <span className="bj-chip-edge" />
@@ -22,7 +25,7 @@ export function Chip({ v, size, onClick, disabled, title }: { v: number; size?: 
     </>
   );
   if (onClick) {
-    return <button type="button" className="bj-chip btn" style={style} onClick={onClick} disabled={disabled} title={title} aria-label={`${v} fiş`}>{inner}</button>;
+    return <button type="button" className="bj-chip btn" style={style} onClick={onClick} disabled={disabled} title={title} aria-label={`${v.toLocaleString('tr-TR')} fiş`}>{inner}</button>;
   }
   return <span className="bj-chip" style={style}>{inner}</span>;
 }

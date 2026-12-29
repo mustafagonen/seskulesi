@@ -132,9 +132,12 @@ function sync(roomId: string, ch: Channel): Promise<void> {
       for (const [key, row] of ch.rows) {
         if (row.doc && !listed.has(key) && row.rev < out.at) gone.push({ ...row, rev: row.rev + 1, doc: null });
       }
+      const first = !ch.loaded;
       ch.loaded = true;
       ch.retry = 0;
       apply(ch, [...out.packets, ...gone]);
+      // Odada masa yoksa da izleyenler listenin geldiğini bilsin; yoksa yükleme ekranında beklerler.
+      if (first) emit(ch, ch.listeners.keys());
     })
     .catch(() => { ch.retry = Math.min(ch.retry + 1, 5); })
     .finally(() => {

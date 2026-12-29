@@ -84,8 +84,8 @@ export function cardTextures(renderer: THREE.WebGLRenderer) {
   return { faces, back: toTexture(bc, renderer) };
 }
 
-/** Çuha: düz renk, çok hafif doku, tek ince bahis çizgisi. */
-export function feltTexture(renderer: THREE.WebGLRenderer, w: number, h: number, [inner, outer]: [string, string], inset: number) {
+/** Çuha: ortası aydınlık, çok hafif doku, altın bahis çizgisi, kenarda ışık şeridinin yansıması. */
+export function feltTexture(renderer: THREE.WebGLRenderer, w: number, h: number, [inner, outer]: [string, string], inset: number, led: string) {
   const S = 2048;
   const [c, g] = canvas(S, Math.round((S * h) / w));
   const H = c.height;
@@ -98,9 +98,14 @@ export function feltTexture(renderer: THREE.WebGLRenderer, w: number, h: number,
     img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
   }
   g.putImageData(img, 0, 0);
+  const ring = (k: number) => { g.beginPath(); g.roundRect(k, k, S - 2 * k, H - 2 * k, H / 2 - k); g.stroke(); };
+  g.save();
+  g.strokeStyle = led; g.globalCompositeOperation = 'screen';
+  for (let i = 0; i < 14; i++) { g.globalAlpha = 0.05; g.lineWidth = 12 + i * 13; ring(0); }
+  g.restore();
   const k = (inset * S) / w;
-  g.strokeStyle = 'rgba(255,255,255,.2)'; g.lineWidth = 4;
-  g.beginPath(); g.roundRect(k, k, S - 2 * k, H - 2 * k, H / 2 - k); g.stroke();
+  g.strokeStyle = 'rgba(240,199,110,.5)'; g.lineWidth = 5; ring(k);
+  g.strokeStyle = 'rgba(240,199,110,.28)'; g.lineWidth = 2; ring(k + 13);
   return toTexture(c, renderer);
 }
 

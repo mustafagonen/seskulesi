@@ -2,9 +2,9 @@ import type { BJAction, BJCard, BJCtx, BJHand, BJSeat, BJState, HandResult } fro
 
 export const SEATS = 7;
 export const MIN_BET = 10;
-export const MAX_BET = 5000;
+export const MAX_BET = 50_000;
 export const START_CHIPS = 10000;
-export const REFILL_CHIPS = 5000;
+export const REFILL_CHIPS = 10_000;
 export const DECKS = 6;
 /** Bu kadar kart çekildiyse (≈%75) bir sonraki elde deste yeniden karılır. */
 export const CUT_AT = 234;
@@ -14,7 +14,7 @@ export const ACT_MS = 20_000;
 export const PAYOUT_MS = 7_000;
 export const CARD_MS = 260;
 export const MAX_HANDS = 4;
-export const CHIPS = [10, 50, 100, 500, 1000, 5000] as const;
+export const CHIPS = [10, 50, 100, 500, 1000, 5000, 10_000, 25_000, 50_000] as const;
 
 export const rankOf = (c: number) => c % 13;
 export const suitOf = (c: number) => Math.floor(c / 13);
@@ -54,18 +54,20 @@ function clone<T>(x: T): T { return JSON.parse(JSON.stringify(x)) as T; }
 
 export function emptyTable(): BJState {
   return {
-    gameId: 'blackjack', version: 0, updatedAt: 0, phase: 'betting',
+    gameId: 'blackjack', version: 0, updatedAt: 0, phase: 'betting', hostId: '',
     seats: Array.from({ length: SEATS }, () => null),
     dealer: { cards: [], hole: false, holePos: -1 },
     seed: '', pos: 0, round: 0, shuffled: false, deadline: 0, turn: null,
-    startAt: 0, dealerAt: 0, settleAt: 0, nextAt: 0, out: [],
+    startAt: 0, dealerAt: 0, settleAt: 0, nextAt: 0, out: [], broke: [],
   };
 }
 
 export function normalizeState(s: BJState): BJState {
   const base = emptyTable();
   const seats = Array.from({ length: SEATS }, (_, i) => s.seats?.[i] ?? null);
-  return { ...base, ...s, seats, dealer: { ...base.dealer, ...(s.dealer ?? {}) }, out: s.out ?? [] };
+  // Kurucu yazılmadan önce açılmış masada yetki ilk koltuktakinindir.
+  const hostId = s.hostId || (seats.find(Boolean)?.userId ?? '');
+  return { ...base, ...s, hostId, seats, dealer: { ...base.dealer, ...(s.dealer ?? {}) }, out: s.out ?? [], broke: s.broke ?? [] };
 }
 
 export function seatOf(s: BJState, userId: string) {
@@ -73,6 +75,15 @@ export function seatOf(s: BJState, userId: string) {
 }
 export const inRound = (seat: BJSeat | null): seat is BJSeat => !!seat && seat.hands.length > 0;
 const stake = (seat: BJSeat) => seat.hands.reduce((a, h) => a + h.bet, 0);
+
+/** El bitti ve elde en küçük bahse yetecek fiş kalmadı. */
+export const isBroke = (s: BJState, seat: BJSeat | null) => s.phase === 'payout' && inRound(seat) && seat.chips < MIN_BET;
+
+/** Masa kapanırsa oyuncuya dönecek fiş: ödemesi yapılmamış elin bahsi iade edilir. */
+export function cashOut(s: BJState, seat: BJSeat) {
+  const open = s.phase === 'insurance' || s.phase === 'playing' || s.phase === 'dealer';
+  return seat.chips + seat.bet + (open ? stake(seat) + (seat.insurance ?? 0) : 0);
+}
 
 const SHOE_SIZE = 52 * DECKS;
 /**
@@ -90,9 +101,16 @@ function draw(s: BJState, ctx: BJCtx, o = 0): BJCard {
 
 function bump(s: BJState, now: number) { s.version++; s.updatedAt = now; return s; }
 
+/** Kuran kalkıyorsa yetki masada kalan bir oyuncuya geçer. */
+function passHost(s: BJState, userId: string) {
+  if (s.hostId !== userId) return;
+  s.hostId = s.seats.find((x) => x && x.userId !== userId && !x.leaving)?.userId ?? s.hostId;
+}
+
 function leaveOut(s: BJState, i: number) {
   const seat = s.seats[i];
   if (!seat) return;
+  passHost(s, seat.userId);
   s.out.push({ userId: seat.userId, chips: seat.chips + seat.bet });
   s.seats[i] = null;
 }
@@ -216,6 +234,7 @@ function payout(s: BJState, now: number) {
     if (dealerBJ && seat.insurance) back += seat.insurance * 3;
     seat.chips += back;
     seat.delta = back - staked;
+    if (seat.chips < MIN_BET) s.broke.push({ userId: seat.userId, name: seat.name });
   }
   s.phase = 'payout'; s.turn = null; s.nextAt = now + PAYOUT_MS;
 }
@@ -302,6 +321,7 @@ export function applyAction(state: BJState, action: BJAction, userId: string, no
   const base = settleDue(state, now, ctx);
   const s = clone(base);
   s.out = base === state ? [] : base.out;
+  s.broke = base === state ? [] : base.broke;
   const i = seatOf(s, userId);
   const seat = i >= 0 ? s.seats[i]! : null;
 
@@ -311,6 +331,7 @@ export function applyAction(state: BJState, action: BJAction, userId: string, no
       const at = Math.floor(action.seat);
       if (!(at >= 0 && at < SEATS)) fail('Geçersiz koltuk.');
       if (s.seats[at]) fail('Bu koltuk dolu.');
+      if (!s.seats.some((x) => x && !x.leaving)) s.hostId = userId;
       s.seats[at] = {
         userId, name: action.name.slice(0, 20), chips: Math.max(0, Math.floor(action.chips)), bet: 0, ready: false,
         lastBet: 0, hands: [], insurance: 0, delta: 0, idle: 0,
@@ -324,6 +345,7 @@ export function applyAction(state: BJState, action: BJAction, userId: string, no
         if (s.phase === 'betting' && !s.seats.some((x) => x && x.bet > 0)) s.deadline = 0;
       } else {
         seat.leaving = true;
+        passHost(s, userId);
         if (s.phase === 'insurance' && seat.insurance === null) seat.insurance = 0;
         seat.hands.forEach((h) => { h.done = true; });
         if (s.phase === 'insurance') { if (s.seats.every((x) => !x || x.insurance !== null)) resolveInsurance(s, now, ctx); }
@@ -335,7 +357,7 @@ export function applyAction(state: BJState, action: BJAction, userId: string, no
       if (!seat) return fail('Masada değilsin.');
       if (s.phase !== 'betting') fail('Şu an bahis alınmıyor.');
       const amount = Math.floor(action.amount);
-      if (!(amount === 0 || (amount >= MIN_BET && amount <= MAX_BET))) fail(`Bahis ${MIN_BET}–${MAX_BET} arası olmalı.`);
+      if (!(amount === 0 || (amount >= MIN_BET && amount <= MAX_BET))) fail(`Bahis ${MIN_BET} ile ${MAX_BET.toLocaleString('tr-TR')} arasında olmalı.`);
       if (amount - seat.bet > seat.chips) fail('Yeterli fişin yok.');
       seat.chips -= amount - seat.bet;
       seat.bet = amount; seat.ready = false; seat.idle = 0; seat.delta = 0;
@@ -401,6 +423,33 @@ export function applyAction(state: BJState, action: BJAction, userId: string, no
       break;
     }
   }
+  return bump(s, now);
+}
+
+/**
+ * Kuran masayı dağıtır: el bitirilir, herkes fişiyle kalkar (`out`).
+ * Kuranın eli ve oynanmış eller eldeki kartlarla sonuçlanır; yoksa kötü ele düşen kuran masayı
+ * dağıtıp kaybından kaçardı. Elini henüz bitirmemiş diğer oyuncuların bahsi iade edilir.
+ */
+export function dissolve(state: BJState, now: number, ctx: BJCtx): BJState {
+  const base = settleDue(state, now, ctx);
+  const s = clone(base);
+  if (base === state) { s.out = []; s.broke = []; }
+  if (s.phase === 'insurance' || s.phase === 'playing') {
+    for (const seat of s.seats) {
+      if (!inRound(seat)) continue;
+      if (seat.userId !== s.hostId && seat.hands.some((h) => !h.done)) {
+        seat.chips = cashOut(s, seat);
+        seat.hands = []; seat.insurance = 0;
+      } else {
+        seat.hands.forEach((h) => { h.done = true; });
+        seat.insurance ??= 0;
+      }
+    }
+    startDealer(s, now, ctx);
+  }
+  if (s.phase === 'dealer') payout(s, now);
+  s.seats.forEach((_, i) => leaveOut(s, i));
   return bump(s, now);
 }
 

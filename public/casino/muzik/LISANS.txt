@@ -1,0 +1,5 @@
+Backbay Lounge, Airport Lounge, Bossa Antigua, Deuces
+Kevin MacLeod (https://incompetech.com)
+Lisans: Creative Commons Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/)
+Değişiklik: ses seviyesi kısıldı, sondaki sessizlik kesildi, dosya küçültüldü.
+Lisans, müziğin çaldığı yerde bu adın gösterilmesini ister: Oyun Mağazası'nın altındaki satır silinmemeli.

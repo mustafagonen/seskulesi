@@ -266,7 +266,6 @@ export function LinkupTable({
         ) : (
           <p className="lu-watch">İzleyici olarak takip ediyorsun.</p>
         )}
-        <button type="button" className="lu-leave" onClick={onLeave}>Maçtan ayrıl</button>
       </div>
 
       {state.phase === 'roundEnd' && result && (

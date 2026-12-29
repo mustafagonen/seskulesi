@@ -1,13 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronLeft, History, ListOrdered, LogOut, Volume2, VolumeX } from 'lucide-react';
+import { ChevronLeft, History, ListOrdered } from 'lucide-react';
 import { BatakScene, type Anchor } from './three/scene';
 import { layoutVars, tableLayout, type TableLayout } from '@/components/games/cards/layout';
 import { CardFace } from '@/components/games/cards/CardArt';
-import { isMuted, setMuted, sfx, startAmbient, stopAmbient, unlockAudio } from '@/components/games/blackjack/sound';
+import { Bulbs, CoinRain, StageDealer } from '@/components/games/cards/Casino';
+import { sfx, unlockAudio } from '@/components/games/blackjack/sound';
+import { SoundButtons } from '@/components/games/cards/SoundButtons';
 import {
-  AUTO_MS, BID_MS, canPass, handOpen, legalCards, minBidFor, partnerOf, playRuleHint, seatOf,
+  AUTO_MS, BID_MS, canPass, controllerOf, dummyOf, handOpen, legalCards, minBidFor, moverOf, partnerOf, playRuleHint, seatOf,
   SUIT_NAME, SUIT_SYMBOL, suitOf, teamOf, TURN_MS,
 } from '@/lib/games/batak/engine';
 import { botTrump, estimate } from '@/lib/games/batak/bot';
@@ -41,6 +43,7 @@ function actorOf(s: BatakState) {
   if (s.phase === 'playing') return s.turn;
   return -1;
 }
+const nameOf = (s: BatakState, seat: number) => s.seats[seat]?.name.replace(/\s*\(Bot\)$/, '') ?? '';
 function limitFor(s: BatakState, seat: number) {
   const x = s.seats[seat];
   if (x?.auto) return AUTO_MS;
@@ -54,8 +57,11 @@ function Plate({ s, seat, rel, at, t, me, canSit, onSit }: {
 }) {
   const x: BatakSeat = s.seats[seat];
   const acting = actorOf(s) === seat;
-  const total = acting && x.type === 'human' ? limitFor(s, seat) : 0;
-  const left = acting && x.type === 'human' && s.deadline ? Math.max(0, s.deadline - t) : 0;
+  // Açık elin süresi, o eli oynayan ihalecinin süresidir.
+  const mover = controllerOf(s, seat);
+  const timed = acting && s.seats[mover].type === 'human';
+  const total = timed ? limitFor(s, mover) : 0;
+  const left = timed && s.deadline ? Math.max(0, s.deadline - t) : 0;
   const pct = total ? Math.min(1, left / total) : acting ? 1 : 0;
   const bid = s.bids[seat];
   const contract = s.contract;
@@ -64,6 +70,7 @@ function Plate({ s, seat, rel, at, t, me, canSit, onSit }: {
   const showTricks = s.phase === 'playing' || s.phase === 'trickEnd' || s.phase === 'handEnd';
   const style = rel === 0 || !at ? undefined : { left: at.x, top: at.y };
   const open = x.type === 'open';
+  const shownHand = dummyOf(s) === seat && (s.phase === 'playing' || s.phase === 'trickEnd');
   return (
     <div
       className={`bk-plate r${rel} ${acting ? 'is-acting' : ''} ${bidder ? 'is-bidder' : ''} ${me ? 'is-me' : ''} ${team ? `team${teamOf(seat)}` : ''} ${open ? 'is-open' : ''}`}
@@ -76,7 +83,7 @@ function Plate({ s, seat, rel, at, t, me, canSit, onSit }: {
       <div className="bk-plate-body">
         <b>{open ? 'Boş koltuk' : x.name.replace(/\s*\(Bot\)$/, '')}</b>
         <div className="bk-plate-tags">
-          {x.type === 'bot' && <em className="bot">BOT</em>}
+          {shownHand ? <em className="shown">AÇIK</em> : x.type === 'bot' && <em className="bot">BOT</em>}
           {x.auto && <em className="auto">OTO</em>}
           {team && !open && <em className={`tm tm${teamOf(seat)}`}>{teamOf(seat) === 0 ? 'A' : 'B'}</em>}
           {s.phase !== 'lobby' && <em className="score">{s.score[seat]}</em>}
@@ -118,7 +125,7 @@ function BidPanel({ s, my, t, onBid }: { s: BatakState; my: number; t: number; o
         {amounts.map((n) => (
           <button key={n} type="button" className={n === Math.max(min, Math.min(13, est)) ? 'hint' : ''} onClick={() => onBid(n)}>{n}</button>
         ))}
-        <button type="button" className="pass" disabled={!canPass(s)} onClick={() => onBid(0)}>Pas</button>
+        <button type="button" className="pass" style={{ '--rest': 7 - (amounts.length % 7) } as CSSProperties} disabled={!canPass(s)} onClick={() => onBid(0)}>Pas</button>
       </div>
     </div>
   );
@@ -134,7 +141,7 @@ function TrumpPanel({ s, my, t, onTrump }: { s: BatakState; my: number; t: numbe
         <h3>Kozu seç</h3>
         <span className="bk-count">{Math.ceil(left / 1000)}</span>
       </header>
-      <p className="bk-panel-sub">İhale sende: <b>{s.contract?.bid}</b> el almalısın. İlk eli sen açarsın.</p>
+      <p className="bk-panel-sub"><span><b>{s.contract?.bid}</b> el almalısın, ilk kartı sen atarsın.{s.mode === 'team' && <> {nameOf(s, partnerOf(my))} elini açacak, onu da sen oynarsın.</>}</span></p>
       <div className="bk-trump-grid">
         {([0, 1, 2, 3] as Suit[]).map((x) => {
           const n = hand.filter((c) => suitOf(c) === x).length;
@@ -178,24 +185,32 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
   const [optimistic, setOptimistic] = useState<{ card: number; version: number } | null>(null);
   const shown = useMemo<BatakState>(() => {
     if (!optimistic || optimistic.version !== state.version || state.phase !== 'playing') return state;
-    if (!state.hands[my]?.includes(optimistic.card)) return state;
+    const from = state.turn;
+    if (!state.hands[from]?.includes(optimistic.card)) return state;
     return {
       ...state,
-      hands: state.hands.map((h, i) => (i === my ? h.filter((c) => c !== optimistic.card) : h)),
-      trick: [...state.trick, { seat: my, card: optimistic.card }],
+      hands: state.hands.map((h, i) => (i === from ? h.filter((c) => c !== optimistic.card) : h)),
+      trick: [...state.trick, { seat: from, card: optimistic.card }],
       turn: -1,
     };
-  }, [state, optimistic, my]);
+  }, [state, optimistic]);
 
   const hand = state.hands[my] ?? [];
-  const open = seated && handOpen(hand);
-  const myTurn = seated && open && state.phase === 'playing' && state.turn === my && shown === state;
-  const legal = useMemo(() => (myTurn ? new Set(legalCards(state, my)) : new Set<number>()), [state, myTurn, my]);
+  // Elim biterken (son kart yerdeyken) boş el "yüklenmedi" sayılmaz.
+  const open = seated && (hand.length === 0 || handOpen(hand));
+  /* Eşli oyunda ihaleyi alan, ortağının masaya açılan elini de oynar: sıra ondaysa hamle yine bendedir. */
+  const dummy = dummyOf(state);
+  const playing = state.phase === 'playing' && state.turn >= 0;
+  const playSeat = playing && seated && controllerOf(state, state.turn) === my ? state.turn : my;
+  const myTurn = playing && seated && controllerOf(state, state.turn) === my && handOpen(state.hands[state.turn]) && shown === state;
+  const forPartner = myTurn && playSeat !== my;
+  const legal = useMemo(() => (myTurn ? new Set(legalCards(state, playSeat)) : new Set<number>()), [state, myTurn, playSeat]);
 
   /* three.js sahnesi */
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<BatakScene | null>(null);
   const [anchors, setAnchors] = useState<Anchor[]>([]);
+  const [corner, setCorner] = useState<Anchor | null>(null);
   const [ui, setUi] = useState<TableLayout | null>(null);
   const [hint, setHint] = useState('');
   const pickRef = useRef<(c: number) => void>(() => {});
@@ -204,7 +219,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
     if (!host) return;
     let sc: BatakScene;
     try {
-      sc = new BatakScene(host, { onPick: (c) => pickRef.current(c), onLayout: setAnchors });
+      sc = new BatakScene(host, { onPick: (c) => pickRef.current(c), onLayout: (a, c) => { setAnchors(a); setCorner(c); } });
     } catch {
       const f = requestAnimationFrame(() => setHint('Tarayıcın 3B çizimi desteklemiyor.'));
       return () => cancelAnimationFrame(f);
@@ -216,27 +231,27 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
   }, []);
   useEffect(() => { sceneRef.current?.setActive(active); }, [active]);
   useEffect(() => {
-    sceneRef.current?.update({ state: shown, my, open, legal, myTurn });
-  }, [shown, my, open, legal, myTurn]);
+    sceneRef.current?.update({ state: shown, my, open, legal, myTurn, dummy, playSeat });
+  }, [shown, my, open, legal, myTurn, dummy, playSeat]);
 
   const play = useCallback(async (card: number) => {
     if (!myTurn) {
-      if (seated && state.phase === 'playing') setHint('Sıra sende değil.');
+      if (seated && state.phase === 'playing') setHint(my === dummy ? `Elin açık; kartlarını ${nameOf(state, controllerOf(state, my))} oynuyor.` : 'Sıra sende değil.');
       return;
     }
-    if (!legal.has(card)) { setHint(playRuleHint(state, my)); return; }
+    if (!state.hands[playSeat].includes(card)) { setHint(`Sıra ortağında: ${nameOf(state, playSeat)} adına onun açık elinden bir kart seç.`); return; }
+    if (!legal.has(card)) { setHint(playRuleHint(state, playSeat)); return; }
     setHint('');
     setOptimistic({ card, version: state.version });
     sfx.card();
     const ok = await onAction({ type: 'play', card });
     if (!ok) setOptimistic(null);
-  }, [myTurn, legal, seated, state, my, onAction]);
+  }, [myTurn, legal, seated, state, my, dummy, playSeat, onAction]);
   useEffect(() => { pickRef.current = play; }, [play]);
   useEffect(() => { if (!hint) return; const id = window.setTimeout(() => setHint(''), 2600); return () => window.clearTimeout(id); }, [hint]);
 
   /* Ses ve duyurular: durum farkından üretilir. */
   // Masa yalnızca istemcide çizilir (durum Firestore'dan gelir), bu yüzden doğrudan okunabilir.
-  const [muted, setMute] = useState(() => isMuted());
   const [banner, setBanner] = useState<Banner | null>(null);
   const bannerId = useRef(0);
   const say = useCallback((b: Omit<Banner, 'id'>) => setBanner({ ...b, id: ++bannerId.current }), []);
@@ -259,13 +274,15 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       return;
     }
     if (p.phase === 'bidding' && state.phase === 'trump' && state.contract) {
-      say({ title: <>İhale {name(state.contract.seat)}&apos;da</>, sub: `${state.contract.bid} el`, tone: 'gold' });
+      say({ title: <>İhale: {name(state.contract.seat)}</>, sub: `${state.contract.bid} el`, tone: 'gold' });
       sfx.chips();
     }
     if (p.phase === 'trump' && state.phase === 'playing' && state.contract?.trump != null) {
       const tr = state.contract.trump;
-      say({ title: <>Koz <Suit s={tr} /> {SUIT_NAME[tr]}</>, sub: `${name(state.contract.seat)} ${state.contract.bid} el almalı`, big: true, tone: 'gold' });
-      sfx.flip();
+      const shownSeat = dummyOf(state);
+      const goal = `${name(state.contract.seat)} ${state.contract.bid} el almalı`;
+      say({ title: <>Koz <Suit s={tr} /> {SUIT_NAME[tr]}</>, sub: shownSeat >= 0 ? `${goal} · ${name(shownSeat)} elini açtı` : goal, big: true, tone: 'gold' });
+      if (shownSeat >= 0) for (let i = 0; i < 13; i++) sfx.card(0.15 + i * 0.055); else sfx.flip();
     }
     if (state.played.length > p.played.length && !(optimistic && state.played[state.played.length - 1] === optimistic.card)) sfx.card();
     if ((state.history?.length ?? 0) > (p.history?.length ?? 0)) {
@@ -282,8 +299,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
     if (p.phase !== 'finished' && state.phase === 'finished') {
       if (seated && state.winners.includes(my)) sfx.blackjack(); else sfx.lose();
     }
-    const nowActor = actorOf(state);
-    if (seated && nowActor === my && actorOf(p) !== my) sfx.turn();
+    if (seated && moverOf(state) === my && (moverOf(p) !== my || actorOf(state) !== actorOf(p))) sfx.turn();
     state.seats.forEach((x, i) => {
       const was = p.seats[i];
       if (x.type === 'human' && was && (was.type !== 'human' || was.userId !== x.userId) && state.phase !== 'lobby') {
@@ -292,18 +308,8 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
     });
   }, [state, my, seated, team, say, optimistic]);
 
-  // Kumarhane uğultusu
-  useEffect(() => {
-    if (!active || muted) { stopAmbient(); return; }
-    const on = () => { unlockAudio(); startAmbient(); };
-    window.addEventListener('pointerdown', on, { once: true });
-    startAmbient();
-    return () => { window.removeEventListener('pointerdown', on); stopAmbient(); };
-  }, [active, muted]);
-
   // Süre azalınca tik sesi
-  const actor = actorOf(state);
-  const secLeft = seated && actor === my && state.deadline ? Math.ceil((state.deadline - t) / 1000) : 99;
+  const secLeft = seated && moverOf(state) === my && state.deadline ? Math.ceil((state.deadline - t) / 1000) : 99;
   useEffect(() => { if (secLeft <= 5 && secLeft > 0) sfx.tick(); }, [secLeft]);
 
   /* El sonu sonucu biraz gecikmeyle açılır: kartlar desteye otursun. */
@@ -325,10 +331,19 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
   // Eşli oyunda ortaklar aynı puanı yazar.
   const teamScore = (k: number) => state.score[k];
 
-  const toggleMute = () => { const v = !muted; setMuted(v); setMute(v); if (!v) unlockAudio(); };
+  const iWon = seated && (state.phase === 'finished' ? state.winners.includes(my)
+    : state.phase === 'handEnd' && resultFor === state.dealId && !!lastLog?.made && (lastLog.bidder === my || (team && lastLog.bidder === partnerOf(my))));
+  /* Kurpiyerin sözü: aşama değişince kısa bir baloncukta görünür. */
+  const line = state.phase === 'lobby' ? 'Masamıza hoş geldiniz.'
+    : state.phase === 'bidding' ? (state.high ? `En yüksek ihale ${state.high.bid}.` : 'İhaleler lütfen.')
+      : state.phase === 'trump' ? 'Koz bekleniyor.'
+        : state.phase === 'handEnd' ? (lastLog?.made ? 'İhale tuttu, tebrikler!' : 'İhale battı.')
+          : state.phase === 'finished' ? `Kazanan: ${state.winners.map((i) => nameOf(state, i)).join(' ve ')}`
+            : state.trickNo === 0 && dummy >= 0 ? `${nameOf(state, dummy)} elini açıyor.` : state.trickNo === 0 ? 'Bol şans!' : '';
 
   return (
     <div className={`bk-table ${state.phase === 'lobby' ? 'is-lobby' : ''} ${ui?.stack ? 'is-stack' : ''}`} style={layoutVars(ui) as CSSProperties} onPointerDown={() => unlockAudio()}>
+      <StageDealer game="batak" at={corner} top={ui?.stack ? 54 : 10} width={ui?.w ?? 0} flip={ui?.stack} line={line} />
       <div ref={hostRef} className="bk-stage" />
 
       {/* Üst şerit */}
@@ -359,8 +374,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
           {state.phase !== 'lobby' && (
             <button type="button" className={`bk-iconbtn ${panel === 'score' ? 'on' : ''}`} onClick={() => setPanel(panel === 'score' ? 'none' : 'score')} aria-label="Puan tablosu"><ListOrdered size={16} /><span>Puanlar</span></button>
           )}
-          <button type="button" className="bk-iconbtn" onClick={toggleMute} aria-label={muted ? 'Sesi aç' : 'Sesi kapat'}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
-          <button type="button" className="bk-iconbtn danger" onClick={onLeave} aria-label="Masadan kalk"><LogOut size={16} /><span>Kalk</span></button>
+          <SoundButtons active={active} className="bk-iconbtn" />
         </div>
       </header>
 
@@ -387,7 +401,10 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       {/* Alt bilgi şeridi */}
       {seated && state.phase === 'playing' && (
         <div className={`bk-turnbar ${myTurn ? 'mine' : ''}`}>
-          {myTurn ? <>Sıra sende, bir kart oyna <em>{secLeft < 99 ? secLeft : ''}</em></> : <>Sıra {state.seats[state.turn]?.name.replace(/\s*\(Bot\)$/, '')}&apos;da</>}
+          {forPartner ? <>{nameOf(state, playSeat)} adına oyna<span className="more">: açık elinden kart seç</span> <em>{secLeft < 99 ? secLeft : ''}</em></>
+            : myTurn ? <>Sıra sende, bir kart oyna <em>{secLeft < 99 ? secLeft : ''}</em></>
+              : my === dummy && controllerOf(state, my) !== my ? <>Elin açık · kartlarını {nameOf(state, controllerOf(state, my))} oynuyor</>
+                : <>Sıra: {nameOf(state, state.turn)}</>}
         </div>
       )}
       {hint && <div className="bk-hint">{hint}</div>}
@@ -407,7 +424,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       )}
       {seated && (state.phase === 'bidding' && state.bidTurn !== my || state.phase === 'trump' && contract?.seat !== my) && (
         <div className="bk-turnbar">
-          {state.phase === 'bidding' ? <>İhale sırası {state.seats[state.bidTurn]?.name.replace(/\s*\(Bot\)$/, '')}&apos;da</> : <>{state.seats[contract!.seat].name.replace(/\s*\(Bot\)$/, '')} kozu seçiyor</>}
+          {state.phase === 'bidding' ? <>İhale sırası: {nameOf(state, state.bidTurn)}</> : <>{state.seats[contract!.seat].name.replace(/\s*\(Bot\)$/, '')} kozu seçiyor</>}
         </div>
       )}
       {seated && !open && state.phase !== 'lobby' && state.phase !== 'finished' && state.phase !== 'handEnd' && (
@@ -460,7 +477,9 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       {/* El sonu */}
       {state.phase === 'handEnd' && resultFor === state.dealId && lastLog && (
         <div className="bk-modal-wrap">
+          {iWon && <CoinRain />}
           <div className={`bk-modal result ${lastLog.made ? 'made' : 'set'}`}>
+            <Bulbs />
             <div className="bk-result-head">
               <span className="bk-result-tag">{lastLog.made ? 'İHALE TUTTU' : 'BATTI'}</span>
               <h3>
@@ -492,7 +511,9 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       {/* Oyun sonu */}
       {state.phase === 'finished' && (
         <div className="bk-modal-wrap">
+          {iWon && <CoinRain big />}
           <div className="bk-modal result made">
+            <Bulbs />
             <div className="bk-result-head">
               <span className="bk-result-tag">OYUN BİTTİ</span>
               <h3>{state.winners.map((i) => state.seats[i].name.replace(/\s*\(Bot\)$/, '')).join(' & ')} kazandı</h3>

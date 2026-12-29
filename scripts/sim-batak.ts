@@ -1,6 +1,8 @@
 /** Batak motoru: bütün botlarla oyunlar oynatıp kural ve puan tutarlılığını denetler. */
-import { applyAction, legalCards, tick, waitingTable } from '../src/lib/games/batak/engine';
-import type { BatakState } from '../src/lib/games/batak/types';
+import {
+  AUTO_MS, applyAction, controllerOf, dummyOf, legalCards, moverOf, partnerOf, publicView, redact, tick, TURN_MS, waitingTable,
+} from '../src/lib/games/batak/engine';
+import type { BatakState, Suit } from '../src/lib/games/batak/types';
 
 let seed = 7;
 const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
@@ -58,4 +60,78 @@ for (let g = 0; g < 300; g++) {
   s = applyAction(s, { type: 'resume' }, 'u', now, rng);
   if (s.seats[0].auto) fails.push('geri dönülmedi');
 }
-console.log(JSON.stringify({ hands, madePct: Math.round((100 * made) / hands), multiRound, failCount: fails.length, fails: [...new Set(fails)].slice(0, 8) }, null, 1));
+// Yer eli: eşli oyunda koz seçilince ihalecinin ortağı elini açar, iki eli de ihaleci oynar.
+let dummyHands = 0, dummyPlays = 0;
+const throws = (fn: () => unknown) => { try { fn(); return false; } catch { return true; } };
+const same = (a: number[], b: number[]) => a.length === b.length && a.every((c, i) => c === b[i]);
+/** Dört gerçek oyunculu eşli masa; koz seçilmiş, ihaleci `bidder`. */
+function teamTable(bidder: number, now: number): BatakState {
+  let s = waitingTable('p0', 'P0');
+  for (const i of [1, 2, 3]) s = applyAction(s, { type: 'sit', name: `P${i}`, seat: i }, `p${i}`, now, rng);
+  s = applyAction(s, { type: 'begin', mode: 'team', rounds: 3, fillBots: true }, 'p0', now, rng);
+  while (s.phase === 'bidding') {
+    const w = s.bidTurn;
+    s = applyAction(s, { type: 'bid', amount: w === bidder ? 13 : (s.high || w !== s.dealer ? 0 : 4) }, `p${w}`, now, rng);
+  }
+  if (dummyOf(s) !== -1 || redact(s).hands.flat().some((c) => c >= 0)) fails.push('koz seçilmeden el açıldı');
+  return applyAction(s, { type: 'trump', suit: Math.floor(rng() * 4) as Suit }, `p${bidder}`, now, rng);
+}
+for (let g = 0; g < 200; g++) {
+  const bidder = g % 4, dummy = partnerOf(bidder);
+  let now = 1_000;
+  let s = teamTable(bidder, now);
+  dummyHands++;
+  while (s.phase === 'playing' || s.phase === 'trickEnd') {
+    if (s.phase === 'trickEnd') { now = s.nextAt; s = tick(s, now, rng); continue; }
+    if (dummyOf(s) !== dummy) fails.push('yer eli yanlış koltukta');
+    // Herkes (izleyici dahil) yalnızca yer elini görür; oyuncu ayrıca kendi elini.
+    for (const who of ['p0', 'p1', 'p2', 'p3', 'izleyici']) {
+      publicView(s, who).hands.forEach((h, i) => {
+        const open = i === dummy || who === `p${i}`;
+        if (open ? !same(h, s.hands[i]) : h.some((c) => c >= 0)) fails.push(`görünüm hatası: ${who} → ${i}`);
+      });
+    }
+    const seat = s.turn, by = controllerOf(s, seat);
+    if (by !== (seat === dummy ? bidder : seat) || moverOf(s) !== by) fails.push('oynatan yanlış');
+    if (s.deadline !== now + TURN_MS) fails.push('süre kurulmadı');
+    const legal = legalCards(s, seat);
+    const card = legal[Math.floor(rng() * legal.length)];
+    for (let i = 0; i < 4; i++) {
+      if (i !== by && !throws(() => applyAction(s, { type: 'play', card }, `p${i}`, now, rng))) fails.push('başkası oynayabildi');
+    }
+    if (seat === dummy) {
+      dummyPlays++;
+      const own = s.hands[bidder][0];
+      if (own !== undefined && !throws(() => applyAction(s, { type: 'play', card: own }, `p${bidder}`, now, rng))) fails.push('yer eli sırasında kendi kartını attı');
+    }
+    const n = applyAction(s, { type: 'play', card }, `p${by}`, now, rng);
+    if (n.trick[n.trick.length - 1].seat !== seat || n.hands[seat].includes(card)) fails.push('kart yanlış elden çıktı');
+    s = n;
+  }
+  if (s.phase !== 'handEnd') fails.push(`eşli el bitmedi: ${s.phase}`);
+}
+// Yer eli sırasındayken ihaleci kalkar, süresini kaçırır, yerine biri oturur: masa hiç kilitlenmez.
+for (let g = 0; g < 40; g++) {
+  let now = 1_000;
+  const bidder = g % 4, dummy = partnerOf(bidder);
+  let s = teamTable(bidder, now);
+  while (s.turn !== dummy) {
+    if (s.phase === 'trickEnd') { now = s.nextAt; s = tick(s, now, rng); continue; }
+    s = applyAction(s, { type: 'play', card: legalCards(s, s.turn)[0] }, `p${controllerOf(s, s.turn)}`, now, rng);
+  }
+  let late = tick(s, s.deadline, rng);
+  if (late.seats[bidder].idle !== 1 || late.seats[dummy].idle !== 0) fails.push('süre aşımı yanlış oyuncuya yazıldı');
+  if (late.trick.length !== s.trick.length + 1) fails.push('süre dolunca yer eli oynanmadı');
+  late = { ...s, seats: s.seats.map((x, i) => (i === bidder ? { ...x, auto: true, idle: 2 } : x)) };
+  const back = applyAction(late, { type: 'resume' }, `p${bidder}`, now + AUTO_MS / 2, rng);
+  if (back.deadline !== now + AUTO_MS / 2 + TURN_MS) fails.push('dönen ihalecinin süresi yenilenmedi');
+  now += 500;
+  const left = applyAction(s, { type: 'leave', userId: `p${bidder}` }, `p${bidder}`, now, rng);
+  if (moverOf(left) !== dummy || left.deadline !== now + TURN_MS) fails.push('ihaleci kalkınca sıra ortağına geçmedi');
+  applyAction(left, { type: 'play', card: legalCards(left, dummy)[0] }, `p${dummy}`, now, rng);
+  const sat = applyAction(left, { type: 'sit', name: 'Yeni', seat: bidder }, 'yeni', now + 700, rng);
+  if (moverOf(sat) !== bidder || sat.deadline !== now + 700 + TURN_MS) fails.push('yeni ihaleciye sıra geçmedi');
+  const gone = applyAction(s, { type: 'leave', userId: `p${dummy}` }, `p${dummy}`, now, rng);
+  if (moverOf(gone) !== bidder || gone.deadline !== s.deadline || gone.botAt !== s.botAt) fails.push('ortak kalkınca ihalecinin süresi bozuldu');
+}
+console.log(JSON.stringify({ dummyHands, dummyPlays, hands, madePct: Math.round((100 * made) / hands), multiRound, failCount: fails.length, fails: [...new Set(fails)].slice(0, 8) }, null, 1));

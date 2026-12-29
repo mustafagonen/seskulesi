@@ -1,11 +1,13 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { ChevronLeft, History, LogOut, Volume2, VolumeX } from 'lucide-react';
+import { ChevronLeft, History } from 'lucide-react';
 import { PokerScene, type Anchors } from './three/scene';
 import { layoutVars, tableLayout, type TableLayout } from '@/components/games/cards/layout';
 import { CardFace } from '@/components/games/cards/CardArt';
-import { isMuted, setMuted, sfx, startAmbient, stopAmbient, unlockAudio } from '@/components/games/blackjack/sound';
+import { Bulbs, CoinRain, StageDealer } from '@/components/games/cards/Casino';
+import { sfx, unlockAudio } from '@/components/games/blackjack/sound';
+import { SoundButtons } from '@/components/games/cards/SoundButtons';
 import {
   AUTO_MS, bare, canAct, holeOpen, LEVELS, live, options, potTotal, seatOf, TURN_MS,
 } from '@/lib/games/poker/engine';
@@ -237,7 +239,6 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
   const togglePre = (k: Pre) => setPre(preKind === k ? { kind: null, deal: 0, street: '', bet: 0 } : { kind: k, deal: s.dealId, street: s.street, bet: s.currentBet });
 
   /* Ses ve duyurular: durum farkından üretilir. */
-  const [muted, setMute] = useState(() => isMuted());
   const [banner, setBanner] = useState<Banner | null>(null);
   const bannerId = useRef(0);
   const say = useCallback((b: Omit<Banner, 'id'>) => setBanner({ ...b, id: ++bannerId.current }), []);
@@ -308,15 +309,6 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
     if (seated && myTurn && !(p.phase === 'betting' && p.turn === my)) sfx.turn();
   }, [s, my, seated, myTurn, say, later]);
 
-  // Kumarhane uğultusu
-  useEffect(() => {
-    if (!active || muted) { stopAmbient(); return; }
-    const on = () => { unlockAudio(); startAmbient(); };
-    window.addEventListener('pointerdown', on, { once: true });
-    startAmbient();
-    return () => { window.removeEventListener('pointerdown', on); stopAmbient(); };
-  }, [active, muted]);
-
   const secLeft = myTurn && s.deadline ? Math.ceil((s.deadline - t) / 1000) : 99;
   useEffect(() => { if (secLeft <= 5 && secLeft > 0) sfx.tick(); }, [secLeft]);
 
@@ -343,7 +335,6 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
   }, [eqKey]);
 
   const [panel, setPanel] = useState<'none' | 'log'>('none');
-  const toggleMute = () => { const v = !muted; setMuted(v); setMute(v); if (!v) unlockAudio(); };
   const sitTarget = (seat: number) => {
     if (seated) return false;
     const x = s.seats[seat];
@@ -361,6 +352,12 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
   const handsToLevel = s.mode === 'tournament' ? s.levelHands - ((s.handNo - 1) % s.levelHands) : 0;
   const result = s.result;
   const iWonUncontested = seated && s.phase === 'handEnd' && !!result?.uncontested && result.pots[0].winners.includes(my) && !s.shown[my];
+  const iWon = seated && showResult && !!result?.pots.some((p) => p.winners.includes(my)) && (result?.net[my] ?? 0) > 0;
+  /* Kurpiyerin sözü: aşama değişince kısa bir baloncukta görünür. */
+  const line = s.phase === 'lobby' ? 'Masamıza hoş geldiniz.'
+    : s.phase === 'finished' ? 'Oyun bitti, teşekkürler.'
+      : s.phase === 'handEnd' ? (showResult && result ? `Pot ${[...new Set(result.pots.flatMap((p) => p.winners))].map((w) => bare(s.seats[w].name)).join(' ve ')} oyuncusunun.` : '')
+        : s.board.length === 0 ? 'Bahisler lütfen.' : s.board.length === 3 ? 'Flop açıldı.' : s.board.length === 4 ? 'Turn kartı açıldı.' : 'River, son kart.';
   const canPre = seated && s.phase === 'betting' && !myTurn && canAct(s, my);
   const preCall = canPre ? options(s, my).toCall : 0;
 
@@ -370,7 +367,9 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
       style={layoutVars(ui) as CSSProperties}
       onPointerDown={() => unlockAudio()}
     >
+      <StageDealer game="poker" at={anchors?.croupier ?? null} top={ui?.stack ? 54 : 10} width={ui?.w ?? 0} flip={ui?.stack} line={line} />
       <div ref={hostRef} className="bk-stage" />
+      {iWon && <CoinRain />}
 
       <header className="bk-top">
         <button type="button" className="bk-iconbtn" onClick={onBack} aria-label="Masalara dön"><ChevronLeft size={18} /> <span>Masalar</span></button>
@@ -390,8 +389,7 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
           {s.log.length > 0 && (
             <button type="button" className={`bk-iconbtn ${panel === 'log' ? 'on' : ''}`} onClick={() => setPanel(panel === 'log' ? 'none' : 'log')} aria-label="Son eller"><History size={16} /><span>Son eller</span></button>
           )}
-          <button type="button" className="bk-iconbtn" onClick={toggleMute} aria-label={muted ? 'Sesi aç' : 'Sesi kapat'}>{muted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
-          <button type="button" className="bk-iconbtn danger" onClick={onLeave} aria-label="Masadan kalk"><LogOut size={16} /><span>Kalk</span></button>
+          <SoundButtons active={active} className="bk-iconbtn" />
         </div>
       </header>
 
@@ -518,7 +516,9 @@ export function PokerTable({ state, userId, now, active, onAction, onBack, onLea
       {/* Turnuva sonu */}
       {s.phase === 'finished' && (
         <div className="bk-modal-wrap">
+          {me?.place === 1 && <CoinRain big />}
           <div className="bk-modal result made">
+            <Bulbs />
             <div className="bk-result-head">
               <span className="bk-result-tag">{s.mode === 'tournament' ? 'TURNUVA BİTTİ' : 'MASA KAPANDI'}</span>
               <h3>{(() => { const c = s.seats.find((x) => x.place === 1); return c ? `${bare(c.name)} şampiyon` : 'Oyun bitti'; })()}</h3>

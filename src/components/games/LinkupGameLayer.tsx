@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
 import { ChevronLeft } from 'lucide-react';
-import { useLinkupGame } from '@/hooks/useLinkupGame';
+import type { useLinkupGame } from '@/hooks/useLinkupGame';
 import { MODE_NAMES } from '@/lib/games/linkup/meta';
 import type { BotLevel, LinkupAction, LinkupMode } from '@/lib/games/linkup/types';
 import { LinkupTable, MODE_HELP } from './linkup/LinkupTable';
@@ -41,20 +41,24 @@ function LevelPicker({ level, onLevel }: { level: BotLevel; onLevel: (l: BotLeve
 }
 
 export function LinkupGameLayer({
-  roomId,
+  game,
   open,
+  onLeave,
+  onDissolve,
   canClear = false,
   onClear,
 }: {
-  roomId: string;
+  game: ReturnType<typeof useLinkupGame>;
   open: boolean;
+  onLeave: () => void;
+  onDissolve: () => void;
   canClear?: boolean;
   onClear?: () => Promise<void>;
 }) {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const userName = session?.user?.nickname || session?.user?.name || 'Oyuncu';
-  const { matches, match, selectMatch, dispatch, createMatch, dissolve, now } = useLinkupGame(roomId);
+  const { matches, match, selectMatch, dispatch, createMatch, now } = game;
   const [mode, setMode] = useState<LinkupMode>('classic');
   const [level, setLevel] = useState<BotLevel>(2);
   const [busy, setBusy] = useState(false);
@@ -93,18 +97,6 @@ export function LinkupGameLayer({
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Maç kurulamadı.');
     } finally { setBusy(false); }
-  };
-
-  const leaveMatch = async () => {
-    if (!match) return;
-    const host = match.hostId === userId;
-    try {
-      if (match.phase === 'lobby' && host && match.seats.filter((s) => s.type === 'human').length === 1) await dissolve();
-      else {
-        if (mySeat >= 0) await dispatch({ type: 'leave', userId });
-        selectMatch(null);
-      }
-    } catch { selectMatch(null); }
   };
 
   return (
@@ -219,7 +211,7 @@ export function LinkupGameLayer({
                   ) : (
                     <button type="button" className="lu-cta" onClick={() => act({ type: 'begin', mode, vsBot: false, level })}>Maçı başlat</button>
                   )}
-                  <button type="button" className="lu-cta ghost" onClick={leaveMatch}>Masayı kapat</button>
+                  <button type="button" className="lu-cta ghost" onClick={onDissolve}>Masayı dağıt</button>
                 </div>
                 {match.seats[1].type === 'open' && <p className="lu-hint">Arkadaşın katılırsa “Maçı başlat” görünür; beklemeden bilgisayara karşı da oynayabilirsin.</p>}
               </>
@@ -230,14 +222,14 @@ export function LinkupGameLayer({
                   {mySeat < 0 && match.seats.some((s) => s.type === 'open') && (
                     <button type="button" className="lu-cta" onClick={() => act({ type: 'join', name: userName })}>Masaya otur</button>
                   )}
-                  <button type="button" className="lu-cta ghost" onClick={leaveMatch}>Ayrıl</button>
+                  <button type="button" className="lu-cta ghost" onClick={onLeave}>{mySeat >= 0 ? 'Masadan kalk' : 'Listeye dön'}</button>
                 </div>
               </>
             )}
           </section>
         </div>
       ) : (
-        <LinkupTable state={match} userId={userId} userName={userName} now={now} onAction={act} onLeave={leaveMatch} />
+        <LinkupTable state={match} userId={userId} userName={userName} now={now} onAction={act} onLeave={onLeave} />
       )}
       {confirmClear && (
         <div className="ok-overlay" role="dialog" aria-modal onClick={() => { if (!wash) setConfirmClear(false); }}>

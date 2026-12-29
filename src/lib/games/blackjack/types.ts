@@ -46,6 +46,8 @@ export interface BJState {
   version: number;
   updatedAt: number;
   phase: Phase;
+  /** Masayı kuran: ilk oturan. Kalkınca yetki masadaki bir oyuncuya geçer. */
+  hostId: string;
   seats: (BJSeat | null)[];
   dealer: { cards: BJCard[]; hole: boolean; holePos: number };
   /** Deste tohumu; sıra yalnızca sunucudaki gizli anahtarla çözülür. */
@@ -62,7 +64,13 @@ export interface BJState {
   nextAt: number;
   /** Bu geçişte masadan ayrılanlar (sunucu cüzdana yazıp temizler). */
   out: { userId: string; chips: number }[];
+  /** Bu geçişte fişi tükenenler (sunucu iflas tablosuna işleyip temizler). */
+  broke: { userId: string; name: string }[];
 }
+
+/** İflas tablosunun bir satırı. */
+export interface BustRow { name: string; count: number; /** Son iflas. */ at: number; me: boolean }
+export interface BustBoard { total: number; rows: BustRow[] }
 
 export type BJAction =
   | { type: 'sit'; seat: number; name: string; chips: number }

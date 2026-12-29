@@ -78,11 +78,19 @@ export function cardKit(renderer: THREE.WebGLRenderer, bin: Bin) {
   return { faces, backMat, make };
 }
 
-/** Çuha, ahşap çıta ve deri kol dayama. */
-export function buildTable(renderer: THREE.WebGLRenderer, a: number, b: number, felt: [string, string], line: number, rail: string) {
+/** Kapalı bir hat boyunca ince boru: ışık şeridi ve altın fitil için. */
+function trim(a: number, b: number, y: number, r: number, mat: THREE.Material, bin: Bin) {
+  const pts = stadium(a, b, 40).map((v) => new THREE.Vector3(v.x, y, -v.y));
+  const geo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 260, r, 8, true);
+  bin.push(geo);
+  return new THREE.Mesh(geo, mat);
+}
+
+/** Çuha, altın çıta, ışık şeridi ve deri kol dayama. */
+export function buildTable(renderer: THREE.WebGLRenderer, a: number, b: number, felt: [string, string], line: number, rail: string, led = '#ffd87a') {
   const group = new THREE.Group();
   const bin: Bin = [];
-  const tex = feltTexture(renderer, a * 2, b * 2, felt, line);
+  const tex = feltTexture(renderer, a * 2, b * 2, felt, line, led);
   const feltGeo = new THREE.ShapeGeometry(new THREE.Shape(stadium(a, b)), 6);
   const pos = feltGeo.attributes.position, uv = feltGeo.attributes.uv;
   for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + a) / (2 * a), (pos.getY(i) + b) / (2 * b));
@@ -93,17 +101,25 @@ export function buildTable(renderer: THREE.WebGLRenderer, a: number, b: number, 
   const band = new THREE.Shape(stadium(a + 0.24, b + 0.24));
   band.holes.push(new THREE.Path(stadium(a, b).reverse()));
   const bandGeo = new THREE.ExtrudeGeometry(band, { depth: 0.07, bevelEnabled: false, curveSegments: 6 });
-  const bandMat = new THREE.MeshLambertMaterial({ color: '#8a5a34' });
+  const bandMat = new THREE.MeshLambertMaterial({ color: '#d59f3c', emissive: '#4a2c04' });
   const bandMesh = new THREE.Mesh(bandGeo, bandMat);
   bandMesh.rotation.x = -Math.PI / 2; bandMesh.receiveShadow = true;
 
   const pts = stadium(a + 0.24 + RAIL_R * 0.9, b + 0.24 + RAIL_R * 0.9, 40).map((v) => new THREE.Vector3(v.x, 0.1, -v.y));
   const railGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true, 'centripetal'), 320, RAIL_R, 24, true);
-  const railMat = new THREE.MeshStandardMaterial({ color: rail, roughness: 0.82 });
+  const railMat = new THREE.MeshStandardMaterial({ color: rail, roughness: 0.42 });
   const railMesh = new THREE.Mesh(railGeo, railMat);
   railMesh.castShadow = true; railMesh.receiveShadow = true;
 
-  group.add(top, bandMesh, railMesh);
+  // Çuhanın kenarında ışık şeridi, kol dayamanın dışında altın fitil. Parlama dokuda çizilidir; ek ışık kaynağı yok.
+  const ledMat = new THREE.MeshBasicMaterial({ color: led });
+  const goldMat = new THREE.MeshStandardMaterial({ color: '#e9b64e', roughness: 0.35, emissive: '#5a3704' });
+  bin.push(ledMat, goldMat);
+  group.add(
+    top, bandMesh, railMesh,
+    trim(a + 0.03, b + 0.03, 0.085, 0.035, ledMat, bin),
+    trim(a + RAIL_OUT - 0.05, b + RAIL_OUT - 0.05, 0.1, 0.05, goldMat, bin),
+  );
   bin.push(tex, feltGeo, feltMat, bandGeo, bandMat, railGeo, railMat);
   return { group, dispose: () => { for (const d of bin) d.dispose(); } };
 }
@@ -122,6 +138,18 @@ export function buildLogo(renderer: THREE.WebGLRenderer, text: string, width: nu
 /** Masanın dış hattı; kamera bunu ekrandaki alana sığdırır. */
 export function outline(a: number, b: number, turned: boolean) {
   return stadium(a + RAIL_OUT, b + RAIL_OUT, 12).map((v) => (turned ? new THREE.Vector3(v.y, 0.3, v.x) : new THREE.Vector3(v.x, 0.3, v.y)));
+}
+
+/**
+ * Kurpiyerin durduğu köşe: masanın arka kavisi. Yatayda solda, dikeyde (üst solda bilgi şeridi olduğu için) sağda.
+ * `out` çuhanın kenarından dışarı doğru uzaklıktır.
+ */
+export function croupierSpot(a: number, b: number, turned: boolean, out: number) {
+  const t = (turned ? 52 : 36) * (Math.PI / 180);
+  const r = b + out;
+  return turned
+    ? new THREE.Vector3(r * Math.cos(t), 0, -(a - b) - r * Math.sin(t))
+    : new THREE.Vector3(-(a - b) - r * Math.cos(t), 0, -r * Math.sin(t));
 }
 
 /** Verilen noktalar tam olarak `rect` içine sığacak uzaklığı bulur, sonra görüntüyü o alana kaydırır. */

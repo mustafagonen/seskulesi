@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { BatakState } from '@/lib/games/batak/types';
 import { tableLayout, type TableLayout } from '@/components/games/cards/layout';
 import {
-  addLights, buildLogo, buildTable, cardKit, CH, CW, fitCamera, makeRenderer, outline, RAIL_OUT, screenPoint,
+  addLights, buildLogo, buildTable, cardKit, CH, croupierSpot, CW, fitCamera, makeRenderer, outline, RAIL_OUT, screenPoint,
 } from '@/components/games/cards/tableKit';
 import { chipTexture, chipTopTexture, dealerTexture } from '@/components/games/cards/textures';
 
@@ -28,6 +28,10 @@ export interface SceneInput {
   open: boolean;
   legal: Set<number>;
   myTurn: boolean;
+  /** Eli masada açık duran koltuk (eşli oyunda ihalecinin ortağı), yoksa -1. */
+  dummy: number;
+  /** Sıra bendeyken hangi koltuğun elinden oynadığım: kendim ya da açık duran ortağım. */
+  playSeat: number;
 }
 
 export interface Anchor { x: number; y: number }
@@ -77,6 +81,8 @@ export class BatakScene {
   private width = 1;
   /** Dikey ekranda masa 90° döner; uzun kenar ekranın boyuna gelir. */
   private portrait = false;
+  /** Kameranın baktığı yönün tersi (birim vektör). */
+  private dir = new THREE.Vector3(0, 0.82, 0.57).normalize();
   private table: ReturnType<typeof buildTable> | null = null;
   private logo: THREE.Mesh;
   private ui: TableLayout = tableLayout('batak', 1, 1);
@@ -85,7 +91,7 @@ export class BatakScene {
 
   constructor(
     private host: HTMLElement,
-    private cb: { onPick: (card: number) => void; onHover?: (card: number) => void; onLayout?: (a: Anchor[]) => void },
+    private cb: { onPick: (card: number) => void; onHover?: (card: number) => void; onLayout?: (a: Anchor[], croupier: Anchor) => void },
   ) {
     const r = makeRenderer(host, 'bk-canvas');
     this.renderer = r;
@@ -112,7 +118,7 @@ export class BatakScene {
     this.portrait = portrait;
     if (this.table) { this.scene.remove(this.table.group); this.table.dispose(); }
     const [a, b] = portrait ? PORT : LAND;
-    this.table = buildTable(this.renderer, a, b, ['#1c6f49', '#10492f'], 1.5, '#33231d');
+    this.table = buildTable(this.renderer, a, b, ['#1f8a58', '#0b4a30'], 1.5, '#3a0d18');
     this.table.group.rotation.y = portrait ? Math.PI / 2 : 0;
     this.scene.add(this.table.group);
   }
@@ -175,9 +181,12 @@ export class BatakScene {
   private faceUp(yaw: number) { return this.quat(-Math.PI / 2, yaw, 0); }
   private faceDown(yaw: number) { return this.quat(Math.PI / 2, yaw, 0); }
 
-  /** Kart destesi dağıtanın önünde. */
-  private deckPose(dealerRel: number, k: number): Pose {
-    return { p: this.seatPoint(dealerRel, -0.4, 0.02 + k * 0.0045, this.seatD(dealerRel) - 1.55), q: this.faceDown(YAW[dealerRel]), s: 1 };
+  /** Desteyi kurpiyer tutar: kartlar onun önünden uçar. */
+  private deckPose(k: number): Pose {
+    const [a, b] = this.portrait ? PORT : LAND;
+    const p = croupierSpot(a, b, this.portrait, -0.75);
+    p.y = 0.3 + k * 0.0045;
+    return { p, q: this.faceDown(0), s: 0.9 };
   }
   private fanPose(rel: number, i: number, n: number): Pose {
     const mid = (n - 1) / 2;
@@ -196,9 +205,54 @@ export class BatakScene {
     const p = this.seatPoint(rel, (hash(card) - 0.5) * 0.18, 0.012 + order * 0.006, off);
     return { p, q: this.faceUp((hash(card + 7) - 0.5) * 0.14), s: 1.5 };
   }
+  /** Masaya açılan el. Kartlar yatmaz, bize doğru kalkar: karşıdaki elin sayıları da rahat okunur. */
+  private openPoses(rel: number, hand: number[]): Pose[] {
+    const { dir, portrait } = this;
+    const q = this.quat(-Math.asin(dir.y), 0, 0);
+    const up = new THREE.Vector3(0, dir.z, -dir.y);
+    const n = hand.length;
+    const half = Math.ceil(n / 2);
+    const side = rel % 2 === 1;
+    // Her kartın panel üzerindeki yeri (x sağa, y yukarı).
+    const at: [number, number][] = [];
+    let s: number;
+    let c: THREE.Vector3;
+    if (side && portrait) {
+      s = 0.95; c = new THREE.Vector3(rel === 1 ? -2.9 : 2.9, 0.4, -0.2);
+      hand.forEach((_, i) => { const col = i < half ? 0 : 1; at.push([(col - 0.5) * 0.95, ((half - 1) / 2 - (i - col * half)) * 0.66]); });
+    } else if (side) {
+      // Her renk ayrı sırada, briçteki yer eli gibi.
+      s = 0.92; c = new THREE.Vector3(rel === 1 ? -4.15 : 4.15, 0.45, -0.1);
+      const suits = [...new Set(hand.map((x) => Math.floor(x / 13)))];
+      hand.forEach((x, i) => {
+        const row = suits.indexOf(Math.floor(x / 13));
+        const first = hand.findIndex((y) => Math.floor(y / 13) === suits[row]);
+        const len = hand.filter((y) => Math.floor(y / 13) === suits[row]).length;
+        const gap = Math.min(0.46, (3.1 - CW * s) / Math.max(1, len - 1));
+        at.push([(i - first - (len - 1) / 2) * gap, ((suits.length - 1) / 2 - row) * 0.82]);
+      });
+    } else {
+      s = 1.15; c = rel === 2 ? new THREE.Vector3(0, 0.5, portrait ? -3.77 : -3) : new THREE.Vector3(0, 1.1, portrait ? 4 : 3.7);
+      const top = n - half;
+      hand.forEach((_, i) => {
+        if (!portrait || n < 5) at.push([(i - (n - 1) / 2) * (portrait ? 0.86 : 0.62), 0]);
+        else if (i < top) at.push([(i - (top - 1) / 2) * 0.86, 0.49]);
+        else at.push([(i - top - (half - 1) / 2) * 0.86, -0.49]);
+      });
+    }
+    return hand.map((card, i) => {
+      const legal = this.input?.myTurn && this.input.legal.has(card);
+      const hot = legal && card === this.hovered;
+      const p = c.clone().addScaledVector(up, at[i][1] + (legal ? 0.1 : 0) + (hot ? 0.12 : 0)).addScaledVector(dir, i * 0.012 + (hot ? 0.2 : 0));
+      p.x += at[i][0];
+      return { p, q, s };
+    });
+  }
   private pilePose(rel: number, j: number, k: number, card: number): Pose {
-    const lx = 1.55 + j * 0.36;
-    const lz = this.seatD(rel) - 1.35;
+    // Dar uçta (dikey masada benim önüm) desteler iki sıraya bölünür, çuhadan taşmaz.
+    const per = this.portrait && this.far(rel) ? 6 : 13;
+    const lx = 1.55 + (j % per) * 0.3;
+    const lz = this.seatD(rel) - 1.35 - Math.floor(j / per) * 0.6;
     const p = this.seatPoint(rel, lx, 0.012 + k * 0.009 + j * 0.004, lz);
     const yaw = YAW[rel] + (j % 2 ? 0.12 : -0.08) + (hash(card) - 0.5) * 0.08;
     return { p, q: this.faceDown(yaw), s: 0.9 };
@@ -272,8 +326,10 @@ export class BatakScene {
   }
 
   update(input: SceneInput) {
+    const moved = this.input?.dummy !== input.dummy || this.input?.my !== input.my;
     this.input = input;
     this.layout();
+    if (moved) this.emitAnchors();
   }
 
   private layout() {
@@ -285,14 +341,16 @@ export class BatakScene {
     const fresh = s.dealId !== this.lastDeal && s.phase !== 'lobby';
     // Yeni el: kartlar dağıtanın önündeki desteden tek tek uçar (sayfa sonradan açıldıysa yalnızca ihale sırasında).
     const dealing = fresh && (this.lastDeal !== -1 || s.phase === 'bidding');
+    const first = this.lastDeal === -1;
     this.lastDeal = s.dealId;
     const dRel = rel(s.dealer);
     const touched = new Set<Body>();
+    const deck = (order: number) => this.deckPose(51 - order);
     const deal = (seatRel: number, k: number): Anim | null => {
       if (!dealing) return null;
       // Dağıtan sağındaki oyuncudan başlar (saat yönünün tersi).
       const order = k * 4 + ((dRel - seatRel + 3) % 4);
-      return { dur: 380, arc: 0.45, delay: 250 + order * 34, from: this.deckPose(dRel, 51 - order) };
+      return { dur: 380, arc: 0.45, delay: 250 + order * 34, from: deck(order) };
     };
 
     if (fresh) { for (const b of this.cards) this.hide(b); for (const b of this.blinds) this.hide(b); }
@@ -308,6 +366,16 @@ export class BatakScene {
           if (c < 0) return;
           const b = this.cards[c];
           this.retarget(b, poses[i], deal(r, i) ?? { dur: 220 }, now);
+          touched.add(b);
+        });
+      } else if (hand.some((c) => c >= 0)) {
+        // Yer eli: koz seçilince kartlar yelpazeden tek tek açılıp masaya dizilir.
+        const poses = this.openPoses(r, hand);
+        hand.forEach((c, i) => {
+          if (c < 0) return;
+          const b = this.cards[c];
+          const reveal: Anim | null = !b.shown && !first ? { dur: 620, arc: 0.8, delay: 120 + i * 55, from: this.fanPose(r, i, hand.length) } : null;
+          this.retarget(b, poses[i], reveal ?? { dur: 220 }, now);
           touched.add(b);
         });
       } else {
@@ -339,8 +407,10 @@ export class BatakScene {
     // Alınan eller, kazananın önünde kapalı desteler
     const perSeat = [0, 0, 0, 0];
     (s.history ?? []).forEach((tr) => {
-      const r = rel(tr.winner);
-      const j = perSeat[tr.winner]++;
+      // Açık elin aldıkları ihalecinin önünde toplanır; yer elinin önü boş kalır.
+      const owner = tr.winner === inp.dummy ? (tr.winner + 2) % 4 : tr.winner;
+      const r = rel(owner);
+      const j = perSeat[owner]++;
       tr.cards.forEach((t, k) => {
         const b = this.cards[t.card];
         const to = this.pilePose(r, j, k, t.card);
@@ -355,11 +425,20 @@ export class BatakScene {
 
     // Dağıtıcı düğmesi
     if (s.phase !== 'lobby') {
-      const p = this.seatPoint(dRel, -1.15, 0.04, this.seatD(dRel) - 1.25);
+      const p = s.dealer === inp.dummy && s.hands[s.dealer]?.some((c) => c >= 0) && !(inp.open && s.dealer === inp.my)
+        ? this.buttonBeside(dRel)
+        : this.seatPoint(dRel, -1.15, 0.04, this.seatD(dRel) - 1.25);
       this.retarget(this.dealerBtn, { p, q: new THREE.Quaternion(), s: 1 }, { dur: 600, arc: 0.3 }, now);
     } else this.hide(this.dealerBtn);
 
     this.layoutChips(s, rel);
+  }
+
+  /** Dağıtan yer eliyse düğme açık kartların altında kalmaz, yanına konur. */
+  private buttonBeside(rel: number) {
+    const side = rel % 2 === 1;
+    if (side) return this.seatPoint(rel, (rel === 1 ? 1 : -1) * (this.portrait ? 3.5 : 2.75), 0.04, this.portrait ? 2.4 : 3.6);
+    return this.seatPoint(rel, (rel === 2 ? 1 : -1) * (this.portrait ? 2.6 : 4.9), 0.04, this.portrait ? 2.1 : 1.9);
   }
 
   /** Puan kadar fiş: her 10 puan bir fiş, en çok 4 sütun. */
@@ -370,6 +449,7 @@ export class BatakScene {
       const r = rel(seat);
       const base = this.seatPoint(r, -2.35, 0, this.seatD(r) - 1.25);
       g.position.copy(base);
+      g.visible = seat !== this.input?.dummy || (this.input.open && seat === this.input.my);
       g.rotation.y = YAW[r];
       if (n === this.chipCount[seat]) continue;
       const grow = n > this.chipCount[seat] && this.chipCount[seat] >= 0;
@@ -396,7 +476,8 @@ export class BatakScene {
     this.pointer.set(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     const inp = this.input;
     if (!inp || !inp.open) return -1;
-    const mine = new Set(inp.state.hands[inp.my] ?? []);
+    // Kendi elim ve sıra ondayken ortağımın açık eli.
+    const mine = new Set([...(inp.state.hands[inp.my] ?? []), ...(inp.myTurn ? inp.state.hands[inp.playSeat] ?? [] : [])]);
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const targets = this.fronts.filter((f) => mine.has(f.userData.card as number) && (f.parent as THREE.Object3D).visible);
     const hits = this.raycaster.intersectObjects(targets, false);
@@ -433,7 +514,7 @@ export class BatakScene {
     this.setTable(this.ui.table.w / this.ui.table.h < 1.12);
     const cam = this.camera;
     cam.fov = 32;
-    const dir = (this.portrait ? new THREE.Vector3(0, 0.93, 0.36) : new THREE.Vector3(0, 0.82, 0.57)).normalize();
+    const dir = this.dir = (this.portrait ? new THREE.Vector3(0, 0.93, 0.36) : new THREE.Vector3(0, 0.82, 0.57)).normalize();
     const [a, b] = this.portrait ? PORT : LAND;
     this.off = fitCamera(cam, dir, outline(a, b, this.portrait), this.ui.table, w, h);
     this.layout();
@@ -443,6 +524,8 @@ export class BatakScene {
   /** HTML isim kartlarının ekran konumları (rel sırasıyla). */
   private emitAnchors() {
     if (!this.cb.onLayout) return;
+    const inp = this.input;
+    const openRel = inp && inp.dummy >= 0 && inp.state.hands[inp.dummy]?.some((c) => c >= 0) ? (inp.my - inp.dummy + 4) % 4 : -1;
     const out: Anchor[] = [];
     const { plate, table } = this.ui;
     const [a, b] = this.portrait ? [PORT[1], PORT[0]] : LAND;
@@ -451,10 +534,16 @@ export class BatakScene {
       // Plaka kol dayamanın dış kenarına, masadan dışarı doğru yaslanır.
       const v = this.seatPoint(r, 0, 0.3, (r % 2 ? a : b) + RAIL_OUT).project(this.camera);
       const x = ((v.x + 1) / 2) * this.width + (r === 1 ? -1 : r === 3 ? 1 : 0) * plate.w * 0.42;
-      const y = ((1 - v.y) / 2) * this.height - (r === 2 ? plate.h * 0.42 : 0);
+      let y = ((1 - v.y) / 2) * this.height - (r === 2 ? plate.h * 0.42 : 0);
+      // Dikey masada yandaki plaka çuhaya taşar; o oyuncunun eli açıksa kartların üstüne çıkar.
+      if (this.portrait && r === openRel && r % 2) y = ((1 - new THREE.Vector3(0, 0.4, -3.3).project(this.camera).y) / 2) * this.height - plate.h * 0.55;
       out.push({ x: clamp(x, plate.w / 2 + 6, this.width - plate.w / 2 - 6), y: Math.max(table.y - plate.h / 2 - 2, y) });
     }
-    this.cb.onLayout(out);
+    const [ta, tb] = this.portrait ? PORT : LAND;
+    const spot = croupierSpot(ta, tb, this.portrait, RAIL_OUT);
+    spot.y = 0.3;
+    spot.project(this.camera);
+    this.cb.onLayout(out, { x: ((spot.x + 1) / 2) * this.width, y: ((1 - spot.y) / 2) * this.height });
   }
 
   setActive(on: boolean) { if (on) this.start(); else this.stop(); }
@@ -480,10 +569,13 @@ export class BatakScene {
     const inp = this.input;
     // Sıra bendeyken oynanabilir kartlar öne çıkar, oynanamayanlar kararır.
     if (inp) {
-      const mine = inp.open ? new Set(inp.state.hands[inp.my] ?? []) : new Set<number>();
+      const turn = inp.myTurn;
+      const mine = new Set(turn ? inp.state.hands[inp.playSeat] ?? [] : []);
+      // Ortağımın elinden oynarken kendi elim hafifçe geri çekilir; göz doğru ele gitsin.
+      const rest = new Set(turn && inp.playSeat !== inp.my ? inp.state.hands[inp.my] ?? [] : []);
       this.fronts.forEach((f, i) => {
-        const dim = mine.has(i) && inp.myTurn && !inp.legal.has(i);
-        (f.material as THREE.MeshBasicMaterial).color.setScalar(dim ? 0.6 : 1);
+        const v = rest.has(i) ? 0.72 : mine.has(i) && !inp.legal.has(i) ? 0.55 : 1;
+        (f.material as THREE.MeshBasicMaterial).color.setScalar(v);
       });
     }
     // Fişler düşerek gelir

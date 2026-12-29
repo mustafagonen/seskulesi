@@ -6,13 +6,14 @@ import { toast } from 'sonner';
 import type { useBlackjackGame } from '@/hooks/useBlackjackGame';
 import { emptyTable, seatOf } from '@/lib/games/blackjack/engine';
 import { BlackjackTable } from './blackjack/BlackjackTable';
+import { CasinoLoader } from './cards/Casino';
 
 type Game = ReturnType<typeof useBlackjackGame>;
 
 export function BlackjackGameLayer({ game, open }: { game: Game; open: boolean }) {
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
-  const { state, dispatch, now } = game;
+  const { state, dispatch, now, ready } = game;
   const [empty] = useState(() => emptyTable());
   const table = state ?? empty;
   const mySeat = userId ? seatOf(table, userId) : -1;
@@ -34,14 +35,19 @@ export function BlackjackGameLayer({ game, open }: { game: Game; open: boolean }
     return run;
   }, [dispatch]);
 
-  const leave = useCallback(async () => {
-    await act({ type: 'leave' });
-  }, [act]);
+  // Masanın durumu gelene kadar yükleme ekranı; bağlantı gecikirse boş masa yine de açılır.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!open || ready) return;
+    const id = window.setTimeout(() => setWaited(true), 3000);
+    return () => window.clearTimeout(id);
+  }, [open, ready]);
 
   return (
     <div className={`bj-layer ${open ? '' : 'is-hidden'}`}>
+      {open && ready === false && !waited && <CasinoLoader game="blackjack" text="Masa hazırlanıyor…" />}
       {open && (
-        <BlackjackTable state={table} userId={userId} now={now} onAction={act} onLeaveTable={leave} />
+        <BlackjackTable state={table} userId={userId} now={now} onAction={act} />
       )}
     </div>
   );

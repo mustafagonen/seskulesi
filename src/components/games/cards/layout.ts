@@ -32,7 +32,8 @@ export function tableLayout(game: 'poker' | 'batak', w: number, h: number): Tabl
   const k = stack ? clamp(Math.min(w / 430, h / 700), 0.78, 1.5) : clamp(Math.min(w / 1150, h / 600), 0.72, 1.6);
   const plate = { /* CSS'teki en büyük plaka genişliğiyle aynı */ w: (stack ? 124 : 161) * k, h: 46 * k };
   const side = stack ? plate.w * 0.34 : plate.w * 0.76;
-  const top = HEADER + plate.h + 20 * k;
+  // Dikey ekranda uzun kenar boldur: masa biraz aşağı iner, arkasındaki kurpiyere yer açılır.
+  const top = HEADER + plate.h + 20 * k + (stack ? clamp(h - w * 1.75, 0, 58 * k) : 0);
   const rect = (bottom: number): Rect => ({ x: side, y: top, w: Math.max(80, w - side * 2), h: Math.max(80, bottom - top) });
 
   if (game === 'poker') {

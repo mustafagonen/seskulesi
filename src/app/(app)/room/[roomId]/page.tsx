@@ -539,7 +539,7 @@ function RoomInner({
           </div>
           </div>
           <MusicCommandHint />
-          <GamesHub roomId={roomId} />
+          <GamesHub key={roomId} roomId={roomId} />
         </div>
         {showChat && (
           <div className="room-chat-panel">

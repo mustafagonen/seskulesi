@@ -1,9 +1,11 @@
 // Blackjack uzun oturum testi: binlerce el, 1–7 oyuncu, rastgele hamleler.
 //   node --experimental-strip-types scripts/sim-blackjack.ts [el sayısı]
-import { applyAction, emptyTable, handValue, MIN_BET, REFILL_CHIPS, SEATS, tick } from '../src/lib/games/blackjack/engine';
+import { applyAction, cashOut, dissolve, emptyTable, handValue, MAX_BET, MIN_BET, REFILL_CHIPS, SEATS, tick } from '../src/lib/games/blackjack/engine';
 import type { BJCtx, BJState } from '../src/lib/games/blackjack/types';
 
 let fails = 0;
+let bustTotal = 0;
+let dissolved = 0;
 const fail = (msg: string) => { fails += 1; if (fails < 30) console.log('HATA:', msg); };
 function rngOf(seed: number) {
   let x = seed >>> 0 || 1;
@@ -39,6 +41,16 @@ function run(seed: number, rounds: number, rigged: boolean) {
   const users = Array.from({ length: SEATS }, (_, i) => `u${i}`);
   // Masadaki herkesin toplam parası (kasa hariç) — kasaya giden/gelen dışında değişmemeli.
   const wallet = new Map<string, number>();
+  // Her iflas bir kez sayılır ve ancak ondan sonra fiş alınabilir.
+  const busts = new Map<string, number>();
+  const refills = new Map<string, number>();
+  const add = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  const noteBroke = (list: BJState['broke']) => {
+    for (const b of list) {
+      add(busts, b.userId);
+      if (busts.get(b.userId)! !== (refills.get(b.userId) ?? 0) + 1) fail(`iflas iki kez sayıldı: ${b.userId}`);
+    }
+  };
   let lastRound = 0;
   let stall = 0;
   const act = (uid: string, a: Record<string, unknown>) => {
@@ -48,7 +60,12 @@ function run(seed: number, rounds: number, rigged: boolean) {
       s = applyAction(s, { ...a, ...extra } as never, uid, now, ctx);
       if (s.version < before.version) fail('sürüm geriledi');
       for (const o of s.out) wallet.set(o.userId, o.chips);
-      s = JSON.parse(JSON.stringify({ ...s, out: [] }));
+      noteBroke(s.broke);
+      if (a.type === 'rebuy') {
+        add(refills, uid);
+        if (busts.get(uid) !== refills.get(uid)) fail(`sayılmamış iflas: ${uid}`);
+      }
+      s = JSON.parse(JSON.stringify({ ...s, out: [], broke: [] }));
     } catch { /* geçersiz hamle: durum değişmemeli */ }
   };
   for (let step = 0; step < rounds * 400 && s.round < rounds; step++) {
@@ -62,7 +79,7 @@ function run(seed: number, rounds: number, rigged: boolean) {
     } else if (r < 0.004) act(uid, { type: 'leave' });
     else if (s.phase === 'betting') {
       if (seat.chips + seat.bet < MIN_BET) act(uid, { type: 'rebuy' });
-      else if (seat.bet === 0 && r < 0.7) act(uid, { type: 'bet', amount: Math.min(seat.chips, [10, 50, 100, 500, 1000][Math.floor(rng() * 5)]) });
+      else if (seat.bet === 0 && r < 0.7) act(uid, { type: 'bet', amount: Math.min(seat.chips, rng() < 0.15 ? MAX_BET : [10, 50, 100, 500, 1000, 5000, 10_000, 25_000][Math.floor(rng() * 8)]) });
       else if (seat.bet > 0 && r < 0.6) act(uid, { type: 'ready' });
     } else if (s.phase === 'insurance' && seat.insurance === null) act(uid, { type: 'insurance', take: r < 0.4 });
     else if (s.phase === 'playing' && s.turn?.seat === i && now >= s.startAt && r < 0.85) {
@@ -70,9 +87,29 @@ function run(seed: number, rounds: number, rigged: boolean) {
     }
     // Zaman ilerler: saat dolan adımı masadaki biri ya da süpürücü işletir.
     const t = tick(s, now, ctx);
-    if (t !== s) { for (const o of t.out) wallet.set(o.userId, o.chips); s = JSON.parse(JSON.stringify({ ...t, out: [] })); }
+    if (t !== s) { for (const o of t.out) wallet.set(o.userId, o.chips); noteBroke(t.broke); s = JSON.parse(JSON.stringify({ ...t, out: [], broke: [] })); }
+
+    // Kuran arada bir masayı dağıtır: herkes kalkar, bitmemiş eller iade edilir, kurucu kaybından kaçamaz.
+    if (rng() < 0.002 && s.seats.some(Boolean)) {
+      dissolved += 1;
+      const was = s;
+      const d = dissolve(s, now, ctx);
+      if (d.seats.some(Boolean)) fail('dağıtılan masada oyuncu kaldı');
+      if (d.out.length !== was.seats.filter(Boolean).length) fail('dağıtınca bir oyuncunun fişi kayboldu');
+      for (const x of was.seats) {
+        if (!x || !(was.phase === 'playing' || was.phase === 'insurance') || now >= was.deadline) continue;
+        const got = d.out.find((o) => o.userId === x.userId)!.chips;
+        if (x.userId !== was.hostId && x.hands.some((h) => !h.done) && got !== cashOut(was, x)) fail('bitmemiş elin bahsi iade edilmedi');
+        if (x.userId === was.hostId && x.hands.length && x.hands.every((h) => handValue(h.cards).total > 21) && got > x.chips + (x.insurance ?? 0) * 3) fail('batan kurucu bahsini geri aldı');
+      }
+      for (const o of d.out) wallet.set(o.userId, o.chips);
+      noteBroke(d.broke);
+      s = { ...emptyTable(), round: was.round };
+      continue;
+    }
 
     // Değişmezler
+    if (s.seats.some((x) => x && !x.leaving) && !s.seats.some((x) => x?.userId === s.hostId)) fail('masanın kurucusu yok');
     for (const x of s.seats) {
       if (!x) continue;
       if (!(x.chips >= 0) || !Number.isInteger(x.chips)) fail(`negatif/bozuk fiş ${x.chips}`);
@@ -95,6 +132,7 @@ function run(seed: number, rounds: number, rigged: boolean) {
     if (s.round !== lastRound) { lastRound = s.round; stall = 0; }
     else if (s.phase !== 'betting' && ++stall > 2000) { fail(`takıldı: faz ${s.phase} round ${s.round}`); break; }
   }
+  bustTotal += [...busts.values()].reduce((a, b) => a + b, 0);
   return s.round;
 }
 
@@ -102,6 +140,6 @@ const N = Number(process.argv[2] || 3000);
 let total = 0;
 for (let seed = 1; seed <= 6; seed++) total += run(seed, Math.ceil(N / 6), false);
 const rig = run(99, 200, true);
-console.log(`normal ${total} el, hileli deste ${rig} el`);
+console.log(`normal ${total} el, hileli deste ${rig} el, ${bustTotal} iflas, ${dissolved} kez dağıtıldı`);
 if (fails) { console.log(`\n${fails} HATA`); process.exit(1); }
 console.log('\nblackjack tamam');

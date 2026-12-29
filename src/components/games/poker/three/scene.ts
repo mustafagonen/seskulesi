@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { PokerState } from '@/lib/games/poker/types';
 import { tableLayout, type TableLayout } from '@/components/games/cards/layout';
 import {
-  addLights, buildLogo, buildTable, cardGeometry, cardKit, CH, CW, fitCamera, makeRenderer, outline, RAIL_OUT, screenPoint,
+  addLights, buildLogo, buildTable, cardGeometry, cardKit, CH, croupierSpot, CW, fitCamera, makeRenderer, outline, RAIL_OUT, screenPoint,
 } from '@/components/games/cards/tableKit';
 import { chipTexture, chipTopTexture, dealerTexture } from '@/components/games/cards/textures';
 
@@ -17,6 +17,12 @@ import { chipTexture, chipTopTexture, dealerTexture } from '@/components/games/c
 /** Çuhanın yarı uzunlukları: yatay düzen ve dikey (90° dönmüş, daha tombul) düzen. */
 const LAND: [number, number] = [6.9, 3.75];
 const PORT: [number, number] = [5.2, 4.1];
+/**
+ * Koltuk açıları (derece; 0 = ben, saat yönünde). Kurpiyerin köşesi (yatayda üst sol, dikeyde üst sağ) boş kalır;
+ * dikeyde yandakiler ortadaki kartlara değmesin diye yukarı ya da aşağı kayar.
+ */
+const SEATS_LAND: Record<number, number[]> = { 2: [0, 180], 3: [0, 94, 246], 4: [0, 90, 180, 270], 5: [0, 72, 168, 222, 288], 6: [0, 50, 97, 180, 240, 300] };
+const SEATS_PORT: Record<number, number[]> = { 2: [0, 180], 3: [0, 114, 246], 4: [0, 112, 180, 248], 5: [0, 66, 132, 188, 294], 6: [0, 60, 120, 180, 246, 300] };
 const CHIP_R = 0.2;
 const CHIP_H = 0.058;
 const DENOMS: [number, string, string][] = [
@@ -33,7 +39,7 @@ export interface SceneInput {
 }
 
 export interface Anchor { x: number; y: number }
-export interface Anchors { plates: Anchor[]; bets: Anchor[]; pot: Anchor; board: Anchor }
+export interface Anchors { plates: Anchor[]; bets: Anchor[]; pot: Anchor; board: Anchor; croupier: Anchor }
 
 interface Pose { p: THREE.Vector3; q: THREE.Quaternion; s: number }
 interface Anim { dur: number; delay?: number; arc?: number; from?: Pose }
@@ -128,7 +134,7 @@ export class PokerScene {
     this.portrait = portrait;
     if (this.table) { this.scene.remove(this.table.group); this.table.dispose(); }
     const [a, b] = portrait ? PORT : LAND;
-    this.table = buildTable(this.renderer, a, b, ['#17705a', '#0c4a3b'], 1.55, '#24262d');
+    this.table = buildTable(this.renderer, a, b, ['#2b3f9e', '#131a55'], 1.55, '#1a1026', '#c79bff');
     this.table.group.rotation.y = portrait ? Math.PI / 2 : 0;
     this.scene.add(this.table.group);
     this.logo.position.z = portrait ? 2.6 : 1.75;
@@ -222,9 +228,8 @@ export class PokerScene {
 
   /** Koltuğun masa kenarındaki noktası ve yüzü (yaw). */
   private seatFrame(r: number, n: number) {
-    let phi = (2 * Math.PI * r) / n;
-    // Dikey masada tam yanda oturan oyuncu ortadaki kartlara değmesin diye biraz yukarı kayar.
-    if (this.portrait && n === 4 && r % 2) phi = r === 1 ? 1.95 : 2 * Math.PI - 1.95;
+    const deg = (this.portrait ? SEATS_PORT : SEATS_LAND)[n]?.[r];
+    const phi = deg === undefined ? (2 * Math.PI * r) / n : (deg * Math.PI) / 180;
     const [a, b] = this.axes();
     const x = -a * Math.sin(phi), z = b * Math.cos(phi);
     const nx = x / (a * a), nz = z / (b * b);
@@ -240,13 +245,17 @@ export class PokerScene {
   private faceUp(yaw: number) { return this.quat(-Math.PI / 2, yaw, 0); }
   private faceDown(yaw: number) { return this.quat(Math.PI / 2, yaw, 0); }
 
-  /** Kartların dağıtıldığı ve çekilen kartların toplandığı nokta ile pot. */
+  /** Çekilen kartların toplandığı nokta ile pot. */
   private spot(name: 'deck' | 'pot') {
     if (name === 'deck') return new THREE.Vector3(0, 0, -1.6);
     return this.portrait ? new THREE.Vector3(0.45, 0, 1.45) : new THREE.Vector3(0.45, 0, -1.2);
   }
   private deckPose(k = 0): Pose {
-    return { p: this.spot('deck').add(new THREE.Vector3(0, 0.17 + k * 0.004, 0)), q: this.faceDown(0), s: 0.8 };
+    // Desteyi kurpiyer tutar: kartlar onun önünden uçar.
+    const [a, b] = this.portrait ? PORT : LAND;
+    const p = croupierSpot(a, b, this.portrait, -0.75);
+    p.y = 0.3 + k * 0.004;
+    return { p, q: this.faceDown(0), s: 0.8 };
   }
   private boardPose(i: number): Pose {
     const s = 1.34;
@@ -563,7 +572,10 @@ export class PokerScene {
     // Pot etiketi fişlerin solunda durur; karşıdaki açılan kartları örtmez.
     const potV = this.spot('pot');
     potV.x -= 0.5;
-    this.cb.onLayout({ plates, bets, pot: this.project(potV), board: this.project(new THREE.Vector3(0, 0, this.boardPose(2).p.z - 1.05)) });
+    const [ta, tb] = this.portrait ? PORT : LAND;
+    const corner = croupierSpot(ta, tb, this.portrait, RAIL_OUT);
+    corner.y = 0.3;
+    this.cb.onLayout({ croupier: this.project(corner), plates, bets, pot: this.project(potV), board: this.project(new THREE.Vector3(0, 0, this.boardPose(2).p.z - 1.05)) });
   }
 
   setActive(on: boolean) { if (on) this.start(); else this.stop(); }

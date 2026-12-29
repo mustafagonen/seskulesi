@@ -3,10 +3,13 @@ let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
 let muted = false;
 let noise: AudioBuffer | null = null;
-let ambient: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+let musicOn = true;
 
 function loadMuted() {
-  try { muted = localStorage.getItem('bj-muted') === '1'; } catch { /* yoksay */ }
+  try {
+    muted = localStorage.getItem('bj-muted') === '1';
+    musicOn = localStorage.getItem('casino-music') !== '0';
+  } catch { /* yoksay */ }
 }
 if (typeof window !== 'undefined') loadMuted();
 
@@ -93,22 +96,46 @@ export const sfx = {
   push() { tone(440, 0.18, 0.12, 0, 'sine'); tone(440, 0.18, 0.12, 0.2, 'sine'); },
 };
 
-/** Kumarhane uğultusu: kısık kahverengi gürültü. */
-export function startAmbient() {
-  const c = ac();
-  if (!c || !master || !noise || ambient) return;
-  const src = c.createBufferSource();
-  src.buffer = noise; src.loop = true; src.playbackRate.value = 0.35;
-  const f = c.createBiquadFilter();
-  f.type = 'lowpass'; f.frequency.value = 520;
-  const g = c.createGain();
-  g.gain.value = 0.05;
-  src.connect(f); f.connect(g); g.connect(master);
-  src.start();
-  ambient = { src, gain: g };
+/* ───────── fon müziği ───────── */
+
+/** Kevin MacLeod (incompetech.com), CC BY 4.0. Lisans gereği adı mağaza ekranında yazar. */
+const TRACKS = ['backbay-lounge', 'airport-lounge', 'bossa-antigua', 'deuces'];
+/** Sohbetin altında kalacak kadar kısık. */
+const MUSIC_VOL = 0.45;
+let player: { el: HTMLAudioElement; gain: GainNode; track: number } | null = null;
+let pausing = 0;
+
+export function isMusicOn() { return musicOn; }
+export function setMusicOn(v: boolean) {
+  musicOn = v;
+  try { localStorage.setItem('casino-music', v ? '1' : '0'); } catch { /* yoksay */ }
 }
-export function stopAmbient() {
-  if (!ambient) return;
-  try { ambient.src.stop(); } catch { /* yoksay */ }
-  ambient = null;
+
+/** Müziği kaldığı yerden, yumuşakça açar. Parça bitince sıradakine geçer. */
+export function startMusic() {
+  const c = ac();
+  if (!c || !master || muted || !musicOn) return;
+  window.clearTimeout(pausing);
+  if (!player) {
+    const el = new Audio();
+    const gain = c.createGain();
+    gain.gain.value = 0;
+    c.createMediaElementSource(el).connect(gain);
+    gain.connect(master);
+    const p = { el, gain, track: Math.floor(Math.random() * TRACKS.length) };
+    const load = () => { el.src = `/casino/muzik/${TRACKS[p.track]}.mp3`; };
+    el.addEventListener('ended', () => { p.track = (p.track + 1) % TRACKS.length; load(); void el.play().catch(() => {}); });
+    load();
+    player = p;
+  }
+  void player.el.play().catch(() => { /* tarayıcı izin vermedi: ilk dokunuşta yeniden denenir */ });
+  player.gain.gain.setTargetAtTime(MUSIC_VOL, c.currentTime, 0.6);
+}
+
+export function stopMusic() {
+  if (!player || !ctx) return;
+  const { el, gain } = player;
+  gain.gain.setTargetAtTime(0, ctx.currentTime, 0.12);
+  window.clearTimeout(pausing);
+  pausing = window.setTimeout(() => el.pause(), 500);
 }

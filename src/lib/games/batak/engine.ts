@@ -21,6 +21,19 @@ export const suitOf = (c: number) => Math.floor(c / 13) as Suit;
 export const rankOf = (c: number) => c % 13;
 export const partnerOf = (seat: number) => (seat + 2) % 4;
 export const teamOf = (seat: number) => seat % 2;
+/**
+ * Yer eli: eşli oyunda koz seçilince ihaleyi alanın ortağı kartlarını masaya açar. Açık el yoksa -1.
+ */
+export const dummyOf = (s: BatakState) => (s.mode === 'team' && s.contract && s.contract.trump !== null ? partnerOf(s.contract.seat) : -1);
+/**
+ * Bu koltuğun kartını kim atar. Yer elini ihaleyi alan oynar; ihaleyi bot aldıysa ortağı olan
+ * oyuncu oyunun dışında kalmasın diye kendi (açık) elini kendisi oynar.
+ */
+export function controllerOf(s: BatakState, seat: number): number {
+  if (seat < 0 || seat !== dummyOf(s)) return seat;
+  const c = (s.contract as Contract).seat;
+  return s.seats[c].type === 'human' ? c : seat;
+}
 const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
 
 export function waitingTable(hostId: string, name: string): BatakState {
@@ -120,8 +133,11 @@ function actor(s: BatakState): number {
   return -1;
 }
 
+/** Sıradaki hamleyi yapacak koltuk (yer eli sırasında ihaleyi alan). */
+export const moverOf = (s: BatakState) => controllerOf(s, actor(s));
+
 function arm(s: BatakState, now: number, rng: Rng) {
-  const a = actor(s);
+  const a = moverOf(s);
   s.deadline = 0; s.botAt = 0;
   if (a < 0) return;
   if (s.seats[a].type === 'bot') s.botAt = now + 750 + Math.floor(rng() * 900);
@@ -176,7 +192,8 @@ function doTrump(s: BatakState, suit: Suit, now: number, rng: Rng) {
   const c = s.contract as Contract;
   c.trump = suit;
   s.phase = 'playing'; s.leader = c.seat; s.turn = c.seat; s.trick = []; s.trickNo = 0;
-  s.lastText = `Koz ${SUIT_NAME[suit]} ${SUIT_SYMBOL[suit]}. ${s.seats[c.seat].name} başlıyor.`;
+  const open = dummyOf(s);
+  s.lastText = `Koz ${SUIT_NAME[suit]} ${SUIT_SYMBOL[suit]}. ${open >= 0 ? `${s.seats[open].name} elini açtı. ` : ''}${s.seats[c.seat].name} başlıyor.`;
   arm(s, now, rng);
 }
 
@@ -263,7 +280,7 @@ export function tick(state: BatakState, now: number, rng: Rng = Math.random): Ba
   const due = (() => {
     switch (state.phase) {
       case 'bidding': case 'trump': case 'playing': {
-        const a = actor(state);
+        const a = moverOf(state);
         if (a < 0) return false;
         return state.seats[a].type === 'bot' ? !!state.botAt && now >= state.botAt : !!state.deadline && now >= state.deadline;
       }
@@ -278,7 +295,7 @@ export function tick(state: BatakState, now: number, rng: Rng = Math.random): Ba
     case 'handEnd': endHand(s, now, rng); break;
     default: {
       const a = actor(s);
-      const seat = s.seats[a];
+      const seat = s.seats[moverOf(s)];
       if (seat.type === 'human') {
         seat.idle++;
         if (seat.idle >= 2) seat.auto = true;
@@ -338,7 +355,7 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
       s.seats[i] = { type: 'human', userId, name: action.name, idle: 0 };
       if (s.phase !== 'lobby') {
         s.lastText = `${action.name}, botun yerine oturdu.`;
-        if (actor(s) === i) arm(s, now, rng);
+        if (moverOf(s) === i) arm(s, now, rng);
       }
       break;
     }
@@ -356,7 +373,8 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
           const next = s.seats.find((x) => x.type === 'human');
           if (next) s.hostId = next.userId;
         }
-        if (actor(s) === me) arm(s, now, rng);
+        // Kalkan ihaleciyse yer elinin sırası da ondaydı: saat yeniden kurulur.
+        if (moverOf(state) === me) arm(s, now, rng);
       }
       break;
     }
@@ -384,7 +402,7 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
       if (me < 0) fail('Bu masada yerin yok.');
       if (!s.seats[me].auto && !s.seats[me].idle) return state;
       s.seats[me].auto = false; s.seats[me].idle = 0;
-      if (actor(s) === me) arm(s, now, rng);
+      if (moverOf(s) === me) arm(s, now, rng);
       break;
     }
     case 'bid': {
@@ -407,11 +425,14 @@ export function applyAction(state: BatakState, action: BatakAction, userId: stri
     }
     case 'play': {
       if (s.phase !== 'playing') fail('Şu an kart atılmıyor.');
-      if (me !== s.turn) fail('Sıra sende değil.');
-      if (!s.hands[me].includes(action.card)) fail('Bu kart elinde yok.');
-      if (!legalCards(s, me).includes(action.card)) fail(playRuleHint(s, me));
+      const seat = s.turn;
+      if (me < 0 || me !== controllerOf(s, seat)) {
+        fail(me >= 0 && me === seat ? `Elin açık; kartlarını ${s.seats[controllerOf(s, seat)].name} oynuyor.` : 'Sıra sende değil.');
+      }
+      if (!s.hands[seat].includes(action.card)) fail(seat === me ? 'Bu kart elinde yok.' : 'Sıra ortağının açık elinde; onun kartlarından birini oyna.');
+      if (!legalCards(s, seat).includes(action.card)) fail(playRuleHint(s, seat));
       s.seats[me].idle = 0; s.seats[me].auto = false;
-      doPlay(s, me, action.card, now, rng);
+      doPlay(s, seat, action.card, now, rng);
       break;
     }
   }
@@ -431,8 +452,10 @@ export function playRuleHint(s: BatakState, me: number) {
 
 /* ───────── görünümler ───────── */
 
+/** Odadaki herkesin gördüğü hal: eller kapalı, yalnızca yer eli açık. */
 export function redact(s: BatakState): BatakState {
-  return { ...s, hands: s.hands.map((h) => h.map(() => -1)) };
+  const open = dummyOf(s);
+  return { ...s, hands: s.hands.map((h, i) => (i === open ? [...h] : h.map(() => -1))) };
 }
 export function publicView(s: BatakState, userId: string): BatakState {
   const me = seatOf(s, userId);
