@@ -14,6 +14,7 @@ import {
 } from '@/lib/games/batak/engine';
 import { botTrump, estimate, teamEstimate } from '@/lib/games/batak/bot';
 import type { BatakAction, BatakSeat, BatakState, Suit } from '@/lib/games/batak/types';
+import { initials } from '@/lib/initials';
 
 type Act = (a: Partial<BatakAction> & { type: string }) => Promise<boolean>;
 const RED = (s: number) => s === 1 || s === 2;
@@ -77,7 +78,7 @@ function Plate({ s, seat, rel, at, t, me, canSit, onSit }: {
       style={style}
     >
       <div className="bk-ava" style={{ ['--p' as string]: pct }}>
-        <span>{open ? '?' : x.name.replace(/\s*\(Bot\)$/, '').slice(0, 1).toUpperCase()}</span>
+        <span>{open ? '?' : initials(x.name)}</span>
         {s.dealer === seat && s.phase !== 'lobby' && <i className="bk-dealer" title="Dağıtan">D</i>}
       </div>
       <div className="bk-plate-body">

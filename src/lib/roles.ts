@@ -113,8 +113,8 @@ export function hasPermission(role: TowerRole, action: 'manage' | 'kick' | 'puni
  * email parametresi verilirse, Süper Komutan kontrolü yapar.
  */
 export function getRoleLabel(role: TowerRole, email?: string | null): string {
-  // Sitenin sahibi her yerde en yüksek rütbe: Başkomutan.
-  if (isRootCommander(email)) return 'BAŞKOMUTAN';
+  // Sitenin sahibinin rütbe adı hiçbir yerde yazılmaz; çağıran boş etiketi çizmez.
+  if (isRootCommander(email)) return '';
   if (isSuper(email)) return 'GENERAL';
   
   switch (role) {
@@ -134,7 +134,7 @@ export function getRoleLabel(role: TowerRole, email?: string | null): string {
  * email parametresi verilirse, Süper Komutan kontrolü yapar.
  */
 export function getRoleColor(role: TowerRole, email?: string | null): string {
-  if (isRootCommander(email)) return '#FFD24A'; // Başkomutan altını
+  if (isRootCommander(email)) return '#FFD24A'; // Site sahibi: altın
   if (isSuper(email)) return '#22D3EE'; // Cyan / Diamond
   
   switch (role) {

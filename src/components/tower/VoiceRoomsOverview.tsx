@@ -242,7 +242,7 @@ export function VoiceRoomsOverview({
                       className={`voice-participant ${p.isSpeaking ? 'speaking' : ''}`}
                     >
                       <span className={`voice-participant-avatar ${p.isLocal ? 'local' : ''}`}>
-                        <UserAvatar seed={p.identity || p.name} />
+                        <UserAvatar seed={p.identity || p.name} name={p.name} />
                         {p.isMuted && <span className="voice-participant-muted"><MicOff size={8} /></span>}
                         {p.isScreenSharing && <span className="voice-participant-share"><Monitor size={8} /></span>}
                       </span>

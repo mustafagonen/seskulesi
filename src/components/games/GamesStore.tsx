@@ -3,7 +3,7 @@
 import { useEffect, useId, useMemo, useState } from 'react';
 import { ArrowLeft, ChevronRight, Play, Sparkles, Users } from 'lucide-react';
 import { OkeyPlusMark } from './OkeyPlusMark';
-import { Bulbs, Dealer, type CasinoGame } from './cards/Casino';
+import { Bulbs, Dealer } from './cards/Casino';
 
 export type StoreGameId = 'okey' | 'linkup' | 'blackjack' | 'batak' | 'poker';
 
@@ -149,7 +149,7 @@ const GAMES: StoreGame[] = [
     tags: ['Botlu', '3–11 el', 'Tam kurallar'],
     art: <OkeyPlusMark />,
     cats: ['tas'],
-    theme: ['#16808f', '#05262c'],
+    theme: ['#0f86a8', '#052430'],
     players: '4',
   },
   {
@@ -171,7 +171,7 @@ const GAMES: StoreGame[] = [
     tags: ['Bilgisayara karşı', '4 mod'],
     art: <LinkupArt />,
     cats: ['bilgi'],
-    theme: ['#2aa866', '#0a2c1a'],
+    theme: ['#2b6ea3', '#0a1f33'],
     players: '2',
   },
 ];
@@ -186,9 +186,6 @@ const FILTERS: { id: 'all' | Category; label: string }[] = [
   { id: 'kumarhane', label: 'Kumarhane' },
   { id: 'bilgi', label: 'Bilgi' },
 ];
-
-/** Kumarhane salonunda, kurpiyerli tanıtılan oyunlar. */
-const salonOf = (id: StoreGameId): CasinoGame | null => (id === 'poker' || id === 'batak' || id === 'blackjack' ? id : null);
 
 const themeVars = (g: StoreGame) => ({ '--g1': g.theme[0], '--g2': g.theme[1] }) as React.CSSProperties;
 
@@ -285,8 +282,8 @@ export function GamesStore({
         </div>
 
         {filter === 'all' && (
-          <article className={`gs-hero ${salonOf(featured.id) ? `casino cs-${featured.id}` : ''}`} style={themeVars(featured)}>
-            {salonOf(featured.id) && <Bulbs />}
+          <article className={`gs-hero casino cs-${featured.id}`} style={themeVars(featured)}>
+            <Bulbs />
             <div className="gs-hero-glow" aria-hidden />
             <div className="gs-hero-copy">
               <span className="gs-hero-badge">{featured.badge ?? 'Öne çıkan'}</span>
@@ -300,17 +297,15 @@ export function GamesStore({
                 <LiveBadge live={live?.[featured.id]} />
               </div>
             </div>
-            {salonOf(featured.id)
-              ? <div className="gs-hero-dealer" aria-hidden><Dealer game={salonOf(featured.id)!} sizes="360px" /></div>
-              : <div className="gs-hero-art" aria-hidden>{featured.art}</div>}
+            <div className="gs-hero-dealer" aria-hidden><Dealer game={featured.id} sizes="360px" /></div>
           </article>
         )}
 
         <div className="gs-grid">
           {shown.map((g, i) => (
             <article key={g.id} className="gs-card" style={{ ...themeVars(g), ['--i' as string]: i }}>
-              <button type="button" className={`gs-banner ${salonOf(g.id) ? `casino cs-${g.id}` : ''}`} onClick={() => onPlay(g.id)} aria-label={`${g.name} oyna`}>
-                {salonOf(g.id) && <Dealer game={salonOf(g.id)!} sizes="260px" />}
+              <button type="button" className={`gs-banner casino cs-${g.id}`} onClick={() => onPlay(g.id)} aria-label={`${g.name} oyna`}>
+                <Dealer game={g.id} sizes="260px" />
                 <span className="gs-banner-art">{g.art}</span>
                 {g.badge && <span className="gs-badge">{g.badge}</span>}
                 <LiveBadge live={live?.[g.id]} />
@@ -342,7 +337,7 @@ export function GamesStore({
         </div>
         {/* Müziğin lisansı (CC BY 4.0) bu satırı şart koşar. */}
         <p className="gs-credit">
-          Kart masalarındaki müzik: Backbay Lounge, Airport Lounge, Bossa Antigua, Deuces · <a href="https://incompetech.com" target="_blank" rel="noreferrer">Kevin MacLeod (incompetech.com)</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
+          Oyunlardaki müzik: Backbay Lounge, Airport Lounge, Bossa Antigua, Deuces · <a href="https://incompetech.com" target="_blank" rel="noreferrer">Kevin MacLeod (incompetech.com)</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>
         </p>
       </div>
     </div>

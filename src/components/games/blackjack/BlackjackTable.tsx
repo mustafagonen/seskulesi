@@ -11,6 +11,7 @@ import { Chip, ChipStack } from './Chip';
 import { CoinRain, Dealer } from '@/components/games/cards/Casino';
 import { SoundButtons } from '@/components/games/cards/SoundButtons';
 import { sfx, unlockAudio } from './sound';
+import { initials } from '@/lib/initials';
 
 /** Koltuk merkezleri (felt kutusunun %'si). Koltuk 0 krupiyenin solunda, yani ekranda sağda: ilk o oynar. */
 const SEAT_POS = [
@@ -94,7 +95,7 @@ function SeatView({ i, seat, state, me, t, onSit, canSit }: {
       </div>
       {seat && (
         <div className="bj-plate">
-          <span className="bj-av">{seat.name.slice(0, 1).toUpperCase()}</span>
+          <span className="bj-av">{initials(seat.name)}</span>
           <span className="bj-nm"><b>{seat.name}</b><small>{fmt(seat.chips)}</small></span>
         </div>
       )}

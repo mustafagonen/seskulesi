@@ -6,7 +6,6 @@ import { ACTIVE_WINDOW_MS } from '@/hooks/usePresence';
 import { db } from '@/lib/firebase';
 import Link from 'next/link';
 import { getRoleColor, getRoleLabel, isRootCommander, isSuper } from '@/lib/roles';
-import { CommanderEmblem } from '@/components/ui/RankBadge';
 import { UserAvatar } from '@/components/ui/UserAvatar';
 import { RankBadge } from '@/components/ui/RankBadge';
 import { Shield, Users, User, Scroll, Gavel } from 'lucide-react';
@@ -53,7 +52,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
   const grouped = members.reduce((acc, member: MemberRecord) => {
     let role: TowerRole | 'root' = member.role || 'cadet';
     
-    // Email bazlı General kontrolü; sitenin sahibi ayrı, en üstte (Başkomutan)
+    // Email bazlı General kontrolü; sitenin sahibi ayrı, en üstte ve başlıksız
     if (isRootCommander(member.email)) {
       role = 'root';
     } else if (isSuper(member.email)) {
@@ -72,7 +71,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
 
     return (
       <div key={roleKey} style={{ marginBottom: 24 }}>
-        <div style={{ 
+        {title && <div style={{ 
           display: 'flex', 
           alignItems: 'center', 
           gap: 8, 
@@ -103,7 +102,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
               textTransform: 'uppercase'
             }}>Global Admin</div>
           )}
-        </div>
+        </div>}
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12 }}>
           {list.map((member: MemberRecord) => (
@@ -116,7 +115,7 @@ export function TowerMembersList({ towerId }: TowerMembersListProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-      {renderGroup('root', 'Başkomutan', <CommanderEmblem size={18} />)}
+      {renderGroup('root', '', null)}
       {renderGroup('general', 'General', <Shield size={16} color={getRoleColor('general')} />)}
       {renderGroup('founder', 'Kurucu', <Shield size={16} color={getRoleColor('founder')} />)}
       {renderGroup('commander', 'Komutanlar', <Shield size={16} color={getRoleColor('commander')} />)}
@@ -155,6 +154,7 @@ function memberStatus(userId: string): Promise<string> {
 function MemberItem({ member, roleKey }: { member: MemberRecord, roleKey: TowerRole }) {
     const [status, setStatus] = useState<string>('offline');
     const userId = member.userId || member.id;
+    const roleLabel = getRoleLabel(member.role || 'cadet', member.email);
 
     // Canlı dinlenmez: her üyenin her nabzı, listeye bakan herkese bir okuma yazıyordu.
     useEffect(() => {
@@ -213,20 +213,16 @@ function MemberItem({ member, roleKey }: { member: MemberRecord, roleKey: TowerR
             }}
             >
                 <div style={{ position: 'relative' }}>
-                    <div style={{
-                        width: 40, height: 40, borderRadius: '12px', overflow: 'hidden',
-                        border: `2px solid ${getRoleColor(roleKey, member.email)}`,
-                        display: 'flex',
-                    }}>
-                        <UserAvatar seed={member.userId || member.email || member.nickname || '?'} email={member.email} size={40} />
+                    <div style={{ width: 54, height: 54, margin: '4px 6px' }}>
+                        <UserAvatar seed={member.userId || member.email || member.nickname || '?'} name={member.nickname || member.displayName || member.name || member.email} email={member.email} />
                     </div>
                     {/* Status Dot */}
                     <div 
                         title={getStatusLabel()}
                         style={{
                             position: 'absolute',
-                            bottom: -2,
-                            right: -2,
+                            bottom: 4,
+                            right: 4,
                             width: 12,
                             height: 12,
                             borderRadius: '50%',
@@ -241,8 +237,8 @@ function MemberItem({ member, roleKey }: { member: MemberRecord, roleKey: TowerR
                         {member.nickname || member.displayName || member.name || member.email}
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '11px', color: getRoleColor(member.role || 'cadet', member.email), fontWeight: 600 }}>
-                        <span style={{ opacity: 0.9 }}>{getRoleLabel(member.role || 'cadet', member.email)}</span>
-                        <RankBadge userId={userId} email={member.email} variant="pill" />
+                        {roleLabel && <span style={{ opacity: 0.9 }}>{roleLabel}</span>}
+                        <RankBadge userId={userId} email={member.email} variant="text" />
                     </div>
                 </div>
                 {status === 'spy' && (

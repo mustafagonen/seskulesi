@@ -1,5 +1,5 @@
 /**
- * Kumarhane salonlarının bulanık arka planları: `node scripts/build-salons.mjs` → public/casino/salon-*.webp
+ * Oyun salonlarının bulanık arka planları: `node scripts/build-salons.mjs [klasör] [ad,ad]` → public/casino/salon-*.webp
  * Kurpiyer görselleri ayrı üretilir: `scripts/cut-dealer.py`.
  */
 import { mkdirSync } from 'node:fs';
@@ -21,6 +21,8 @@ const SALONS = {
   'salon-batak': { seed: 3, bg: ['#5e0d22', '#2a0612', '#0d0207'], glow: ['#ff4d6d', '#ffb347'], accent: '#ff5f8a' },
   'salon-poker': { seed: 9, bg: ['#33206e', '#150b36', '#070314'], glow: ['#9a6bff', '#ffc25e'], accent: '#c58bff' },
   'salon-blackjack': { seed: 14, bg: ['#0c4a3b', '#08241f', '#030b0a'], glow: ['#3fe0a5', '#ffc861'], accent: '#6ff0c8' },
+  'salon-okey': { seed: 21, bg: ['#0d4c61', '#07222f', '#020b10'], glow: ['#35c6e6', '#ffc861'], accent: '#7fe4ff' },
+  'salon-linkup': { seed: 27, stadium: true, bg: ['#123a5a', '#0a1d31', '#040b14'], glow: ['#dff3ff', '#ffd27a'], accent: '#ffe6b0' },
 };
 function salon(c) {
   const rng = rngOf(c.seed), w = 1600, h = 900;
@@ -47,8 +49,37 @@ function salon(c) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${s}<rect width="${w}" height="${h}" fill="url(#fall)"/></svg>`;
 }
 
+/** Gece stadyumu: ışık kuleleri, tribün ve biçilmiş çim. LinkUp XI'in salonu. */
+function stadium(c) {
+  const rng = rngOf(c.seed), w = 1600, h = 900, pitch = 560;
+  let s = `<defs>${blur('b2', 2)}${blur('b5', 5)}${blur('b14', 14)}${blur('b40', 40)}${blur('b80', 80)}${radial('bg', [[0, c.bg[0]], [0.55, c.bg[1]], [1, c.bg[2]]], 'cx=".5" cy=".3" r=".8"')}${linear('grass', [[0, '#1f8f4e'], [0.35, '#12663a'], [1, '#06301d']])}${linear('stand', [[0, '#0b1c2e'], [1, '#13304a']])}${linear('fall', [[0, '#02070d', 0.35], [0.3, '#02070d', 0], [0.6, '#02070d', 0.1], [1, '#02070d', 0.66]])}</defs><rect width="${w}" height="${h}" fill="url(#bg)"/>`;
+  // tribünler: iki kat, ortada alçalan yay
+  for (const [y, dip, o] of [[250, 60, 1], [390, 40, 0.9]]) s += `<path d="M0,${y - 40}Q${w / 2},${y + dip} ${w},${y - 40}L${w},${pitch + 20}L0,${pitch + 20}Z" fill="url(#stand)" opacity="${o}" filter="url(#b5)"/><path d="M0,${y - 40}Q${w / 2},${y + dip} ${w},${y - 40}" fill="none" stroke="${c.glow[1]}" stroke-width="5" opacity=".55" filter="url(#b5)"/>`;
+  for (let i = 0; i < 1500; i++) {
+    const x = rng() * w, k = (x - w / 2) / (w / 2), top = 262 - 40 * k * k, y = top + rng() * (pitch - top - 14);
+    s += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(2 + rng() * 3.2)}" fill="${['#e9f4ff', '#ffd27a', '#7fb7e8', '#d23c3c', '#2fae66', '#f4f0e6'][Math.floor(rng() * 6)]}" opacity="${f1(0.15 + rng() * 0.5)}"${i % 3 ? '' : ' filter="url(#b2)"'}/>`;
+  }
+  // saha: perspektifle daralan biçme şeritleri ve çizgiler
+  s += `<rect y="${pitch}" width="${w}" height="${h - pitch}" fill="url(#grass)"/>`;
+  for (let i = -9; i < 9; i += 2) s += `<path d="M${w / 2 + i * 70},${pitch}L${w / 2 + (i + 1) * 70},${pitch}L${w / 2 + (i + 1) * 260},${h}L${w / 2 + i * 260},${h}Z" fill="#fff" opacity=".055" filter="url(#b5)"/>`;
+  s += `<g fill="none" stroke="#fff" stroke-width="6" opacity=".38" filter="url(#b2)"><path d="M0,${pitch + 14}H${w}"/><ellipse cx="${w / 2}" cy="${pitch + 150}" rx="330" ry="84"/><path d="M0,${pitch + 150}H${w}"/></g>`;
+  // ışık kuleleri ve huzmeleri
+  for (const [x, y, dx] of [[150, 96, 420], [1450, 96, -420], [520, 60, 170], [1080, 60, -170]]) {
+    const big = y > 80 ? 1 : 0.7;
+    s += `<path d="M${x - 40},${y}L${x + 40},${y}L${x + dx + 300},${h}L${x + dx - 260},${h}Z" fill="${c.glow[0]}" opacity=".1" filter="url(#b40)"/><ellipse cx="${x}" cy="${y}" rx="${230 * big}" ry="${120 * big}" fill="${c.glow[0]}" opacity=".5" filter="url(#b80)"/>`;
+    for (let r = 0; r < 4; r++) for (let k = 0; k < 6; k++) s += `<circle cx="${x + (k - 2.5) * 27 * big}" cy="${y + (r - 1.5) * 25 * big}" r="${f1(9.5 * big)}" fill="#fff" opacity=".95" filter="url(#b2)"/>`;
+  }
+  // altın konfeti ışıltısı
+  for (let i = 0; i < 90; i++) {
+    const x = rng() * w, y = 40 + rng() * 760, r = 5 + rng() ** 2 * 24;
+    s += `<circle cx="${f1(x)}" cy="${f1(y)}" r="${f1(r)}" fill="${rng() < 0.65 ? c.glow[1] : c.accent}" opacity="${f1((0.06 + rng() * 0.2) * 10) / 10}" filter="url(#b2)"/>`;
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${s}<rect width="${w}" height="${h}" fill="url(#fall)"/></svg>`;
+}
+
+const only = process.argv[3]?.split(',');
 mkdirSync(OUT, { recursive: true });
-await Promise.all(Object.entries(SALONS).map(async ([name, c]) => {
-  const info = await sharp(Buffer.from(salon(c)), { unlimited: true }).webp({ quality: 74 }).toFile(`${OUT}/${name}.webp`);
+await Promise.all(Object.entries(SALONS).filter(([name]) => !only || only.includes(name)).map(async ([name, c]) => {
+  const info = await sharp(Buffer.from((c.stadium ? stadium : salon)(c)), { unlimited: true }).blur(c.stadium ? 3 : undefined).webp({ quality: 74 }).toFile(`${OUT}/${name}.webp`);
   console.log(name, Math.round(info.size / 1024) + 'KB');
 }));

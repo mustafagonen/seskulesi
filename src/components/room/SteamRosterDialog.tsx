@@ -101,7 +101,7 @@ export function SteamRosterDialog({ roomId, onClose }: { roomId: string; onClose
         personaName: presence.personaName,
         profileUrl: presence.profileUrl,
         linkedBy: session?.user?.id || session?.user?.email || '',
-        linkedByName: session?.user?.nickname || session?.user?.name || 'Komutan',
+        linkedByName: session?.user?.nickname || session?.user?.name || 'Yönetici',
         updatedAt: Date.now(),
       };
       await saveSteamLink(link);
@@ -132,7 +132,7 @@ export function SteamRosterDialog({ roomId, onClose }: { roomId: string; onClose
       >
         <header className="steam-head">
           <div>
-            <p>Komutan</p>
+            <p>Yönetim</p>
             <h2>Steam profilleri</h2>
           </div>
           <button type="button" className="hist-x" onClick={onClose} aria-label="Kapat">

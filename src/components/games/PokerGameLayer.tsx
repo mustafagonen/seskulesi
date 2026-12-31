@@ -8,6 +8,7 @@ import type { usePokerGame } from '@/hooks/usePokerGame';
 import { bare, CASH_BLINDS, CASH_BUYIN, seatOf, TOUR_STACK } from '@/lib/games/poker/engine';
 import type { PokerMode, PokerState } from '@/lib/games/poker/types';
 import { Bulbs, CasinoLoader, Dealer, PlayMoney } from './cards/Casino';
+import { initials } from '@/lib/initials';
 
 /** three.js masası yalnızca bir masa açılınca indirilir; oda sayfası hafif kalır. */
 const PokerTable = dynamic(() => import('./poker/PokerTable').then((m) => m.PokerTable), {
@@ -161,7 +162,7 @@ export function PokerGameLayer({ game, open, onLeave, onDissolve }: { game: Game
                         <b>{host ? bare(host.name) : 'Masa'} masası</b>
                         <small>{phaseText(s)}</small>
                         <div className="bk-list-seats">
-                          {s.seats.map((x, i) => <span key={i} className={x.type}>{x.type === 'open' ? '·' : bare(x.name).slice(0, 1).toUpperCase()}</span>)}
+                          {s.seats.map((x, i) => <span key={i} className={x.type}>{x.type === 'open' ? '·' : initials(x.name)}</span>)}
                         </div>
                       </div>
                       <div className="bk-list-btns">

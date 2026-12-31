@@ -52,13 +52,15 @@ let memory: { at: number; payload: RanksPayload } | null = null;
 let inflight: Promise<RanksPayload> | null = null;
 
 function toPayload(doc: StatsDoc): RanksPayload {
+  const minutes: Record<string, number> = {};
   const hours: Record<string, number> = {};
   const ids = new Set([...Object.keys(doc.totals), ...Object.keys(doc.pending)]);
   for (const id of ids) {
     const ms = (doc.totals[id] ?? 0) + (doc.pending[id] ?? 0);
+    minutes[id] = Math.floor(ms / 60_000);
     hours[id] = Math.round((ms / 3_600_000) * 10) / 10;
   }
-  return { hours, commanders: doc.commanders, updatedAt: doc.updatedAt };
+  return { minutes, hours, commanders: doc.commanders, updatedAt: doc.updatedAt };
 }
 
 async function load(): Promise<RanksPayload> {

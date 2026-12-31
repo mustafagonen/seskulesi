@@ -1,11 +1,8 @@
-/** 101 masası sesleri: Web Audio ile üretilir, dosya gerekmez. Kısık ve kısa tutulur. */
+import { isMuted } from '@/components/games/blackjack/sound';
+
+/** 101 masası sesleri: Web Audio ile üretilir, dosya gerekmez. Kısık ve kısa tutulur; ses düğmesi bütün oyunlarda ortaktır. */
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let muted = false;
-
-if (typeof window !== 'undefined') {
-  try { muted = localStorage.getItem('ok-muted') === '1'; } catch { /* yoksay */ }
-}
 
 function ac() {
   if (typeof window === 'undefined') return null;
@@ -14,24 +11,17 @@ function ac() {
     if (!Ctor) return null;
     ctx = new Ctor();
     master = ctx.createGain();
-    master.gain.value = muted ? 0 : 0.55;
+    master.gain.value = 0.55;
     master.connect(ctx.destination);
   }
   if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
   return ctx;
 }
 
-export function isMuted() { return muted; }
-export function setMuted(v: boolean) {
-  muted = v;
-  try { localStorage.setItem('ok-muted', v ? '1' : '0'); } catch { /* yoksay */ }
-  if (master && ctx) master.gain.setTargetAtTime(v ? 0 : 0.55, ctx.currentTime, 0.02);
-}
-
 /** Taşın keçeye/ıstakaya vurma sesi: kısa, tok bir tık. */
 function clack(at = 0, pitch = 1, vol = 0.5) {
   const c = ac();
-  if (!c || !master || muted) return;
+  if (!c || !master || isMuted()) return;
   const t = c.currentTime + at;
   const len = Math.floor(c.sampleRate * 0.05);
   const buf = c.createBuffer(1, len, c.sampleRate);
@@ -53,7 +43,7 @@ function clack(at = 0, pitch = 1, vol = 0.5) {
 
 function tone(freq: number, dur: number, at = 0, vol = 0.18, type: OscillatorType = 'sine') {
   const c = ac();
-  if (!c || !master || muted) return;
+  if (!c || !master || isMuted()) return;
   const t = c.currentTime + at;
   const o = c.createOscillator();
   o.type = type;

@@ -3,11 +3,41 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { toast } from 'sonner';
+import { ChevronLeft } from 'lucide-react';
 import type { useOkeyPlusGame } from '@/hooks/useOkeyPlusGame';
-import { serverClock } from '@/hooks/useServerGame';
-import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
+import { HAND_CHOICES } from '@/lib/games/okeyplus/engine';
+import type { Tile } from '@/lib/games/okeyplus/tiles';
 import type { OkeyPlusState } from '@/lib/games/okeyplus/types';
+import { Bulbs, CasinoLoader, Dealer } from './cards/Casino';
+import { ClearGames } from './ClearGames';
 import { OkeyTable } from './okeyplus/OkeyTable';
+import { OkeyTile } from './okeyplus/OkeyTile';
+import { initials } from '@/lib/initials';
+
+/** Giriş ekranındaki süs taşları. */
+const SHOW_TILES: Tile[] = [
+  { id: 'h1', fake: false, color: 'red', n: 11 },
+  { id: 'h2', fake: false, color: 'blue', n: 12 },
+  { id: 'h3', fake: false, color: 'black', n: 13 },
+];
+
+function HandsPick({ hands, onHands }: { hands: number; onHands: (n: number) => void }) {
+  return (
+    <div className="bk-rounds" role="radiogroup" aria-label="El sayısı">
+      <small>El sayısı</small>
+      <div>
+        {HAND_CHOICES.map((n) => (
+          <button key={n} type="button" role="radio" aria-checked={hands === n} className={hands === n ? 'on' : ''} onClick={() => onHands(n)}>{n}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function phaseText(s: OkeyPlusState) {
+  if (s.phase === 'lobby') return 'Oyuncu bekliyor';
+  return s.phase === 'playing' ? `${s.handNo}/${s.handLimit}. el oynanıyor` : `${s.handNo}. el bitti`;
+}
 
 export function OkeyPlusGameLayer({
   game,
@@ -27,21 +57,15 @@ export function OkeyPlusGameLayer({
   const { data: session } = useSession();
   const userId = session?.user?.id || session?.user?.email || '';
   const userName = session?.user?.nickname || session?.user?.name || 'Oyuncu';
-  const { tables, table, selectTable, dispatch, createTable, handStale } = game;
+  const { tables, table, tableId, selectTable, dispatch, createTable, handStale } = game;
   const resume = useRef(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [hands, setHands] = useState(11);
-  const [fault, setFault] = useState<string | null>(null);
-  const runBusy = async (label: string, job: () => Promise<void>) => {
+  const runBusy = async (label: string, job: () => Promise<unknown>) => {
     if (busy) return;
-    setFault(null);
     setBusy(label);
     try { await job(); }
-    catch (e) {
-      const message = e instanceof Error ? e.message : 'Masa yanıt vermedi.';
-      setFault(message);
-      toast.error(message);
-    }
+    catch (e) { toast.error(e instanceof Error ? e.message : 'Masa yanıt vermedi.'); }
     finally { setBusy(null); }
   };
 
@@ -56,8 +80,6 @@ export function OkeyPlusGameLayer({
     selectTable(seat.id);
     resume.current = false;
   }, [open, selectTable, tables, userId]);
-
-  const mySeat = table ? table.seats.findIndex((s) => s.type === 'human' && s.userId === userId) : -1;
 
   // Hamleler sırayla gider: hızlı iki tıklama (aç → at) birbirini ezmez, her biri bir öncekinin sonucunu görür.
   const queue = useRef<Promise<unknown>>(Promise.resolve());
@@ -77,232 +99,179 @@ export function OkeyPlusGameLayer({
     return run;
   };
 
-  const mine = table?.seats.some((s) => s.userId === userId) ?? false;
-  const host = table?.hostId === userId;
-  const humans = table?.seats.filter((s) => s.type === 'human').length ?? 0;
+  const quick = () => runBusy('Taşlar dağıtılıyor', async () => {
+    await createTable();
+    await dispatch({ type: 'begin', fillBots: true, hands });
+  });
+  const myTable = tables.find((t) => t.state.seats.some((s) => s.type === 'human' && s.userId === userId));
 
   return (
-    <div className={`op-layer ${open ? '' : 'is-hidden'}`}>
-      {busy && (
-        <div className="ok-busy" role="status">
-          <div className="ok-busy-card">
-            <span className="ok-busy-tiles" aria-hidden><i /><i /><i /></span>
-            <b>{busy}</b>
-          </div>
-        </div>
-      )}
-
+    <div className={`op-layer bk-layer ok-layer ${open ? '' : 'is-hidden'}`}>
       {!table ? (
-        /* ── Masa Listesi ── */
-        <TableList
-          tables={tables}
-          userId={userId}
-          onOpen={async (id) => {
-            selectTable(id);
-            const row = tables.find((t) => t.id === id);
-            const seated = row?.state.seats.some((s) => s.userId === userId);
-            if (row?.state.phase === 'lobby' && !seated) await act({ type: 'join', name: userName });
-          }}
-          onSit={(id, seat) => runBusy('Koltuğa oturuluyor', async () => {
-            selectTable(id);
-            resume.current = false;
-            await dispatch({ type: 'sit', name: userName, seat });
-          })}
-          onCreate={() => runBusy('Masa kuruluyor', () => createTable().then(() => {}))}
-          canClear={canClear}
-          onClear={onClear ? () => runBusy('Masalar dağıtılıyor', onClear) : undefined}
-          busy={!!busy}
-          fault={fault}
-        />
-      ) : table.phase === 'lobby' ? (
-        /* ── Lobi: Bekleme Ekranı ── */
-        <div className="ok-gate">
-          <div className="ok-gate-card">
-            <span className="ok-gate-kicker">101Kule</span>
-            <h2>Oyuncu bekleniyor</h2>
-            <p>{table.lastText}</p>
-            <div className="ok-gate-list">
-              {table.seats.map((s) => (
-                <div key={s.seat} className={`ok-gate-row ${s.type === 'open' ? 'empty' : ''}`}>
-                  <div className="ok-gate-who">
-                    <span className={`ok-gate-ava ${s.type === 'bot' ? 'bot' : ''}`}>
-                      {s.type === 'open' ? '·' : s.name.slice(0, 1).toUpperCase()}
-                    </span>
-                    <b>{s.type === 'open' ? 'Boş koltuk' : s.name}</b>
-                  </div>
-                  <span className={`ok-gate-status ${s.type === 'human' ? 'wait' : ''}`}>
-                    {s.type === 'human' && s.userId === table.hostId ? 'Kuran' : s.type === 'human' ? 'Oyuncu' : s.type === 'bot' ? 'Bot' : 'Boş'}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {host && (
-              <div className="ok-limits" role="radiogroup" aria-label="El sayısı">
-                <span>Kaç el</span>
-                {[3, 5, 7, 9, 11].map((n) => (
-                  <button key={n} type="button" className={hands === n ? 'on' : ''} aria-checked={hands === n} onClick={() => setHands(n)}>{n}</button>
-                ))}
+        <>
+          <header className="bk-head">
+            <h1>101 <em>Kule</em></h1>
+            <span className="bk-head-sub">Seri · Çift · İşleme</span>
+          </header>
+          <div className="bk-home">
+            <section className="bk-hero ok-hero">
+              <Bulbs />
+              <div className="bk-hero-dealer" aria-hidden>
+                <Dealer game="okey" sizes="340px" />
+                <div className="cs-props ok-hero-tiles">{SHOW_TILES.map((t) => <OkeyTile key={t.id} tile={t} indicator={null} decorative />)}</div>
               </div>
-            )}
-            <p>{hands} el oynanır. Elinde kalan puan ve cezalar artı yazılır. En düşük toplam kazanır.</p>
-            {fault && <p className="ok-fault">{fault}</p>}
-            <div className="ok-gate-actions">
-              {!mine && (
-                <button type="button" className="ok-gate-go" disabled={!!busy} onClick={() => runBusy('Masaya oturuluyor', () => act({ type: 'join', name: userName }).then(() => {}))}>
-                  Masaya otur
-                </button>
-              )}
-              {host && humans < 4 && (
-                <button type="button" className="ok-gate-go" disabled={!!busy} onClick={() => runBusy('Taşlar dağıtılıyor', () => act({ type: 'begin', fillBots: true, hands }).then(() => {}))}>
-                  Botla doldur ve başlat
-                </button>
-              )}
-              {host && humans === 4 && (
-                <button type="button" className="ok-gate-go" disabled={!!busy} onClick={() => runBusy('Taşlar dağıtılıyor', () => act({ type: 'begin', fillBots: false, hands }).then(() => {}))}>
-                  Oyunu başlat
-                </button>
-              )}
-              <button type="button" className="ok-gate-go ghost" disabled={!!busy} onClick={host ? onDissolve : onLeave}>
-                {host ? 'Masayı dağıt' : mine ? 'Masadan kalk' : 'Listeye dön'}
-              </button>
-            </div>
+              <span className="bk-kicker">VIP okey salonu</span>
+              <h2>Taşlar karıldı, ıstakan seni bekliyor</h2>
+              <p>101 sayıyı tamamla, elini aç, taşlarını işle. Boş koltuklara bot oturur; odadan gelen biri istediği botun yerine geçer.</p>
+              <HandsPick hands={hands} onHands={setHands} />
+              <p className="bk-note">Elde kalan sayılar ve cezalar artı yazılır. {hands} el sonunda en düşük toplam kazanır.</p>
+              <div className="bk-actions">
+                {myTable ? (
+                  <button type="button" className="bk-cta" onClick={() => selectTable(myTable.id)}>Masama dön</button>
+                ) : (
+                  <>
+                    <button type="button" className="bk-cta" disabled={!!busy} onClick={quick}>Botlarla hemen başla</button>
+                    <button type="button" className="bk-cta ghost" disabled={!!busy} onClick={() => runBusy('Masa kuruluyor', createTable)}>Arkadaşlarla masa kur</button>
+                  </>
+                )}
+              </div>
+            </section>
+
+            <section className="bk-list-card">
+              <h2>Odadaki masalar</h2>
+              {tables.length === 0 && <p className="bk-empty">Henüz masa yok. İlk masayı sen kur.</p>}
+              <ul className="bk-list">
+                {tables.map(({ id, state: s }) => {
+                  const mine = s.seats.some((x) => x.userId === userId);
+                  const host = s.seats.find((x) => x.userId === s.hostId);
+                  const openSeat = s.seats.some((x) => x.type === 'open');
+                  const botSeat = !mine && !myTable && s.phase !== 'lobby' ? s.seats.findIndex((x) => x.type === 'bot') : -1;
+                  return (
+                    <li key={id} className={mine ? 'mine' : ''}>
+                      <div className="bk-list-info">
+                        <b>{host?.name ?? 'Masa'} masası</b>
+                        <small>{phaseText(s)}</small>
+                        <div className="bk-list-seats">
+                          {s.seats.map((x) => <span key={x.seat} className={x.type} title={x.type === 'open' ? 'Boş koltuk' : x.name}>{x.type === 'open' ? '·' : initials(x.name)}</span>)}
+                        </div>
+                      </div>
+                      <div className="bk-list-btns">
+                        {botSeat >= 0 && (
+                          <button
+                            type="button"
+                            className="bk-cta small"
+                            disabled={!!busy}
+                            title={`${s.seats[botSeat].name} yerine otur`}
+                            onClick={() => runBusy('Koltuğa oturuluyor', async () => {
+                              selectTable(id);
+                              resume.current = false;
+                              await dispatch({ type: 'sit', name: userName, seat: botSeat });
+                            })}
+                          >
+                            Bot yerine otur
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={`bk-cta small ${botSeat >= 0 ? 'ghost' : ''}`}
+                          disabled={!!busy}
+                          onClick={async () => {
+                            selectTable(id);
+                            resume.current = false;
+                            if (!mine && s.phase === 'lobby' && openSeat) await act({ type: 'join', name: userName });
+                          }}
+                        >
+                          {mine ? 'Devam et' : s.phase === 'lobby' && openSeat ? 'Katıl' : 'İzle'}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              {canClear && onClear && <ClearGames disabled={!!busy} empty={tables.length === 0} onClear={() => void runBusy('Masalar dağıtılıyor', onClear)} />}
+            </section>
           </div>
-        </div>
+        </>
+      ) : table.phase === 'lobby' ? (
+        <Lobby
+          s={table}
+          userId={userId}
+          hands={hands}
+          busy={!!busy}
+          onHands={setHands}
+          onStart={(fillBots) => runBusy('Taşlar dağıtılıyor', () => act({ type: 'begin', fillBots, hands }))}
+          onSit={() => runBusy('Masaya oturuluyor', () => act({ type: 'join', name: userName }))}
+          onBack={() => selectTable(null)}
+          onLeave={onLeave}
+          onDissolve={onDissolve}
+        />
       ) : (
-        /* ── Oyun Masası ── */
         <OkeyTable
+          key={tableId ?? ''}
           state={table}
           userId={userId}
           userName={userName}
-          onNewTable={onLeave}
+          active={open}
+          onBack={() => selectTable(null)}
+          onLeave={onLeave}
           onAction={act}
           busy={pending > 0}
           stale={handStale}
         />
       )}
+      {busy && <CasinoLoader game="okey" text={`${busy}…`} />}
     </div>
   );
 }
 
-function TableList({
-  tables,
-  userId,
-  onOpen,
-  onSit,
-  onCreate,
-  canClear,
-  onClear,
-  busy,
-  fault,
-}: {
-  tables: { id: string; state: OkeyPlusState }[];
-  userId: string;
-  onOpen: (id: string) => void;
-  onSit: (id: string, seat: number) => void;
-  onCreate: () => void;
-  canClear?: boolean;
-  onClear?: () => Promise<void>;
-  busy?: boolean;
-  fault?: string | null;
+function Lobby({ s, userId, hands, busy, onHands, onStart, onSit, onBack, onLeave, onDissolve }: {
+  s: OkeyPlusState; userId: string; hands: number; busy: boolean;
+  onHands: (n: number) => void; onStart: (fillBots: boolean) => void; onSit: () => void; onBack: () => void; onLeave: () => void; onDissolve: () => void;
 }) {
-  const [confirmClear, setConfirmClear] = useState(false);
-  const myTable = tables.find((t) =>
-    t.state.seats.some((s) => s.type === 'human' && s.userId === userId)
-  );
-  const noTables = tables.length === 0;
-
+  const host = s.hostId === userId;
+  const seated = s.seats.some((x) => x.userId === userId);
+  const empty = s.seats.filter((x) => x.type === 'open').length;
   return (
-    <div className="ok-gate">
-      <div className="ok-gate-card">
-        <span className="ok-gate-kicker">101Kule</span>
-        <h2>Açık masalar</h2>
-        <p>Masa kur, arkadaşlarını bekle ya da kalan yerleri botla doldurup başlat.</p>
-        <div className="ok-gate-list">
-          <div className="ok-gate-row head">
-            <span>Masa</span>
-            <span>Durum</span>
-            <span />
-          </div>
-          {tables.length === 0 && (
-            <div className="ok-gate-empty">Bu odada henüz kurulu masa yok.</div>
-          )}
-          {tables.map(({ id, state }) => {
-            const n = state.seats.filter((s) => s.type !== 'open').length;
-            const hostName = state.seats.find((s) => s.userId === state.hostId)?.name || 'Masa';
-            const isMine = state.seats.some((s) => s.userId === userId);
-            const live = state.phase === 'playing';
-            const status = state.phase === 'lobby'
-              ? `Bekliyor · ${n}/4`
-              : live
-                ? `Oynanıyor · ${state.handNo}. el`
-                : 'El bitti';
-            const botSeat = !isMine && !myTable && state.phase !== 'lobby'
-              ? state.seats.findIndex((s) => s.type === 'bot')
-              : -1;
-            return (
-              <div key={id} className={`ok-gate-row ${isMine ? 'me' : ''}`}>
-                <div className="ok-gate-who">
-                  <span className="ok-gate-ava">{hostName.slice(0, 1).toUpperCase()}</span>
-                  <b>{hostName}</b>
-                </div>
-                <span className={`ok-gate-status ${live ? 'live' : state.phase === 'lobby' ? 'wait' : ''}`}>{status}</span>
-                <span className="ok-gate-btns">
-                  {botSeat >= 0 && (
-                    <button type="button" className="ok-gate-go" disabled={busy} onClick={() => onSit(id, botSeat)} title={`${state.seats[botSeat].name} yerine otur`}>
-                      Bot yerine otur
-                    </button>
-                  )}
-                  <button type="button" className={`ok-gate-go ${isMine ? '' : 'ghost'}`} disabled={busy} onClick={() => onOpen(id)}>
-                    {isMine ? 'Masana dön' : state.phase === 'lobby' ? 'Katıl' : 'İzle'}
-                  </button>
-                </span>
+    <>
+      <header className="bk-top cs-lobby-top">
+        <button type="button" className="bk-iconbtn" onClick={onBack} aria-label="Masalara dön"><ChevronLeft size={18} /> <span>Masalar</span></button>
+        <div className="bk-top-mid"><span className="bk-pill">Masa hazırlanıyor</span></div>
+      </header>
+      <div className="bk-home solo">
+        <section className="bk-hero ok-hero">
+          <Bulbs />
+          <div className="bk-hero-dealer" aria-hidden><Dealer game="okey" sizes="340px" /></div>
+          <span className="bk-kicker">101 Kule</span>
+          <h2>{host ? 'Masan hazır' : 'Masada bekleniyor'}</h2>
+          <p>{empty ? `${empty} koltuk boş. Odadakiler “Katıl” diyerek oturabilir.` : 'Masa doldu, oyun başlayabilir.'}</p>
+          <ul className="cs-seats">
+            {s.seats.map((x) => (
+              <li key={x.seat} className={x.type}>
+                <i aria-hidden>{x.type === 'open' ? '+' : initials(x.name)}</i>
+                <b>{x.type === 'open' ? 'Boş koltuk' : x.name}</b>
+                <small>{x.type === 'open' ? 'Bekleniyor' : x.userId === s.hostId ? 'Masayı kuran' : x.userId === userId ? 'Sen' : 'Hazır'}</small>
+              </li>
+            ))}
+          </ul>
+          {host ? (
+            <>
+              <HandsPick hands={hands} onHands={onHands} />
+              <div className="bk-actions">
+                <button type="button" className="bk-cta" disabled={busy} onClick={() => onStart(empty > 0)}>{empty ? 'Boşlara bot koy ve başla' : 'Oyunu başlat'}</button>
+                <button type="button" className="bk-cta ghost" disabled={busy} onClick={onDissolve}>Masayı dağıt</button>
               </div>
-            );
-          })}
-        </div>
-        <div className="ok-gate-actions">
-          {myTable ? (
-            <button type="button" className="ok-gate-go" disabled={busy} onClick={() => onOpen(myTable.id)}>Masama dön</button>
+            </>
           ) : (
-            <button type="button" className="ok-gate-go" disabled={busy} onClick={onCreate}>Masa kur</button>
+            <>
+              <p className="bk-note">Oyunu masayı kuran başlatır.</p>
+              <div className="bk-actions">
+                {!seated && empty > 0 && <button type="button" className="bk-cta" disabled={busy} onClick={onSit}>Masaya otur</button>}
+                <button type="button" className="bk-cta ghost" disabled={busy} onClick={onLeave}>{seated ? 'Masadan kalk' : 'Listeye dön'}</button>
+              </div>
+            </>
           )}
-          {canClear && (
-            <button
-              type="button"
-              className="ok-gate-go warn"
-              disabled={busy || noTables}
-              title={noTables ? 'Kapatılacak masa yok' : 'Açık masaları kapat'}
-              onClick={() => setConfirmClear(true)}
-            >
-              Açık oyunları kapat
-            </button>
-          )}
-        </div>
-        {fault && <p className="ok-fault">{fault}</p>}
+        </section>
       </div>
-      {confirmClear && (
-        <div className="ok-overlay" role="dialog" aria-modal onClick={() => { if (!busy) setConfirmClear(false); }}>
-          <div className="ok-modal small" onClick={(e) => e.stopPropagation()}>
-            <span className="ok-modal-kicker">Masalar</span>
-            <h2>Açık oyunları kapat</h2>
-            <p>Bu odadaki bütün 101, LinkUp, Blackjack ve Batak masaları silinir. Devam edilsin mi?</p>
-            <div className="ok-modal-actions">
-              <button type="button" className="ok-cta ghost" disabled={busy} onClick={() => setConfirmClear(false)}>Vazgeç</button>
-              <button
-                type="button"
-                className="ok-cta danger"
-                disabled={busy}
-                onClick={() => {
-                  setConfirmClear(false);
-                  onClear?.().catch((e) => toast.error(e instanceof Error ? e.message : 'Oyunlar kapatılamadı.'));
-                }}
-              >
-                Hepsini kapat
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </>
   );
 }

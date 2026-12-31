@@ -79,6 +79,7 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
   }
 
   const displayName = userData.nickname || userData.name || 'İsimsiz Savaşçı';
+  const roleLabel = getRoleLabel('cadet', userData.email);
 
   return (
     <div style={{ minHeight: '100%', background: 'var(--bg-primary)', padding: '60px 24px' }}>
@@ -108,33 +109,8 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
 
           <div style={{ display: 'flex', gap: 40, alignItems: 'center', flexWrap: 'wrap', position: 'relative', zIndex: 1 }}>
             {/* Avatar */}
-            <div style={{ position: 'relative' }}>
-              <div style={{ 
-                width: 140, height: 140, borderRadius: 48, 
-                background: 'var(--bg-elevated)', 
-                border: '4px solid var(--accent-primary)',
-                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                fontSize: 48, fontWeight: 900, color: 'var(--accent-primary)',
-                boxShadow: '0 20px 40px rgba(245,158,11,0.2)',
-                position: 'relative',
-                overflow: 'hidden'
-              }} className="animate-glow-pulse">
-                {/* Scanning line animation */}
-                <div style={{
-                  position: 'absolute', top: '-100%', left: 0, width: '100%', height: '50%',
-                  background: 'linear-gradient(to bottom, transparent, rgba(245,158,11,0.2), transparent)',
-                  animation: 'scan-line 3s linear infinite'
-                }} />
-                <UserAvatar seed={uid || displayName} email={userData.email} size={140} />
-              </div>
-              <div style={{ 
-                position: 'absolute', bottom: -10, right: -10, 
-                background: 'var(--accent-primary)', color: 'black', 
-                padding: '8px 16px', borderRadius: 14, fontWeight: 900, fontSize: 13,
-                boxShadow: '0 8px 16px rgba(0,0,0,0.2)', display: 'flex', alignItems: 'center', gap: 6
-              }}>
-                <Award size={14} /> LEVEL 1
-              </div>
+            <div style={{ width: 148, height: 148, margin: '12px 16px 8px' }}>
+              <UserAvatar seed={uid || displayName} name={displayName} email={userData.email} />
             </div>
 
             {/* Name and Basic Info */}
@@ -193,13 +169,15 @@ export default function PublicProfilePage({ params }: { params: Promise<{ uid: s
                 <div style={{ fontSize: 16, fontWeight: 700, fontFamily: 'monospace', color: 'var(--accent-primary)' }}>{userData.uniqueId || 'KAYITSIZ'}</div>
               </div>
               
-              <div style={{ background: 'var(--bg-secondary)', padding: '16px 20px', borderRadius: 16, border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 1 }}>Temel Rütbe</div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ width: 8, height: 8, borderRadius: '50%', background: getRoleColor('cadet', userData.email) }} />
-                  <span style={{ fontSize: 16, fontWeight: 700 }}>{getRoleLabel('cadet', userData.email)}</span>
+              {roleLabel && (
+                <div style={{ background: 'var(--bg-secondary)', padding: '16px 20px', borderRadius: 16, border: '1px solid var(--border-subtle)' }}>
+                  <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 1 }}>Temel Rütbe</div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <div style={{ width: 8, height: 8, borderRadius: '50%', background: getRoleColor('cadet', userData.email) }} />
+                    <span style={{ fontSize: 16, fontWeight: 700 }}>{roleLabel}</span>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div>
                 <div style={{ fontSize: 11, fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 8, letterSpacing: 1 }}>Seviye</div>

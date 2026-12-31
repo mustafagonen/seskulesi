@@ -85,7 +85,7 @@ export function NowPlayingCard({ participants, steamPresences }: NowPlayingCardP
           <span className="now-playing-players" aria-label={`${game.players.length} oyuncu`}>
             {game.players.slice(0, 3).map(p => (
               <span key={p.identity} className="now-playing-player" title={p.name}>
-                <UserAvatar seed={p.identity || p.name} />
+                <UserAvatar seed={p.identity || p.name} name={p.name} />
               </span>
             ))}
             {game.players.length > 3 && (

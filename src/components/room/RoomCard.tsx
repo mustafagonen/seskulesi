@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Lock, Users, Zap, Globe, Settings, Trash2, Headphones, Mic, MicOff } from 'lucide-react';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import type { Room, RoomPresence } from '@/types';
 
 interface RoomCardProps {
@@ -227,13 +228,6 @@ export function RoomCard({ room, index, presences, isTowerMember = false, canMan
 
 // ── Küçük katılımcı chip'i ──
 function ParticipantChip({ presence }: { presence: RoomPresence }) {
-  const initials = presence.name
-    .split(' ')
-    .map((w) => w[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
-
   return (
     <div
       title={presence.name}
@@ -249,28 +243,9 @@ function ParticipantChip({ presence }: { presence: RoomPresence }) {
         maxWidth: 130,
       }}
     >
-      {/* Avatar */}
-      {presence.photoURL ? (
-        <img
-          src={presence.photoURL}
-          alt={presence.name}
-          style={{
-            width: 18, height: 18, borderRadius: '50%',
-            objectFit: 'cover', flexShrink: 0,
-          }}
-        />
-      ) : (
-        <div style={{
-          width: 18, height: 18, borderRadius: '50%',
-          background: 'var(--accent-primary-muted)',
-          color: 'var(--accent-primary)',
-          fontSize: 8, fontWeight: 800,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          flexShrink: 0,
-        }}>
-          {initials}
-        </div>
-      )}
+      <span style={{ width: 22, height: 22, flexShrink: 0 }}>
+        <UserAvatar seed={presence.userId || presence.name} name={presence.name} />
+      </span>
 
       {/* İsim */}
       <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>

@@ -5,7 +5,7 @@ import { getRanks } from '@/lib/voice-time';
 
 export const dynamic = 'force-dynamic';
 
-/** Seviye rozetleri için herkesin sesli oda süresi (saat) ve kök hesabın kimlikleri. */
+/** Seviyeler için herkesin sesli oda süresi ve kök hesabın kimlikleri. */
 export async function GET() {
   const session = await getServerSession(authOptions);
   if (!session?.user) {

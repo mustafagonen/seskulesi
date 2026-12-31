@@ -17,8 +17,9 @@ import {
 import Link from 'next/link';
 import { formatTimestamp } from '@/lib/utils';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { RankBadge } from '@/components/ui/RankBadge';
 import { useTower } from '@/providers/TowerProvider';
-import { isSuper, getRoleColor, hasPermission } from '@/lib/roles';
+import { isRootCommander, isSuper, getRoleColor, hasPermission } from '@/lib/roles';
 import { KuleliWaveSilhouette } from '@/components/landing/KuleliWaveSilhouette';
 import { toast } from 'sonner';
 
@@ -345,20 +346,8 @@ export default function GardenPage() {
                 <div style={{ width: 36, flexShrink: 0 }}>
                   {showAvatar && (
                     <Link href={`/profile/${msg.senderId}`} style={{ textDecoration: 'none' }}>
-                      <div style={{ 
-                        width: 36, 
-                        height: 36, 
-                        borderRadius: 12, 
-                        background: 'linear-gradient(135deg, var(--accent-primary), #d97706)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 12,
-                        fontWeight: 800,
-                        color: '#000',
-                        cursor: 'pointer'
-                      }}>
-                        <UserAvatar seed={msg.senderId || msg.senderName} size={36} />
+                      <div style={{ width: 36, height: 36, cursor: 'pointer' }}>
+                        <UserAvatar seed={msg.senderId || msg.senderName} name={msg.senderName} email={msg.senderEmail} />
                       </div>
                     </Link>
                   )}
@@ -387,7 +376,8 @@ export default function GardenPage() {
                       >
                         {msg.senderName}
                       </Link>
-                      {isSuper(msg.senderEmail) && (
+                      <RankBadge userId={msg.senderId} email={msg.senderEmail} />
+                      {isSuper(msg.senderEmail) && !isRootCommander(msg.senderEmail) && (
                         <span style={{ 
                           fontSize: '10px', 
                           fontWeight: 800, 

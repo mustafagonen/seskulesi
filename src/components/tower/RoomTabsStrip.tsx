@@ -130,7 +130,7 @@ export function RoomTabsStrip({ towerId, mode, activeId, rightSlot }: RoomTabsSt
                 <span className="room-tab-people" aria-label={`${count} katılımcı`}>
                   {people.slice(0, 3).map(p => (
                     <span key={p.userId} className={`room-tab-person ${p.isSpeaking ? 'speaking' : ''}`} title={p.name}>
-                      <UserAvatar seed={p.userId || p.name || '?'} />
+                      <UserAvatar seed={p.userId || p.name || '?'} name={p.name} />
                     </span>
                   ))}
                   {count > 3 && <span className="room-tab-person more">+{count - 3}</span>}

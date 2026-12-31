@@ -63,7 +63,7 @@ export async function PUT(request: NextRequest) {
       : [];
     if (!emails.includes(auth.ctx.email)) {
       return NextResponse.json(
-        { error: 'Kendi süper komutan yetkinizi kaldıramazsınız. Bu işlemi kök komutan yapmalıdır.' },
+        { error: 'Kendi süper komutan yetkinizi kaldıramazsınız. Bu işlemi site sahibi yapmalıdır.' },
         { status: 400, headers: NO_STORE }
       );
     }

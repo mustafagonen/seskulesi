@@ -1,15 +1,20 @@
 /* eslint-disable @next/next/no-img-element -- saydam, önceden boyutlanmış webp */
 import type { CSSProperties } from 'react';
+import { useGameLook } from '@/lib/game-look';
 
-/** Kart oyunlarının ortak kumarhane parçaları. Görseller: `scripts/cut-dealer.py` (kurpiyer), `scripts/build-salons.mjs` (salon). */
-export type CasinoGame = 'batak' | 'poker' | 'blackjack';
+/** Bütün oyunların ortak salon parçaları. Görseller: `scripts/cut-dealer.py` (kurpiyer), `scripts/build-salons.mjs` (salon). */
+export type CasinoGame = 'batak' | 'poker' | 'blackjack' | 'okey' | 'linkup';
+
+/** Yükleme ekranında zıplayan simgeler: kartta takım, okeyde taş, futbolda diziliş. */
+const SIGNS: Partial<Record<CasinoGame, string[]>> = { okey: ['1', '0', '1', '★'], linkup: ['4', '3', '3', 'XI'] };
 
 /** Görselin yüksekliğine oranla: başın tepesi ve masanın gövdeyi örttüğü bel hizası. */
 const HEAD = 0.04, WAIST = 0.84;
 
-/** Kurpiyer: üç salonun ortak yüzü, elbisesi salonun renginde. Genişliği kapsayıcısı belirler. */
+/** Kurpiyer: beş salonun ortak yüzü, kıyafeti salonun renginde; evli modunda erkektir. Genişliği kapsayıcısı belirler. */
 export function Dealer({ game, sizes = '320px' }: { game: CasinoGame; sizes?: string }) {
-  const src = `/casino/kurpiyer-${game}`;
+  const { married } = useGameLook();
+  const src = `/casino/kurpiyer-${married ? 'bey-' : ''}${game}`;
   return (
     <span className="cs-dealer" aria-hidden>
       <img alt="" draggable={false} width={1122} height={1402} decoding="async" src={`${src}.webp`} srcSet={`${src}-s.webp 600w, ${src}.webp 1122w`} sizes={sizes} />
@@ -46,7 +51,7 @@ export function CasinoLoader({ game, text, boot = false }: { game: CasinoGame; t
           <span className="cs-wheel" aria-hidden />
           <span className="cs-loader-who"><Dealer game={game} sizes="360px" /></span>
         </div>
-        <div className="cs-suits" aria-hidden><i>♠</i><i>♥</i><i>♦</i><i>♣</i></div>
+        <div className={`cs-suits ${SIGNS[game] ? 'signs' : ''}`} aria-hidden>{(SIGNS[game] ?? ['♠', '♥', '♦', '♣']).map((x, i) => <i key={i}>{x}</i>)}</div>
         <b>{text}</b>
         <span className="cs-loadbar" aria-hidden><i /></span>
       </div>

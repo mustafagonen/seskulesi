@@ -7,7 +7,8 @@ let musicOn = true;
 
 function loadMuted() {
   try {
-    muted = localStorage.getItem('bj-muted') === '1';
+    // 101'in eskiden ayrı bir ses ayarı vardı; onu kapatmış olan yine sessiz başlar.
+    muted = (localStorage.getItem('bj-muted') ?? localStorage.getItem('ok-muted')) === '1';
     musicOn = localStorage.getItem('casino-music') !== '0';
   } catch { /* yoksay */ }
 }
@@ -94,6 +95,12 @@ export const sfx = {
   lose() { tone(220, 0.5, 0.18, 0, 'sawtooth', 110); tone(165, 0.5, 0.12, 0.05, 'sine', 82); },
   bust() { tone(300, 0.35, 0.2, 0, 'square', 90); burst(300, 0.5, 0.3, 0.3, 0, 'lowpass'); },
   push() { tone(440, 0.18, 0.12, 0, 'sine'); tone(440, 0.18, 0.12, 0.2, 'sine'); },
+  /** Futbol: tur başlangıcı düdüğü, doğru cevap ve yanlış cevap. */
+  whistle(long = false) {
+    for (let i = 0; i < (long ? 3 : 1); i++) for (let k = 0; k < 5; k++) tone(k % 2 ? 2050 : 2240, 0.05, 0.045, i * 0.34 + k * 0.042, 'triangle');
+  },
+  goal() { [659, 784, 988, 1319].forEach((f, i) => tone(f, 0.3, 0.13, i * 0.08, 'triangle')); burst(620, 0.5, 1.1, 0.13, 0.05); },
+  wrong() { tone(196, 0.16, 0.1, 0, 'square', 160); tone(147, 0.26, 0.1, 0.15, 'square', 110); },
 };
 
 /* ───────── fon müziği ───────── */

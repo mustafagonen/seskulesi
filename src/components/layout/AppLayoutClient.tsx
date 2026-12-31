@@ -6,6 +6,7 @@ import { AppSidebar } from '@/components/layout/AppSidebar';
 import { MobileBottomNav } from '@/components/layout/MobileBottomNav';
 import { MobileHeader } from '@/components/layout/MobileHeader';
 import { RoomTabsStrip } from '@/components/tower/RoomTabsStrip';
+import { GameLookSwitch } from '@/components/room/GameLookSwitch';
 import { RoomTopBarTools } from '@/components/room/RoomTopBarTools';
 import { RoomChatProvider } from '@/providers/RoomChatProvider';
 import { RoomGameProvider } from '@/providers/RoomGameProvider';
@@ -125,7 +126,7 @@ function RoomTabsHost({ pathname }: { pathname: string }) {
     );
   }
   if (pathname === `${towerBase}/rooms`) {
-    return <RoomTabsStrip towerId={activeTowerId} mode="voice" />;
+    return <RoomTabsStrip towerId={activeTowerId} mode="voice" rightSlot={<GameLookSwitch />} />;
   }
 
   const gardenPrefix = `${towerBase}/garden/`;

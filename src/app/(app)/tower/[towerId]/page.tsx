@@ -194,7 +194,7 @@ export default function TowerPage({ params }: { params: Promise<{ towerId: strin
               <h1 style={{ fontSize: '36px', fontWeight: 900, margin: '0 0 8px' }}>{tower?.name}</h1>
               <div style={{ display: 'flex', gap: '16px', alignItems: 'center', fontSize: '13px', color: 'var(--text-muted)' }}>
                 <div style={{ background: 'var(--bg-elevated)', padding: '4px 10px', borderRadius: '8px', color: 'var(--accent-primary)', fontWeight: 800 }}>{tower?.uniqueId}</div>
-                <span>{isSuper(session?.user?.email) ? 'GENERAL' : 'FOUNDER'}: <strong>{tower?.ownerName}</strong></span>
+                <strong>{tower?.ownerName}</strong>
               </div>
             </div>
           </div>

@@ -10,7 +10,7 @@ import { useSession } from 'next-auth/react';
 import { MessageSquare, Send, Sparkles, Trash2, CheckSquare, X, Check } from 'lucide-react';
 import Link from 'next/link';
 import { formatTimestamp } from '@/lib/utils';
-import { isSuper, getRoleLabel, getRoleColor, hasPermission } from '@/lib/roles';
+import { isRootCommander, isSuper, getRoleLabel, getRoleColor, hasPermission } from '@/lib/roles';
 import { toast } from 'sonner';
 import type { TowerRole } from '@/types';
 
@@ -304,7 +304,7 @@ export function FoyerChat({ towerId, userRole }: FoyerChatProps) {
                       >
                         {msg.senderName}
                       </Link>
-                      {isSuper(msg.senderEmail) && (
+                      {isSuper(msg.senderEmail) && !isRootCommander(msg.senderEmail) && (
                         <span style={{ 
                           fontSize: '10px', 
                           fontWeight: 800, 

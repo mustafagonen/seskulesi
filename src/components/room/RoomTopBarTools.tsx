@@ -12,6 +12,7 @@ import { useOkeyPlusUi } from '@/providers/OkeyPlusProvider';
 import Tooltip from '@/components/ui/Tooltip';
 import { NowPlayingCard } from '@/components/room/NowPlayingCard';
 import { RoomHistory } from '@/components/room/RoomHistory';
+import { GameLookSwitch } from '@/components/room/GameLookSwitch';
 import { SteamRosterDialog } from '@/components/room/SteamRosterDialog';
 import { hasPermission } from '@/lib/roles';
 import type { TowerRole } from '@/types';
@@ -133,6 +134,8 @@ export function RoomTopBarTools({ roomId }: RoomTopBarToolsProps) {
           <MessageSquare size={15} />
         </button>
       </Tooltip>
+
+      <GameLookSwitch />
     </div>
   );
 }

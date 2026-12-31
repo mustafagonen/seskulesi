@@ -13,6 +13,7 @@ import {
 } from '@/lib/games/poker/engine';
 import { bestHand, equityKnown, handName } from '@/lib/games/poker/hand';
 import type { LastMove, PokerSeat, PokerState } from '@/lib/games/poker/types';
+import { initials } from '@/lib/initials';
 
 type Act = (a: { type: string; [k: string]: unknown }) => Promise<boolean>;
 const fmt = (n: number) => Math.round(n).toLocaleString('tr-TR');
@@ -70,7 +71,7 @@ function Plate({ s, seat, rel, at, t, me, canSit, onSit, equity, showResult }: {
   return (
     <div className={`pk-plate r${rel} ${acting ? 'is-acting' : ''} ${folded ? 'is-folded' : ''} ${winner ? 'is-winner' : ''} ${me ? 'is-me' : ''} ${open ? 'is-open' : ''} ${x.out ? 'is-out' : ''}`} style={style}>
       <div className="bk-ava pk-ava" style={{ ['--p' as string]: pct }}>
-        <span>{open ? '?' : name.slice(0, 1).toUpperCase()}</span>
+        <span>{open ? '?' : initials(name)}</span>
         {role && <i className={`pk-role ${role === 'D' ? 'd' : ''}`}>{role}</i>}
       </div>
       <div className="pk-plate-body">

@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useSession } from 'next-auth/react';
 import { normalizeEmail, SUPER_COMMANDER_EMAIL } from '@/lib/roles';
-import { tierFor, type RanksPayload, type Tier } from '@/lib/ranks';
+import { levelFor, tierFor, type RanksPayload, type Tier } from '@/lib/ranks';
 
 // Tüm rozetler tek bir paylaşılan veri kaynağından beslenir: sayfada kaç rozet
 // olursa olsun sunucuya 5 dakikada en fazla bir istek gider.
@@ -59,23 +59,24 @@ export function useRanksData(): RanksPayload | null {
 }
 
 export interface Rank {
-  commander: boolean;
+  /** Sitenin sahibi: çerçevesinde taç vardır, rütbe adı yazılmaz. */
+  owner: boolean;
   /** Bilinmiyorsa (veri gelmedi) null. */
-  hours: number | null;
+  minutes: number | null;
+  level: number;
   tier: Tier;
 }
 
 export function rankOf(payload: RanksPayload | null, userId?: string | null, email?: string | null): Rank {
   const mail = normalizeEmail(email);
-  const commander =
+  const owner =
     mail === SUPER_COMMANDER_EMAIL ||
     (!!payload && [userId, mail].some((id) => !!id && payload.commanders.includes(id)));
-  if (!payload) return { commander, hours: null, tier: tierFor(0) };
-  const hours = Math.max(
-    (userId && payload.hours[userId]) || 0,
-    (mail && payload.hours[mail]) || 0,
-  );
-  return { commander, hours, tier: tierFor(hours) };
+  if (!payload) return { owner, minutes: null, level: 1, tier: tierFor(0) };
+  // Tarayıcı önbelleğindeki eski yanıtta yalnızca saat bulunabilir.
+  const read = (id?: string | null) => (id ? payload.minutes?.[id] ?? (payload.hours?.[id] ?? 0) * 60 : 0);
+  const minutes = Math.max(read(userId), read(mail));
+  return { owner, minutes, level: levelFor(minutes), tier: tierFor(minutes) };
 }
 
 export function useRank(userId?: string | null, email?: string | null): Rank {

@@ -141,6 +141,8 @@ export interface UserSettings {
   steamId?: string;
   showSteamPresence?: boolean;
   steamPresence?: SteamGamePresence;
+  /** Evli / bekar modu (bkz. lib/game-look). */
+  gameLook?: { married: boolean; at: number };
 }
 
 

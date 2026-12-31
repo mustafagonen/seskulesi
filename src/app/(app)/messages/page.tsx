@@ -115,7 +115,7 @@ export default function MessagesPage() {
                 className={`dm-item ${isActive ? 'active' : ''}`}
                 onClick={() => setActiveConvId(conv.id)}
               >
-                <span className="dm-avatar"><UserAvatar seed={otherId || otherName} /></span>
+                <span className="dm-avatar"><UserAvatar seed={otherId || otherName} name={otherName} /></span>
                 <span className="dm-item-text">
                   <b>{otherName}</b>
                   {conv.lastMessage && <i>{conv.lastMessage}</i>}
@@ -331,7 +331,7 @@ function ConversationView({
     >
       <header className="dm-thread-head">
         <button type="button" className="dm-back" onClick={onBack}>Geri</button>
-        <span className="dm-avatar sm"><UserAvatar seed={otherId || otherName} /></span>
+        <span className="dm-avatar sm"><UserAvatar seed={otherId || otherName} name={otherName} /></span>
         <div>
           <h3>{otherName}</h3>
           <p>Özel paylaşım · 30 MB</p>

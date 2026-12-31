@@ -193,7 +193,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
     const e = ac.input.trim().toLowerCase();
     if (!e) return;
     if (!EMAIL_RE.test(e)) { setFieldError({ section: 'access', field: 'input', message: 'Geçerli bir e-posta adresi girin.' }); return; }
-    if (e === overview.rootCommanderEmail) { setFieldError({ section: 'access', field: 'input', message: 'Kök komutan zaten her zaman yetkilidir.' }); return; }
+    if (e === overview.rootCommanderEmail) { setFieldError({ section: 'access', field: 'input', message: 'Site sahibi zaten her zaman yetkilidir.' }); return; }
     if (ac.emails.includes(e)) { setFieldError({ section: 'access', field: 'input', message: 'Bu adres zaten listede.' }); return; }
     setFieldError(null);
     setAc({ emails: [...ac.emails, e], input: '' });
@@ -367,7 +367,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                 {panel === 'access' && (
                   <SectionCard
                     title="Süper Komutanlar"
-                    desc="Bu hesaplar tüm kulelerde GENERAL yetkisine ve bu sistem konsoluna erişime sahiptir. Kök komutan kaldırılamaz."
+                    desc="Bu hesaplar tüm kulelerde GENERAL yetkisine ve bu sistem konsoluna erişime sahiptir. Site sahibi kaldırılamaz."
                     icon={<Users size={18} />}
                     meta={overview.access}
                     footer={<SaveButton dirty={acDirty} saving={saving === 'access'} disabled={!overview.access.known} onClick={() => saveSection('access')} />}
@@ -377,7 +377,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                         <span className="sys-avatar root"><Crown size={14} /></span>
                         <span className="sys-list-text">
                           <span className="sys-list-main mono">{overview.rootCommanderEmail}</span>
-                          <span className="sys-list-sub">Kök komutan · ortam değişkeninden (bootstrap) · kaldırılamaz</span>
+                          <span className="sys-list-sub">Site sahibi · ortam değişkeninden (bootstrap) · kaldırılamaz</span>
                         </span>
                         <span className="sys-pill muted"><Lock size={11} /> Kilitli</span>
                       </li>
@@ -421,7 +421,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                       <Info size={14} />
                       <span>
                         Eklenen hesaplar sunucuda hemen, tarayıcılarda ise oturum yenilendiğinde (en geç birkaç dakika) yetkili görünür.
-                        {!isRoot && ' Kendi yetkinizi yalnızca kök komutan kaldırabilir.'}
+                        {!isRoot && ' Kendi yetkinizi yalnızca site sahibi kaldırabilir.'}
                       </span>
                     </div>
                   </SectionCard>
@@ -507,7 +507,7 @@ export function SystemSettingsConsole({ initialOverview, currentUserEmail }: Pro
                     </ul>
                     <div className="sys-note">
                       <KeyRound size={14} />
-                      <span>Kök komutan e-postası isteğe bağlı olarak <code>NEXT_PUBLIC_ROOT_COMMANDER_EMAIL</code> ile değiştirilebilir; şu an: <code>{overview.rootCommanderEmail}</code>.</span>
+                      <span>Site sahibinin e-postası isteğe bağlı olarak <code>NEXT_PUBLIC_ROOT_COMMANDER_EMAIL</code> ile değiştirilebilir; şu an: <code>{overview.rootCommanderEmail}</code>.</span>
                     </div>
                   </SectionCard>
                 )}

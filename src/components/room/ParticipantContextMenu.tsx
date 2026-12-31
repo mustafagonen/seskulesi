@@ -9,6 +9,7 @@ import {
 import type { TowerMember, TowerRole, SteamGamePresence } from '@/types';
 import { isSuper, hasPermission, canManage, getRoleLabel, getRoleColor } from '@/lib/roles';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { useRank } from '@/hooks/useRanks';
 import type { LucideIcon } from 'lucide-react';
 
 export interface ParticipantContextMenuProps {
@@ -55,6 +56,7 @@ export function ParticipantContextMenu({
   // Yetki kontrolleri
   const callerRole = (currentUserMember?.role || 'cadet') as TowerRole;
   const targetRole = (targetMember?.role || 'cadet') as TowerRole;
+  const rank = useRank(participant.identity);
   const userIsSuper = isSuper(currentUserEmail);
 
   const canKickUser = !isLocal && onKick && (userIsSuper || (currentUserMember && hasPermission(callerRole, 'kick', currentUserEmail)));
@@ -172,8 +174,8 @@ export function ParticipantContextMenu({
           {/* Kullanıcı Başlık Bilgisi */}
           <div style={{ padding: '8px 16px 12px', borderBottom: '1px solid var(--border-subtle)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div style={{ width: 34, height: 34, borderRadius: '50%', overflow: 'hidden', flexShrink: 0 }}>
-                <UserAvatar seed={participant.identity || participant.name || '?'} size={34} />
+              <div style={{ width: 46, height: 46, margin: '2px 4px 2px 2px', flexShrink: 0 }}>
+                <UserAvatar seed={participant.identity || participant.name || '?'} name={participant.name} />
               </div>
               <div style={{ overflow: 'hidden', flex: 1 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -186,7 +188,7 @@ export function ParticipantContextMenu({
                     </span>
                   )}
                 </div>
-                {targetMember && (
+                {targetMember && !rank.owner && (
                   <div style={{
                     display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 2,
                     fontSize: 10, fontWeight: 800, padding: '2px 8px', borderRadius: 6,

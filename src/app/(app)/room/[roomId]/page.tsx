@@ -808,8 +808,8 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
       className="participant-tile"
     >
       <div style={{ position: 'relative', marginBottom: 10 }}>
-        <div style={{ width: 68, height: 68, borderRadius: '50%', overflow: 'hidden', display: 'flex' }}>
-          <UserAvatar seed={participant.identity || participant.name || '?'} size={68} />
+        <div style={{ width: 80, height: 80, margin: '6px 8px 0' }}>
+          <UserAvatar seed={participant.identity || participant.name || '?'} name={participant.name} />
         </div>
         {isScreenSharing && (
           <div style={{ position: 'absolute', top: -4, left: -4, width: 20, height: 20, borderRadius: '50%', background: '#f59e0b', border: '2px solid var(--bg-elevated)', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 0 8px rgba(245,158,11,0.6)' }}>
@@ -828,7 +828,6 @@ function ParticipantTile({ participant, currentVolume, steamPresence, onContextM
         <span style={{ fontSize: 12, fontWeight: 600, color: isSpeaking ? 'var(--accent-primary)' : 'var(--text-primary)', textAlign: 'center', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '100%' }}>
           {participant.name || participant.identity}
         </span>
-        <RankBadge userId={participant.identity} variant="pill" style={{ marginTop: 4 }} />
         {isScreenSharing && (
           <span style={{
             fontSize: 10,
@@ -1283,12 +1282,12 @@ function RoomChat({
                   </span>
                 )}
                 <span className={`room-msg-ava ${isBot ? 'bot' : ''} ${grouped ? 'ghost' : ''}`}>
-                  {grouped ? '' : isBot ? '♪' : <UserAvatar seed={msg.senderId || msg.senderName || '?'} />}
+                  {grouped ? '' : isBot ? '♪' : <UserAvatar seed={msg.senderId || msg.senderName || '?'} name={msg.senderName} />}
                 </span>
                 <div className="room-msg-main">
                   {!grouped && (
                     <header className="room-msg-meta">
-                      <b>{isBot ? 'Müzik botu' : msg.senderName}</b>{!isBot && <RankBadge userId={msg.senderId} variant="icon" size={13} style={{ marginLeft: 4, verticalAlign: '-2px' }} />}
+                      <b>{isBot ? 'Müzik botu' : msg.senderName}</b>{!isBot && <RankBadge userId={msg.senderId} />}
                       {isMe && <em>sen</em>}
                       {isBot && <em>sistem</em>}
                       <time>{messageClock(msg.createdAt)}</time>

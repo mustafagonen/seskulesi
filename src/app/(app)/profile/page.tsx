@@ -216,12 +216,8 @@ export default function ProfilePage() {
   return (
     <div style={{ padding: '40px 24px', maxWidth: 1000, margin: '0 auto', minHeight: '100%' }}>
       <div style={{ marginBottom: 40, display: 'flex', alignItems: 'center', gap: 24 }}>
-        <div style={{ 
-          width: 100, height: 100, borderRadius: 24, overflow: 'hidden',
-          border: '3px solid var(--accent-primary)',
-          boxShadow: '0 20px 40px rgba(249,21,21,0.15)'
-        }}>
-          <UserAvatar seed={session.user.id || session.user.email || session.user.name || '?'} email={session.user.email} size={100} />
+        <div style={{ width: 112, height: 112, margin: 10, flexShrink: 0 }}>
+          <UserAvatar seed={session.user.id || session.user.email || session.user.name || '?'} name={session.user.nickname || session.user.name} email={session.user.email} />
         </div>
         <div>
           <h1 style={{ fontSize: 32, fontWeight: 900, marginBottom: 4 }}>Profil Ayarları</h1>

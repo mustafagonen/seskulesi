@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { ChevronLeft, NotebookPen, Settings2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Bulbs, CoinRain, Dealer } from '@/components/games/cards/Casino';
+import { SoundButtons } from '@/components/games/cards/SoundButtons';
 import { serverClock } from '@/hooks/useServerGame';
 import {
   autoMeldGroups,
@@ -34,7 +37,8 @@ import { moveOnRack, packRack, rackGroups, RACK_SLOTS, ROW_SLOTS, syncRack, type
 import { isWild, okeyFace, type Tile } from '@/lib/games/okeyplus/tiles';
 import type { OkeyPlusAction, OkeyPlusState } from '@/lib/games/okeyplus/types';
 import { OkeyTile } from './OkeyTile';
-import { isMuted, setMuted, sfx } from './sound';
+import { sfx } from './sound';
+import { initials } from '@/lib/initials';
 
 type Drag = {
   tileId: string;
@@ -142,46 +146,33 @@ function turnLimit(seat?: { type: string; auto?: boolean }) {
   return seat?.auto ? AUTO_TURN_MS : HUMAN_TURN_MS;
 }
 
-function TurnClock({ name, mine, deadline, total }: { name: string; mine: boolean; deadline: number; total: number }) {
+/** Sıra çubuğu: ne yapılacağı ve kalan süre. */
+function TurnBar({ mine, tone, text, deadline, total }: { mine: boolean; tone?: 'go' | 'warn'; text: string; deadline: number; total: number }) {
   const now = useServerNow();
-  const left = Math.max(0, (deadline || now + total) - now);
-  const sec = Math.ceil(left / 1000);
-  const pct = Math.min(1, left / total);
-  const urgent = sec <= 6;
-  const dash = 94;
+  const sec = deadline ? Math.ceil(Math.max(0, deadline - now) / 1000) : Math.ceil(total / 1000);
   useEffect(() => {
     if (mine && sec > 0 && sec <= 5) sfx.tick();
   }, [mine, sec]);
   return (
-    <div className={`ok-turn ${mine ? 'mine' : ''} ${urgent ? 'urgent' : ''}`} aria-live="polite">
-      <span className="ok-turn-ava">{name.slice(0, 1).toUpperCase()}</span>
-      <span className="ok-turn-copy">
-        <small>{mine ? 'Sıra sende' : 'Sıra'}</small>
-        <b>{mine ? 'Taşını oyna' : name}</b>
-      </span>
-      <span className="ok-turn-ring" aria-label={`${sec} saniye`}>
-        <svg viewBox="0 0 36 36">
-          <circle cx="18" cy="18" r="15" />
-          <circle cx="18" cy="18" r="15" style={{ strokeDasharray: `${Math.max(0, pct * dash)} ${dash}` }} />
-        </svg>
-        <em>{sec}</em>
-      </span>
-    </div>
-  );
-}
-
-function TurnTimer({ deadline, total }: { deadline: number; total: number }) {
-  const now = useServerNow();
-  const left = Math.max(0, (deadline || now + total) - now);
-  const pct = Math.min(100, (left / total) * 100);
-  return (
-    <div className="ok-timer" aria-hidden>
-      <i className={pct < 30 ? 'urgent' : ''} style={{ width: `${pct}%` }} />
+    <div className={`bk-turnbar ok-turnbar ${mine ? 'mine' : ''} ${tone ?? ''} ${mine && sec <= 6 ? 'urgent' : ''}`}>
+      <span aria-live="polite">{text}</span>
+      <em aria-label={`${sec} saniye`}>{sec}</em>
     </div>
   );
 }
 
 /* ── Oyuncu plakası ── */
+function LiveAva({ letter, deadline, total }: { letter: string; deadline: number; total: number }) {
+  const now = useServerNow();
+  const left = Math.max(0, (deadline || now + total) - now);
+  return (
+    <span className={`bk-ava ${left < total * 0.3 ? 'urgent' : ''}`} style={{ '--p': Math.min(1, left / total) } as React.CSSProperties}>
+      <span>{letter}</span>
+      <em className="ok-clock">{Math.ceil(left / 1000)}</em>
+    </span>
+  );
+}
+
 function Plate({
   seat,
   player,
@@ -209,33 +200,27 @@ function Plate({
   float?: Float;
   onSit?: () => void;
 }) {
-  const bot = player?.type === 'bot' || !!player?.auto;
   const name = player?.name || 'Oyuncu';
+  const letter = initials(name);
   return (
-    <div className={`ok-plate ${place} ${active ? 'is-turn' : ''} ${opened ? 'is-open' : ''} ${onSit ? 'has-sit' : ''}`} data-plate={seat}>
-      <span className={`ok-avatar ${bot ? 'bot' : ''}`}>
-        {bot ? (
-          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden><path d="M12 2a1 1 0 0 1 1 1v2h3a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3h3V3a1 1 0 0 1 1-1zM9 10a1.4 1.4 0 1 0 0 2.8A1.4 1.4 0 0 0 9 10zm6 0a1.4 1.4 0 1 0 0 2.8A1.4 1.4 0 0 0 15 10zm-6 5h6v1.5H9z" /></svg>
-        ) : (
-          name.slice(0, 1).toUpperCase()
-        )}
-      </span>
-      <span className="ok-plate-name" title={name}>{name}</span>
-      <span className="ok-plate-info">
-        {opened ? (
-          <em className="ok-open-badge" title={mode === 'pairs' ? `${openAt} çift ile açtı` : `${openAt} puan ile açtı`}>
-            {mode === 'pairs' ? `${openAt} ÇİFT` : `AÇTI ${openAt || ''}`}
-          </em>
-        ) : null}
-        {count > 0 && <span className="ok-plate-count" title="Elindeki taş">{count}</span>}
-        <span className={`ok-plate-total ${total < 0 ? 'neg' : ''}`} title="Toplam puan">{signed(total)}</span>
-      </span>
-      {onSit && (
-        <button type="button" className="ok-seat-sit" onClick={onSit} title={`${name} yerine otur`}>
-          {place === 'left' || place === 'right' ? 'Otur' : 'Yerine otur'}
-        </button>
-      )}
-      {active && <TurnTimer deadline={deadline} total={turnLimit(player)} />}
+    <div className={`ok-plate ${place} ${active ? 'is-turn' : ''} ${opened ? 'is-open' : ''}`} data-plate={seat}>
+      {active
+        ? <LiveAva letter={letter} deadline={deadline} total={turnLimit(player)} />
+        : <span className="bk-ava"><span>{letter}</span></span>}
+      <div className="ok-plate-body">
+        <b title={name}>{name}</b>
+        <div className="ok-plate-tags">
+          {opened && (
+            <em className="open" title={mode === 'pairs' ? `${openAt} çift ile açtı` : `${openAt} puan ile açtı`}>
+              {mode === 'pairs' ? `${openAt} çift` : `Açtı ${openAt || ''}`}
+            </em>
+          )}
+          {player?.auto ? <em className="auto">Otomatik</em> : player?.type === 'bot' && !opened ? <em className="bot">Bot</em> : null}
+          {count > 0 && <em title="Elindeki taş sayısı">{count} taş</em>}
+          <em className={`total ${total < 0 ? 'neg' : ''}`} title="Toplam puan">{signed(total)}</em>
+        </div>
+      </div>
+      {onSit && <button type="button" className="bk-cta small ok-sit" onClick={onSit} title={`${name} yerine otur`}>Yerine otur</button>}
       {float && <span key={float.key} className={`ok-float ${float.tone}`}>{float.text}</span>}
     </div>
   );
@@ -286,7 +271,7 @@ function Pile({
             <div
               key={t.id}
               className={`ok-pile-tile ${top ? 'is-land' : ''} ${quiet.has(t.id) ? 'is-quiet' : ''}`}
-              style={{ transform: `translate(${depth * 9}px, ${depth * -9}px)`, zIndex: 10 - depth }}
+              style={{ '--d': depth, zIndex: 10 - depth } as React.CSSProperties}
               onPointerDown={top && onTopDown ? onTopDown : undefined}
             >
               <OkeyTile tile={t} indicator={indicator} decorative dim={dim && top} />
@@ -304,6 +289,42 @@ function Pile({
     </div>
   );
 }
+
+/**
+ * Bir oyuncunun açtığı perler. Bölmeye sığmazsa taşlar ölçülerek kademe kademe küçülür:
+ * alttaki sıra kesik kalmaz. En küçük boyda da sığmazsa bölme kaydırılır.
+ */
+function LaneMelds({ sig, children }: { sig: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    // offset* ölçüleri giriş canlandırmasından (transform) etkilenmez; scrollHeight etkilenir.
+    const fits = () => {
+      const kids = Array.from(el.children) as HTMLElement[];
+      if (!kids.length) return true;
+      return Math.max(...kids.map((x) => x.offsetTop + x.offsetHeight)) - kids[0].offsetTop <= el.clientHeight + 1;
+    };
+    const fit = () => {
+      el.classList.remove('is-tight', 'is-over');
+      el.style.setProperty('--lane', '1');
+      if (fits()) return;
+      el.classList.add('is-tight');
+      for (const k of LANE_STEPS) {
+        el.style.setProperty('--lane', String(k));
+        if (fits()) return;
+      }
+      el.classList.add('is-over');
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    for (const x of el.children) ro.observe(x);
+    return () => ro.disconnect();
+  }, [sig]);
+  return <div className="ok-col-melds" ref={ref}>{children}</div>;
+}
+const LANE_STEPS = [1, 0.93, 0.86, 0.8, 0.74, 0.68];
 
 /* ── Masadaki bir per ── */
 function MeldRow({
@@ -368,16 +389,21 @@ export function OkeyTable({
   state,
   userId,
   userName,
+  active,
   onAction,
-  onNewTable,
+  onBack,
+  onLeave,
   busy = false,
   stale = false,
 }: {
   state: OkeyPlusState;
   userId: string;
   userName: string;
+  /** Oyun ekranda mı: arkadayken müzik susar. */
+  active: boolean;
   onAction: (action: OkeyPlusAction) => Promise<unknown> | void;
-  onNewTable?: () => void;
+  onBack: () => void;
+  onLeave: () => void;
   /** Sunucuya giden bir hamle sürüyor. */
   busy?: boolean;
   /** Kendi elimin en son hali henüz gelmedi. */
@@ -409,7 +435,6 @@ export function OkeyTable({
   const [hist, setHist] = useState<number | null>(null);
   const [ask, setAsk] = useState<'reset' | 'end' | 'risky' | null>(null);
   const [countdown, setCountdown] = useState(NEXT_HAND_SECONDS);
-  const [muted, setMutedState] = useState(() => isMuted());
   const [flights, setFlights] = useState<Flight[]>([]);
   const [landing, setLanding] = useState<Set<string>>(() => new Set());
   const [banners, setBanners] = useState<Banner[]>([]);
@@ -417,6 +442,8 @@ export function OkeyTable({
   const [fresh, setFresh] = useState<{ melds: Set<string>; tiles: Set<string> }>(() => ({ melds: new Set(), tiles: new Set() }));
   const [dealing, setDealing] = useState(false);
   const [resultKey, setResultKey] = useState<string | null>(null);
+  /** Kurpiyerin sözü: önemli anlarda kısa bir baloncukta görünür. */
+  const [say, setSay] = useState({ key: 'ilk', text: 'Masamıza hoş geldiniz.' });
 
   const handKey = hand.map((t) => t.id).sort().join(',');
   const concealed = hand.length > 0 && hand.every((t) => !t.fake && t.n === 0);
@@ -605,6 +632,7 @@ export function OkeyTable({
     const frame = window.requestAnimationFrame(() => {
       if ((prev.dealId ?? 0) !== (state.dealId ?? 0)) {
         if (state.phase === 'playing') {
+          setSay({ key: `d${state.dealId}`, text: 'Taşlar dağıtıldı, bol şans!' });
           sfx.draw();
           if (seated && state.turn === my) later(() => sfx.turn(), 500);
         }
@@ -653,6 +681,7 @@ export function OkeyTable({
             sub: pairs ? `${pts} çift` : `${pts} puan`,
             tone: 'open',
           });
+          setSay({ key: `o${stamp}`, text: isMe(s) ? 'Eliniz açıldı, güzel el!' : `${shortName(name(s))} elini açtı.` });
           sfx.open();
         } else if (added.length) {
           const pairs = state.openMode[s] === 'pairs';
@@ -697,6 +726,7 @@ export function OkeyTable({
           const reason = now[now.length - 1];
           newFloats.push({ key: `f${stamp}-${s}`, seat: s, text: `+101 ${reason}`, tone: 'bad' });
           if (isMe(s)) newBanners.push({ key: `fb${stamp}`, title: '+101 CEZA', sub: reason, tone: 'fine' });
+          setSay({ key: `f${stamp}`, text: 'Ceza yazıldı: +101.' });
           sfx.fine();
         }
       }
@@ -712,6 +742,7 @@ export function OkeyTable({
             sub: tags.length ? `${tags.join(' · ')} · ${signed(r.add[r.winner])}` : signed(r.add[r.winner]),
             tone: 'win',
           });
+          setSay({ key: `w${stamp}`, text: isMe(r.winner) ? 'Tebrikler, el sizin!' : `Eli ${shortName(name(r.winner))} bitirdi.` });
           later(() => sfx.win(), delay + FLY_MS);
         } else {
           newBanners.push({ key: `w${stamp}`, title: 'YER BİTTİ', sub: 'El kimse bitirmeden kapandı', tone: 'info' });
@@ -769,7 +800,7 @@ export function OkeyTable({
     const covers = (g: Tile[][]) => !held || g.some((x) => x.some((t) => t.id === held.id));
     const fit = (groups: Tile[][], mode: 'series' | 'pairs', need: boolean) => {
       if (!groups.length) return null;
-      const g = leaveOne(groups, hand.length, indicator, mode, need);
+      const g = leaveOne(groups, hand.length, indicator, mode, need, held ?? undefined);
       if (!g || !g.length) return null;
       if (need && !canOpen(g, indicator, mode)) return null;
       if (!need && !g.every((x) => (mode === 'pairs'
@@ -1052,13 +1083,6 @@ export function OkeyTable({
     sfx.slide();
   };
 
-  const toggleMute = () => {
-    const next = !muted;
-    setMuted(next);
-    setMutedState(next);
-    if (!next) sfx.unlock();
-  };
-
   const dragTile = !drag ? null : drag.from === 'deck' ? DECK_BACK : drag.from === 'discard' ? thrown : byId.get(drag.tileId);
   const turnName = state.seats[state.turn]?.name ?? 'Oyuncu';
   const pickedTile = picked ? byId.get(picked) : undefined;
@@ -1116,10 +1140,22 @@ export function OkeyTable({
     return state.discard.filter((_, i) => dBy[i] === seat);
   };
 
-  const lanes = [my, right, across, left].map((seat) => ({ seat, melds: state.table[seat] ?? [] }));
+  // Açılan perler, sahibinin oturduğu tarafa yakın durur; ortada gösterge ve deste vardır.
+  const lanes = ([[left, 'l'], [my, 'm'], [across, 'a'], [right, 'r']] as const).map(([seat, area]) => {
+    const melds = state.table[seat] ?? [];
+    // Kaplanan yer: taşlar ve perlerin arasındaki boşluklar. Çok per açıldıkça taşlar küçülür.
+    const load = melds.reduce((n, m) => n + m.tiles.length + 0.6, 0);
+    return { seat, area, melds, load, fit: load > 26 ? 'packed' : load > 17 ? 'dense' : '' };
+  });
+  // Dikey ekranda dolu sıra daha çok yer alır (l|a üstte, m|r altta).
+  const rowShare = (a: number, b: number) => 1 + Math.min(1.1, Math.max(0, Math.max(lanes[a].load, lanes[b].load) - 7) / 12);
+  const boardRows = { '--r1': `${rowShare(0, 2)}fr`, '--r2': `${rowShare(1, 3)}fr` } as React.CSSProperties;
   const result = state.result;
   const histTiles = hist === null ? [] : trailOf(hist);
   const bots = state.seats.filter((s) => s.type === 'bot');
+  const order = [0, 1, 2, 3].sort((a, b) => state.totals[a] - state.totals[b]);
+  const iWon = seated && (over ? order[0] === my : result?.winner === my);
+  const tone = plans.open || lastTile ? 'go' : mustUseTaken || (pickedFine && canPlay) ? 'warn' : undefined;
 
   const seatProps = (seat: number) => {
     const didOpen = state.opened[seat] === true;
@@ -1180,11 +1216,13 @@ export function OkeyTable({
   });
 
   const banner = banners[0];
+  const okeyTile: Tile | null = okey ? { id: 'okey', fake: false, ...okey } : null;
   const discardTone: 'put' | 'finish' | undefined = canPlay ? (lastTile ? 'finish' : 'put') : undefined;
 
   return (
     <div className="ok-root" onPointerDown={() => sfx.unlock()}>
-      {flights.map((f) => (
+      {/* Taşlar ekran konumuyla uçar; katman boyut kapsayıcısı olduğu için sayfanın kökünde çizilir. */}
+      {active && flights.length > 0 && createPortal(flights.map((f) => (
         <div
           key={f.key}
           className="ok-flight"
@@ -1207,45 +1245,29 @@ export function OkeyTable({
             closed={f.closed}
           />
         </div>
-      ))}
-      <header className="ok-top">
-        <div className="ok-top-left">
-          <span className="ok-brand">101Kule</span>
-          <div className="ok-handside">
-            <span className="ok-chip ok-chip-hand">{state.handNo || 1}/{state.handLimit || 11} El</span>
-            <button type="button" className="ok-chip ok-chip-book" onClick={() => setBoard(true)}>Yazboz</button>
-          </div>
+      )), document.body)}
+      <header className="bk-top ok-top">
+        <button type="button" className="bk-iconbtn" onClick={onBack} aria-label="Masalara dön"><ChevronLeft size={18} /> <span>Masalar</span></button>
+        <div className="bk-top-mid">
+          <span className="bk-pill ok-hand"><b>{state.handNo || 1}</b>/{state.handLimit || 11}. el</span>
+          <span className="bk-pill dim">Okeyle bitiş ×2 · Katlamasız</span>
         </div>
-        {playing && (
-          <TurnClock
-            name={state.seats[state.turn]?.name || 'Oyuncu'}
-            mine={myTurn}
-            deadline={state.turnDeadline}
-            total={turnLimit(state.seats[state.turn])}
-          />
-        )}
-        <div className="ok-top-right">
-          <span className="ok-chip">Tek</span>
-          <span className="ok-chip green">Okey ×2</span>
-          <span className="ok-chip red">Katlamasız</span>
-          <button type="button" className="ok-tool" onClick={toggleMute} aria-pressed={muted} title={muted ? 'Sesi aç' : 'Sesi kapat'}>
-            {muted ? 'Ses kapalı' : 'Ses'}
-          </button>
-          <button type="button" className="ok-tool" onClick={() => setBoard(true)}>Puan</button>
+        <div className="bk-top-right">
+          <button type="button" className={`bk-iconbtn ${board ? 'on' : ''}`} onClick={() => setBoard(true)} aria-label="Yazboz"><NotebookPen size={16} /><span>Yazboz</span></button>
           {state.hostId === userId && (
             <div className="ok-menu">
-              <button type="button" className="ok-tool strong" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>Masa</button>
+              <button type="button" className={`bk-iconbtn ${menu ? 'on' : ''}`} aria-expanded={menu} onClick={() => setMenu((v) => !v)} aria-label="Masa ayarları"><Settings2 size={16} /><span>Masa</span></button>
               {menu && (
                 <div className="ok-menu-pop" role="menu">
-                  <button type="button" onClick={() => { setMenu(false); setAsk('reset'); }}>Oyunu sıfırla</button>
+                  <button type="button" role="menuitem" onClick={() => { setMenu(false); setAsk('reset'); }}>Oyunu sıfırla</button>
                   {playing && (
-                    <button type="button" onClick={() => { setMenu(false); setAsk('end'); }}>Oyunu bitir</button>
+                    <button type="button" role="menuitem" onClick={() => { setMenu(false); setAsk('end'); }}>Oyunu bitir</button>
                   )}
                 </div>
               )}
             </div>
           )}
-          {over && onNewTable && <button type="button" className="ok-tool strong" onClick={onNewTable}>Yeni masa</button>}
+          <SoundButtons active={active} className="bk-iconbtn" />
         </div>
       </header>
 
@@ -1261,84 +1283,13 @@ export function OkeyTable({
             title={`${state.seats[across]?.name} attıkları`}
           />
         </div>
-        <div className="ok-side left"><Plate place="left" {...seatProps(left)} /></div>
-
-        <div className="ok-top-plate"><Plate place="across" {...seatProps(across)} /></div>
-
-        <section className="ok-felt">
-          <div className="ok-board">
-            <div className="ok-board-mark" aria-hidden>101</div>
-            <div className="ok-board-cols">
-              {lanes.map(({ seat, melds }) => (
-                <div key={seat} className={`ok-col ${seat === my && seated ? 'mine' : ''} ${state.opened[seat] ? 'is-open' : ''}`}>
-                  <h4>
-                    <b>{state.seats[seat]?.name}</b>
-                    {state.opened[seat] ? (
-                      <small className="ok-col-badge">
-                        {state.openMode[seat] === 'pairs' ? `${state.openPoints?.[seat] ?? 0} çift` : `${state.openPoints?.[seat] ?? 0} ile açtı`}
-                      </small>
-                    ) : (
-                      <small>Açmadı</small>
-                    )}
-                  </h4>
-                  <div className="ok-col-melds">
-                    {state.opened[seat] === true && melds.map((meld) => (
-                      <MeldRow
-                        key={meld.id}
-                        meld={meld}
-                        owner={seat}
-                        indicator={indicator}
-                        ready={readyMelds.has(meld.id)}
-                        hot={overMeld === meld.id && readyMelds.has(meld.id)}
-                        fresh={fresh.melds.has(meld.id)}
-                        freshTiles={fresh.tiles}
-                        onPick={() => { if (picked && canPlay) { dropOnMeld(seat, meld.id, picked); setPicked(null); } }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
+        <div className="ok-strip">
+          <div className="ok-dealer" aria-hidden>
+            <Dealer game="okey" sizes="180px" />
+            {say.text && <span key={say.key} className="cs-say">{say.text}</span>}
           </div>
-          <aside className="ok-info">
-            <div className="ok-ind">
-              <small>Gösterge</small>
-              {indicator && <OkeyTile tile={indicator} indicator={indicator} decorative />}
-              {okey && <em>Okey: {COLOR_TR[okey.color]} {okey.n}</em>}
-            </div>
-            <div className={`ok-deck-wrap ${canDraw ? 'is-live' : ''}`}>
-              <small>Yer <b>{state.pile.length}</b></small>
-              <button
-                ref={deckRef}
-                type="button"
-                className={`ok-deck ${canDraw ? 'is-active' : ''}`}
-                disabled={!canDraw}
-                onPointerDown={(e) => { if (canDraw) arm('deck', 'deck', e); }}
-                onClick={() => {
-                  if (suppressDeckClick.current) {
-                    suppressDeckClick.current = false;
-                    return;
-                  }
-                  if (canDraw) void onAction({ type: 'drawPile' });
-                }}
-                title={canDraw ? 'Tıkla ya da ıstakaya sürükle' : 'Yerden çekilen kapalı taşlar'}
-              >
-                <span className="ok-deck-layer l4" />
-                <span className="ok-deck-layer l3" />
-                <span className="ok-deck-layer l2" />
-                <span className="ok-deck-top" aria-hidden />
-                {canDraw && <em>ÇEK</em>}
-              </button>
-            </div>
-          </aside>
-          {banner && (
-            <div key={banner.key} className={`ok-banner ${banner.tone}`} role="status" aria-live="assertive">
-              <b>{banner.title}</b>
-              {banner.sub && <span>{banner.sub}</span>}
-            </div>
-          )}
-        </section>
-
+          <Plate place="across" {...seatProps(across)} />
+        </div>
         <div className="ok-throw-pad tr">
           <Pile
             seat={right}
@@ -1349,35 +1300,114 @@ export function OkeyTable({
             title={`${state.seats[right]?.name} attıkları`}
           />
         </div>
+
+        <div className="ok-side left"><Plate place="left" {...seatProps(left)} /></div>
+
+        <section className="ok-felt">
+          <div className="ok-board" style={boardRows}>
+            {lanes.map(({ seat, area, melds, fit }) => (
+              <div key={seat} className={`ok-col ${area} ${seat === my && seated ? 'mine' : ''} ${state.opened[seat] ? 'is-open' : ''} ${fit}`}>
+                <h4>
+                  <b>{state.seats[seat]?.name}</b>
+                  <small>
+                    {!state.opened[seat] ? 'Açmadı'
+                      : state.openMode[seat] === 'pairs' ? `${state.openPoints?.[seat] ?? 0} çift` : `${state.openPoints?.[seat] ?? 0} ile açtı`}
+                  </small>
+                </h4>
+                <LaneMelds sig={`${fit}|${melds.map((m) => m.tiles.length).join()}`}>
+                  {state.opened[seat] === true && melds.map((meld) => (
+                    <MeldRow
+                      key={meld.id}
+                      meld={meld}
+                      owner={seat}
+                      indicator={indicator}
+                      ready={readyMelds.has(meld.id)}
+                      hot={overMeld === meld.id && readyMelds.has(meld.id)}
+                      fresh={fresh.melds.has(meld.id)}
+                      freshTiles={fresh.tiles}
+                      onPick={() => { if (picked && canPlay) { dropOnMeld(seat, meld.id, picked); setPicked(null); } }}
+                    />
+                  ))}
+                </LaneMelds>
+              </div>
+            ))}
+            <aside className="ok-info">
+              <div className="ok-emblem" aria-hidden><b>101</b><small>KULE</small></div>
+              {indicator && okeyTile && (
+                <div className="ok-ind" title={`Okey: ${COLOR_TR[okeyTile.color]} ${okeyTile.n}`}>
+                  <span><small>Gösterge</small><OkeyTile tile={indicator} indicator={indicator} decorative /></span>
+                  <span className="okey"><small>Okey</small><OkeyTile tile={okeyTile} indicator={indicator} decorative /></span>
+                </div>
+              )}
+              <div className={`ok-deck-wrap ${canDraw ? 'is-live' : ''}`}>
+                <button
+                  ref={deckRef}
+                  type="button"
+                  className="ok-deck"
+                  disabled={!canDraw}
+                  onPointerDown={(e) => { if (canDraw) arm('deck', 'deck', e); }}
+                  onClick={() => {
+                    if (suppressDeckClick.current) {
+                      suppressDeckClick.current = false;
+                      return;
+                    }
+                    if (canDraw) void onAction({ type: 'drawPile' });
+                  }}
+                  aria-label={`Desteden çek, ${state.pile.length} taş var`}
+                  title={canDraw ? 'Tıkla ya da ıstakaya sürükle' : 'Yerden çekilen kapalı taşlar'}
+                >
+                  <span className="ok-deck-layer l3" />
+                  <span className="ok-deck-layer l2" />
+                  <span className="ok-deck-top" aria-hidden><b>{state.pile.length}</b></span>
+                </button>
+                <small>{canDraw ? 'ÇEK' : 'Yerdeki taş'}</small>
+              </div>
+            </aside>
+          </div>
+          {banner && (
+            <div key={banner.key} className={`ok-banner ${banner.tone}`} role="status" aria-live="assertive">
+              {banner.tone === 'win' && <Bulbs />}
+              <b>{banner.title}</b>
+              {banner.sub && <span>{banner.sub}</span>}
+            </div>
+          )}
+        </section>
+
         <div className="ok-side right"><Plate place="right" {...seatProps(right)} /></div>
       </main>
 
       {/* ── Alt: durum + ıstaka ── */}
-      <footer className="ok-foot">
+      <footer className={`ok-foot ${seated ? '' : 'is-watch'}`}>
+        <div className="ok-throw-pad bl">
+          <Pile
+            seat={left}
+            pileRef={takePileRef}
+            tiles={trailOf(left)}
+            indicator={indicator}
+            quiet={landing}
+            tone={canTake ? (takeUseful ? 'take' : 'risky') : undefined}
+            tag={canTake ? (takeUseful ? 'AL' : 'AL?') : undefined}
+            dim={drag?.from === 'discard'}
+            onTopDown={canTake ? (e) => arm(thrown.id, 'discard', e) : undefined}
+            onOpen={() => setHist(left)}
+            onClick={takeDiscard}
+            title={canTake && !takeUseful && !opened ? 'Bu taşla açamazsan +101 ceza' : 'Soldaki oyuncunun attığı taşlar'}
+          />
+        </div>
+
         <div className="ok-status">
-          <div className="ok-throw-pad bl">
-            <Pile
-              seat={left}
-              pileRef={takePileRef}
-              tiles={trailOf(left)}
-              indicator={indicator}
-              quiet={landing}
-              tone={canTake ? (takeUseful ? 'take' : 'risky') : undefined}
-              tag={canTake ? (takeUseful ? 'AL' : 'AL?') : undefined}
-              dim={drag?.from === 'discard'}
-              onTopDown={canTake ? (e) => arm(thrown.id, 'discard', e) : undefined}
-              onOpen={() => setHist(left)}
-              onClick={takeDiscard}
-              title={canTake && !takeUseful && !opened ? 'Bu taşla açamazsan +101 ceza' : 'Soldaki oyuncunun attığı taşlar'}
-            />
-          </div>
-          <div className="ok-status-mid">
-            {seated ? (
-              <>
-                <Plate place="me" {...seatProps(my)} />
-                {playing && notOpened && realHand && (
-                  <Meter points={plans.rackPts} pairs={plans.rackPairs} best={plans.bestPts} bestPairs={plans.bestPairs} />
-                )}
+          <Plate place="me" {...seatProps(my)} />
+          {seated ? (
+            <>
+              {playing && notOpened && realHand && (
+                <Meter points={plans.rackPts} pairs={plans.rackPairs} best={plans.bestPts} bestPairs={plans.bestPairs} />
+              )}
+              <div className="ok-turnwrap">
+                {playing
+                  ? <TurnBar mine={myTurn} tone={myTurn ? tone : undefined} text={hint} deadline={state.turnDeadline} total={turnLimit(state.seats[state.turn])} />
+                  : <div className="bk-turnbar ok-turnbar"><span>{hint}</span></div>}
+              </div>
+              <div className="ok-acts">
                 {plans.open && (
                   <button type="button" className="ok-open-btn" onClick={openHand} disabled={busy}>
                     <b>EL AÇ</b>
@@ -1386,172 +1416,172 @@ export function OkeyTable({
                 )}
                 {canPlay && opened && (
                   <>
-                    <button type="button" className="ok-mini" disabled={!attachHit || busy} onClick={() => void onAction({ type: 'autoAttach' })} title="İşlenebilen tüm taşları işle">
+                    <button type="button" className="bk-cta small" disabled={!attachHit || busy} onClick={() => void onAction({ type: 'autoAttach' })} title="İşlenebilen tüm taşları işle">
                       İşle
                     </button>
-                    <button type="button" className="ok-mini" disabled={!plans.meld || busy} onClick={layMelds}>
-                      {state.openMode[my] === 'pairs' ? 'Çift Aç' : 'Per Aç'}
+                    <button type="button" className="bk-cta small" disabled={!plans.meld || busy} onClick={layMelds}>
+                      {state.openMode[my] === 'pairs' ? 'Çift aç' : 'Per aç'}
                     </button>
                   </>
                 )}
-                <span className={`ok-hint ${myTurn ? 'mine' : ''} ${plans.open || lastTile ? 'go' : ''}`}>{hint}</span>
                 {mustUseTaken && hand.length > 1 && (!plans.open || opened) && (
-                  <button type="button" className="ok-link" onClick={() => void onAction({ type: 'returnDiscard' })}>
+                  <button type="button" className="bk-cta ghost small" onClick={() => void onAction({ type: 'returnDiscard' })}>
                     Taşı geri bırak{opened ? '' : ' (+101)'}
                   </button>
                 )}
-              </>
-            ) : (
-              <div className="ok-watch">
-                <Plate place="me" {...seatProps(my)} />
-                <span className="ok-watch-eye">İzliyorsun</span>
-                {playing && bots.length > 0 ? (
-                  <>
-                    <button type="button" className="ok-watch-sit" onClick={() => void onAction({ type: 'sit', name: userName, seat: bots[0].seat })}>
-                      Hemen otur
-                    </button>
-                    <span className="ok-hint">ya da istediğin botun plakasındaki Otur&apos;a bas.</span>
-                  </>
-                ) : (
-                  <span className="ok-hint">{playing ? 'Masada boş koltuk yok.' : state.lastText}</span>
-                )}
               </div>
-            )}
-          </div>
-          <div className="ok-status-side end">
-            <div
-              className={`ok-throw-pad br ${canPlay ? 'is-armed' : ''} ${lastTile ? 'is-finish' : ''} ${overDiscard && drag && drag.from !== 'deck' && drag.from !== 'discard' ? 'is-over' : ''}`}
-              data-drop="discard"
-              onClick={() => { if (picked && canPlay) throwTile(picked); }}
-              title="Taşı bu alana bırakarak at"
-            >
-              <Pile
-                seat={my}
-                tiles={trailOf(my)}
-                indicator={indicator}
-                quiet={landing}
-                tone={discardTone}
-                tag={canPlay ? (lastTile ? 'BİTİR' : 'AT') : undefined}
-                onOpen={() => setHist(my)}
-                title="Yere atılan taşlar"
-              />
+            </>
+          ) : (
+            <div className="bk-watch ok-watch">
+              <b>İzliyorsun</b>
+              {playing && bots.length > 0 ? (
+                <>
+                  <span>Bir botun yerine geçip kaldığı yerden oynayabilirsin:</span>
+                  <div className="bk-watch-btns">
+                    {bots.map((b) => <button key={b.seat} type="button" onClick={() => void onAction({ type: 'sit', name: userName, seat: b.seat })}>{b.name} yerine otur</button>)}
+                  </div>
+                </>
+              ) : <span>{playing ? 'Masada boş koltuk yok. Bir koltuk boşalınca oturabilirsin.' : state.lastText}</span>}
             </div>
-          </div>
+          )}
         </div>
 
-        <div className="ok-rack-row">
-          <button
-            type="button"
-            className={`ok-key ${notOpened && playing && plans.bestPairs >= 5 && plans.rackPairs < 5 && plans.rackPts < 101 ? 'is-ready' : ''}`}
-            disabled={!seated || !indicator || !realHand}
-            onClick={() => sortRack('pairs')}
-          >
-            <span className="ok-key-ico"><i>5</i><i>5</i></span>
-            <b>ÇİFT DİZ</b>
-          </button>
+        {seated && (
+          <div className="ok-rack-row">
+            <button
+              type="button"
+              className={`ok-key ${notOpened && playing && plans.bestPairs >= 5 && plans.rackPairs < 5 && plans.rackPts < 101 ? 'is-ready' : ''}`}
+              disabled={!indicator || !realHand}
+              onClick={() => sortRack('pairs')}
+            >
+              <span className="ok-key-ico" aria-hidden><i>5</i><i>5</i></span>
+              <b>Çift diz</b>
+            </button>
 
-          <div className={`ok-rack ${myTurn ? 'is-turn' : ''} ${picked || drag ? 'is-arranging' : ''} ${dealing ? 'is-dealing' : ''}`}>
-            <div className="ok-rack-slots">{renderRow(0, ROW_SLOTS)}</div>
-            <div className="ok-rack-slots">{renderRow(ROW_SLOTS, RACK_SLOTS)}</div>
+            <div className={`ok-rack ${myTurn ? 'is-turn' : ''} ${picked || drag ? 'is-arranging' : ''} ${dealing ? 'is-dealing' : ''}`}>
+              <div className="ok-rack-slots">{renderRow(0, ROW_SLOTS)}</div>
+              <div className="ok-rack-slots">{renderRow(ROW_SLOTS, RACK_SLOTS)}</div>
+            </div>
+
+            <button
+              type="button"
+              className={`ok-key ${notOpened && playing && plans.bestPts >= 101 && plans.rackPts < 101 ? 'is-ready' : ''}`}
+              disabled={!indicator || !realHand}
+              onClick={() => sortRack('series')}
+            >
+              <span className="ok-key-ico" aria-hidden><i>1</i><i>2</i><i>3</i></span>
+              <b>Seri diz</b>
+            </button>
           </div>
+        )}
 
-          <button
-            type="button"
-            className={`ok-key ${notOpened && playing && plans.bestPts >= 101 && plans.rackPts < 101 ? 'is-ready' : ''}`}
-            disabled={!seated || !indicator || !realHand}
-            onClick={() => sortRack('series')}
-          >
-            <span className="ok-key-ico"><i>1</i><i>2</i><i>3</i></span>
-            <b>SERİ DİZ</b>
-          </button>
+        <div
+          className={`ok-throw-pad br ${canPlay ? 'is-armed' : ''} ${lastTile ? 'is-finish' : ''} ${overDiscard && drag && drag.from !== 'deck' && drag.from !== 'discard' ? 'is-over' : ''}`}
+          data-drop="discard"
+          onClick={() => { if (picked && canPlay) throwTile(picked); }}
+          title="Taşı bu alana bırakarak at"
+        >
+          <Pile
+            seat={my}
+            tiles={trailOf(my)}
+            indicator={indicator}
+            quiet={landing}
+            tone={discardTone}
+            tag={canPlay ? (lastTile ? 'BİTİR' : 'AT') : undefined}
+            onOpen={() => setHist(my)}
+            title="Yere atılan taşlar"
+          />
         </div>
       </footer>
 
       {/* ── Bir oyuncunun tüm atışları ── */}
       {hist !== null && (
-        <div className="ok-overlay" role="dialog" aria-modal onClick={() => setHist(null)}>
-          <div className="ok-modal small" onClick={(e) => e.stopPropagation()}>
-            <span className="ok-modal-kicker">Atılan taşlar</span>
-            <h2>{state.seats[hist]?.name}</h2>
+        <div className="bk-modal-wrap" role="dialog" aria-modal onClick={() => setHist(null)}>
+          <div className="bk-modal ok-small" onClick={(e) => e.stopPropagation()}>
+            <h3>{state.seats[hist]?.name} · attığı taşlar</h3>
             <div className="ok-hist">
-              {histTiles.length === 0 && <p>Bu elde taş atmadı.</p>}
-              {histTiles.map((t) => <OkeyTile key={t.id} tile={t} indicator={indicator} small decorative />)}
+              {histTiles.length === 0 && <p className="bk-empty">Bu elde taş atmadı.</p>}
+              {histTiles.map((t) => <OkeyTile key={t.id} tile={t} indicator={indicator} decorative />)}
             </div>
-            <div className="ok-modal-actions">
-              <button type="button" className="ok-cta" onClick={() => setHist(null)}>Kapat</button>
-            </div>
+            <button type="button" className="bk-cta ghost" onClick={() => setHist(null)}>Kapat</button>
           </div>
         </div>
       )}
 
+      {/* ── El ve maç sonu ── */}
       {showResult && state.phase === 'finished' && result && (
-        <div className="ok-overlay" role="dialog" aria-modal>
-          <div className="ok-modal sheet ok-result">
-            <span className="ok-modal-kicker">{over ? 'Yazboz kapandı' : `${state.handNo}. el bitti`}</span>
-            <h2>
-              {result.winner !== null
-                ? `${state.seats[result.winner]?.name} bitirdi`
-                : 'Yer bitti, kimse bitiremedi'}
-            </h2>
-            {result.winner !== null && (
-              <div className="ok-result-tags">
-                {result.okeyOut && <span>Okeyle bitti</span>}
-                {result.elden && <span>Elden bitti</span>}
-                {result.pairsOut && <span>Çiftten bitti</span>}
-                {result.mult > 1 && <span className="gold">Puanlar ×{result.mult}</span>}
-              </div>
-            )}
-            <ul className="ok-table">
-              <li className="head"><span>Oyuncu</span><span>Bu el</span><span>Toplam</span></li>
-              {[0, 1, 2, 3].map((s) => (
-                <li key={s} className={`${seated && s === my ? 'me' : ''} ${result.winner === s ? 'best' : ''}`}>
-                  <span>
-                    {state.seats[s]?.name}
-                    <small className="ok-result-why">
-                      {result.winner === s
-                        ? 'Bitirdi'
-                        : !state.opened[s] ? (result.add[s] - (result.fines?.[s] ?? 0) > 0 ? 'Açamadı' : '') : state.opened[s] ? (state.openMode[s] === 'pairs' ? 'Çiftle açtı, kalan ×2' : 'Elde kalan') : ''}
-                      {(result.notes?.[s] ?? []).map((n, i) => <em key={i} className="ok-fine"> · {n} +101</em>)}
-                    </small>
-                  </span>
-                  <span>{signed(result.add[s])}</span>
-                  <span>{signed(state.totals[s])}</span>
-                </li>
-              ))}
-            </ul>
-            {over && <Ranking state={state} />}
-            <p className="ok-note">Elde kalan sayılar artı yazılır, elde kalan okey 101. Açamayan 202. Ceza 101. Bitiren −101; okeyle, elden ya da çiftten bitişte puanlar katlanır.</p>
-            <div className="ok-modal-actions">
-              <button type="button" className="ok-cta ghost" onClick={() => setBoard(true)}>Yazboz</button>
+        <div className="bk-modal-wrap" role="dialog" aria-modal>
+          {iWon && <CoinRain big={over} />}
+          <div className={`bk-modal result ok-result ${result.winner === null && !over ? 'set' : 'made'}`}>
+            <Bulbs />
+            <div className="bk-result-head">
+              <span className="bk-result-tag">{over ? 'OYUN BİTTİ' : `${state.handNo}. EL BİTTİ`}</span>
+              <h3>
+                {over ? `${state.seats[order[0]]?.name} birinci`
+                  : result.winner !== null ? `${state.seats[result.winner]?.name} bitirdi` : 'Yer bitti, kimse bitiremedi'}
+              </h3>
+              {over && seated && <p>{iWon ? 'Tebrikler, masanın galibi sensin!' : 'Bu sefer olmadı. Bir oyun daha?'}</p>}
+              {result.winner !== null && (result.okeyOut || result.elden || result.pairsOut || result.mult > 1) && (
+                <div className="ok-result-tags">
+                  {result.okeyOut && <span>Okeyle bitti</span>}
+                  {result.elden && <span>Elden bitti</span>}
+                  {result.pairsOut && <span>Çiftten bitti</span>}
+                  {result.mult > 1 && <span className="gold">Puanlar ×{result.mult}</span>}
+                </div>
+              )}
+            </div>
+            <table className="bk-res-table">
+              <thead><tr><th>Oyuncu</th><th>Bu el</th><th>Toplam</th></tr></thead>
+              <tbody>
+                {(over ? order : [0, 1, 2, 3]).map((s, place) => (
+                  <tr key={s} className={`${seated && s === my ? 'me' : ''} ${(over ? place === 0 : result.winner === s) ? 'bidder' : ''}`}>
+                    <td>
+                      {over && <i className="ok-place">{place + 1}</i>}
+                      {state.seats[s]?.name}
+                      <small className="ok-result-why">
+                        {result.winner === s ? 'Bitirdi'
+                          : !state.opened[s] ? (result.add[s] - (result.fines?.[s] ?? 0) > 0 ? 'Açamadı' : '')
+                            : state.openMode[s] === 'pairs' ? 'Çiftle açtı, kalan ×2' : 'Elde kalan'}
+                        {(result.notes?.[s] ?? []).map((n, i) => <em key={i} className="ok-fine"> · {n} +101</em>)}
+                      </small>
+                    </td>
+                    {/* 101'de eksi puan iyidir. */}
+                    <td className={result.add[s] < 0 ? 'pos' : result.add[s] > 0 ? 'neg' : ''}>{signed(result.add[s])}</td>
+                    <td><b>{signed(state.totals[s])}</b></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="bk-note">Elde kalan sayılar artı yazılır, elde kalan okey 101. Açamayan 202, ceza 101. Bitiren −101 alır; okeyle, elden ya da çiftten bitişte puanlar katlanır.</p>
+            <div className="bk-actions">
               {seated && (
-                <button type="button" className="ok-cta" onClick={() => void onAction({ type: 'nextHand' })}>
+                <button type="button" className="bk-cta" onClick={() => void onAction({ type: 'nextHand' })}>
                   {over ? 'Yeni oyun başlat' : `Sonraki el (${Math.max(0, countdown)})`}
                 </button>
               )}
-              {over && onNewTable && <button type="button" className="ok-cta ghost" onClick={onNewTable}>Masalara dön</button>}
+              <button type="button" className="bk-cta ghost" onClick={() => setBoard(true)}>Yazboz</button>
+              {over && <button type="button" className="bk-cta ghost" onClick={onLeave}>{seated ? 'Masadan kalk' : 'Masalara dön'}</button>}
             </div>
           </div>
         </div>
       )}
 
       {ask && (
-        <div className="ok-overlay" role="dialog" aria-modal onClick={(e) => { if (e.target === e.currentTarget) setAsk(null); }}>
-          <div className="ok-modal small">
-            <span className="ok-modal-kicker">{ask === 'risky' ? 'Dikkat' : 'Masa'}</span>
-            <h2>
+        <div className="bk-modal-wrap" role="dialog" aria-modal onClick={(e) => { if (e.target === e.currentTarget) setAsk(null); }}>
+          <div className="bk-modal ok-small">
+            <h3>
               {ask === 'reset' ? 'Oyunu sıfırla'
                 : ask === 'end' ? 'Oyunu bitir' : 'Bu taşla elini açamıyorsun'}
-            </h2>
+            </h3>
             <p>
               {ask === 'reset' ? 'Puanlar silinir, aynı masada 1. el yeniden başlar.'
-                : ask === 'end' ? 'Bu el kapanır ve puanlar yazılır.'
+                : ask === 'end' ? 'Oyun burada biter: puanlar yazılır ve sıralama açıklanır.'
                   : 'Yerden alınan taş, açılışta kullanılmalıdır. Açamazsan taşı geri bırakırsın ve +101 ceza yazılır.'}
             </p>
-            <div className="ok-modal-actions">
-              <button type="button" className="ok-cta ghost" onClick={() => setAsk(null)}>Vazgeç</button>
+            <div className="bk-actions">
               <button
                 type="button"
-                className={`ok-cta ${ask === 'risky' ? 'danger' : ''}`}
+                className={`bk-cta ${ask === 'risky' ? 'danger' : ''}`}
                 onClick={() => {
                   const next = ask;
                   setAsk(null);
@@ -1562,14 +1592,15 @@ export function OkeyTable({
               >
                 {ask === 'reset' ? 'Sıfırla' : ask === 'end' ? 'Bitir' : 'Yine de al'}
               </button>
+              <button type="button" className="bk-cta ghost" onClick={() => setAsk(null)}>Vazgeç</button>
             </div>
           </div>
         </div>
       )}
 
       {board && (
-        <div className="ok-overlay" role="dialog" aria-modal onClick={(e) => { if (e.target === e.currentTarget) setBoard(false); }}>
-          <div className="ok-pad" onClick={(e) => e.stopPropagation()}>
+        <div className="bk-modal-wrap ok-board-wrap" role="dialog" aria-modal onClick={(e) => { if (e.target === e.currentTarget) setBoard(false); }}>
+          <div className="ok-pad">
             <div className="ok-pad-spine" aria-hidden />
             <div className="ok-paper">
               <header className="ok-paper-head">
@@ -1580,7 +1611,7 @@ export function OkeyTable({
               <Yazboz state={state} me={my} />
               {over && <Ranking state={state} />}
               <p className="ok-paper-note">Elinde kalan ve cezalar artı yazılır. Bitiren eksi yazar. En düşük toplam birincidir.</p>
-              <button type="button" className="ok-paper-close" onClick={() => setBoard(false)}>Kapat</button>
+              <button type="button" className="bk-cta small" onClick={() => setBoard(false)}>Kapat</button>
             </div>
           </div>
         </div>

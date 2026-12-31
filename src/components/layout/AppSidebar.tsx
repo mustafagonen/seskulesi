@@ -133,7 +133,8 @@ export function AppSidebar({ variant = 'rail', onNavigate }: AppSidebarProps) {
               href={towerBase!}
               onClick={onNavigate}
               onContextMenu={openTowerMenu}
-              className={`rail-tower ${isDrawer ? 'drawer' : ''}`}
+              className={`rail-tower ${isDrawer ? 'drawer' : ''} ${isFoyer ? 'active' : ''}`}
+              aria-current={isFoyer ? 'page' : undefined}
               style={{ ['--tower-color' as string]: towerColor }}
             >
               <span className={`rail-tower-avatar ${activeRoomId ? 'live' : ''}`}>
@@ -144,16 +145,7 @@ export function AppSidebar({ variant = 'rail', onNavigate }: AppSidebarProps) {
             </Link>
           </Tooltip>
 
-          {/* Kuleye ait menüler */}
-          <RailItem
-            variant={variant}
-            href={towerBase!}
-            icon={<Castle size={isDrawer ? 18 : 20} strokeWidth={2.2} />}
-            label="Fuaye"
-            active={isFoyer}
-            onClick={onNavigate}
-            sub
-          />
+          {/* Kuleye ait menüler (fuayeye üstteki kule simgesinden gidilir) */}
           <RailItem
             variant={variant}
             href={`${towerBase}/rooms`}

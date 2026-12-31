@@ -208,9 +208,9 @@ export function canTakeDiscard(state: Kule101State, seat: number): boolean {
   const trial = [...hand, top];
   if (!state.opened[seat]) {
     const series = solveHand(trial, indicator, top);
-    if (series && series.points >= 101 && leaveOne(series.groups, trial.length, indicator, 'series', true)) return true;
+    if (series && series.points >= 101 && leaveOne(series.groups, trial.length, indicator, 'series', true, top)) return true;
     const pairs = findAutoMelds(trial, indicator, 'pairs', top);
-    return pairs.length >= 5 && pairs.some((g) => g.some((t) => t.id === top.id)) && !!leaveOne(pairs, trial.length, indicator, 'pairs', true);
+    return pairs.length >= 5 && pairs.some((g) => g.some((t) => t.id === top.id)) && !!leaveOne(pairs, trial.length, indicator, 'pairs', true, top);
   }
   if (attachTargets(state, seat, top).length) return true;
   // Masadaki bir okeyin yerine geçebiliyorsa da işe yarar (okeyi alır).
@@ -225,7 +225,7 @@ export function canTakeDiscard(state: Kule101State, seat: number): boolean {
     }) && hand.length >= 2;
   }
   const own = solveHand(trial, indicator, top);
-  return !!own && own.groups.some((g) => g.some((t) => t.id === top.id)) && !!leaveOne(own.groups, trial.length, indicator, 'series', false);
+  return !!own && own.groups.some((g) => g.some((t) => t.id === top.id)) && !!leaveOne(own.groups, trial.length, indicator, 'series', false, top);
 }
 
 export interface AttachHit {
@@ -308,11 +308,11 @@ export function autoOpenGroups(state: Kule101State, seat: number, prefer?: 'seri
     : undefined;
   const series = () => {
     const groups = findAutoMelds(hand, indicator, 'series', force);
-    return leaveOne(groups, hand.length, indicator, 'series', true) ?? groups;
+    return leaveOne(groups, hand.length, indicator, 'series', true, force) ?? groups;
   };
   const pairs = () => {
     const groups = findAutoMelds(hand, indicator, 'pairs', force);
-    return leaveOne(groups, hand.length, indicator, 'pairs', true) ?? groups;
+    return leaveOne(groups, hand.length, indicator, 'pairs', true, force) ?? groups;
   };
   if (prefer === 'pairs') return { mode: 'pairs' as const, groups: pairs() };
   if (prefer === 'series') return { mode: 'series' as const, groups: series() };
@@ -335,13 +335,13 @@ export function autoMeldGroups(state: Kule101State, seat: number): Tile[][] {
     // Çiftle açan yalnızca yeni çift açabilir. Okeyi boşa harcamamak için doğal çiftler.
     const okey = okeyFace(indicator);
     const natural = solvePairs(hand, indicator, force).filter((g) => g.every((t) => !isWild(t, okey)));
-    const groups = leaveOne(natural, hand.length, indicator, 'pairs', false) ?? [];
+    const groups = leaveOne(natural, hand.length, indicator, 'pairs', false, force) ?? [];
     if (force && !groups.some((g) => g.some((t) => t.id === force.id))) return [];
     return groups;
   }
   const solved = solveHand(hand, indicator, force) ?? (force ? null : solveHand(hand, indicator));
   if (!solved) return [];
-  const groups = leaveOne(solved.groups, hand.length, indicator, 'series', false) ?? [];
+  const groups = leaveOne(solved.groups, hand.length, indicator, 'series', false, force) ?? [];
   if (force && !groups.some((g) => g.some((t) => t.id === force.id))) return [];
   return groups;
 }

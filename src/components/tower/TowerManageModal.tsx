@@ -22,6 +22,8 @@ import Image from 'next/image';
 import { useSession } from 'next-auth/react';
 import { isSuper, canManage, hasPermission, getRoleLabel, getRoleColor } from '@/lib/roles';
 import { serverTimestamp, updateDoc } from 'firebase/firestore';
+import { UserAvatar } from '@/components/ui/UserAvatar';
+import { rankOf, useRanksData } from '@/hooks/useRanks';
 
 interface TowerManageModalProps {
   tower: Tower;
@@ -47,6 +49,9 @@ export function TowerManageModal({
   const [amnestyRequests, setAmnestyRequests] = useState<AmnestyRequest[]>([]);
   const { data: session } = useSession();
   const userEmail = session?.user?.email;
+  const ranks = useRanksData();
+  // Sitenin sahibinin rütbe adı yazılmaz.
+  const isSiteOwner = (m: TowerMember) => rankOf(ranks, m.userId).owner;
 
   // Üye listesini getir
   useEffect(() => {
@@ -371,15 +376,8 @@ export function TowerManageModal({
                       }}
                     >
                       {/* Avatar */}
-                      <div style={{
-                        width: 36, height: 36, borderRadius: '50%',
-                        background: member.role === 'founder' ? 'var(--accent-primary)' : 'var(--bg-hover)',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        flexShrink: 0, fontSize: 14, fontWeight: 800,
-                        color: member.role === 'founder' ? '#fff' : 'var(--text-secondary)',
-                        fontFamily: 'Outfit, sans-serif',
-                      }}>
-                        {member.displayName?.substring(0, 1).toUpperCase() || member.userId.substring(0, 1).toUpperCase()}
+                      <div style={{ width: 44, height: 44, margin: '2px 4px', flexShrink: 0 }}>
+                        <UserAvatar seed={member.userId} name={member.displayName || member.userId} />
                       </div>
 
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -387,7 +385,7 @@ export function TowerManageModal({
                           <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             {isThisMe ? 'Sen' : member.displayName || member.userId}
                           </span>
-                          <span style={{
+                          {!isSiteOwner(member) && <span style={{
                             fontSize: 9, fontWeight: 800,
                             background: `${getRoleColor(member.role)}20`,
                             color: getRoleColor(member.role),
@@ -395,11 +393,11 @@ export function TowerManageModal({
                             padding: '1px 5px', borderRadius: 4, textTransform: 'uppercase'
                           }}>
                             {getRoleLabel(member.role)}
-                          </span>
+                          </span>}
                         </div>
-                        <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                        {!isSiteOwner(member) && <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                           {member.role === 'founder' ? 'Kule Mimarı' : (member.role === 'commander' ? 'Kule Komutanı' : 'Cadet')}
-                        </span>
+                        </span>}
                       </div>
                     </div>
                   );
@@ -426,13 +424,13 @@ export function TowerManageModal({
                       transition: 'all 0.2s',
                     }}
                   >
-                    <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--bg-hover)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800 }}>
-                      {member.displayName?.substring(0, 1).toUpperCase() || member.userId.substring(0, 1).toUpperCase()}
+                    <div style={{ width: 44, height: 44, margin: '2px 4px', flexShrink: 0 }}>
+                      <UserAvatar seed={member.userId} name={member.displayName || member.userId} />
                     </div>
                     <div style={{ flex: 1 }}>
                       <span style={{ fontSize: 13, fontWeight: 600 }}>{member.displayName || member.userId}</span>
                       <div style={{ display: 'flex', gap: 4, marginTop: 2 }}>
-                        <span style={{ 
+                        {!isSiteOwner(member) && <span style={{ 
                           fontSize: 9, 
                           fontWeight: 700,
                           color: getRoleColor(member.role), 
@@ -442,7 +440,7 @@ export function TowerManageModal({
                           textTransform: 'uppercase'
                         }}>
                           {getRoleLabel(member.role)}
-                        </span>
+                        </span>}
                       </div>
                     </div>
                     {canManage(currentUserMember?.role || 'cadet', member.role, userEmail) && <Settings size={14} color="var(--text-muted)" />}
@@ -458,12 +456,12 @@ export function TowerManageModal({
                   </button>
 
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border-subtle)' }}>
-                     <div style={{ width: 44, height: 44, borderRadius: '50%', background: 'var(--accent-primary)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 16, fontWeight: 900 }}>
-                        {selectedMember.displayName?.substring(0, 1).toUpperCase() || selectedMember.userId.substring(0, 1).toUpperCase()}
+                     <div style={{ width: 56, height: 56, margin: '4px 6px', flexShrink: 0 }}>
+                        <UserAvatar seed={selectedMember.userId} name={selectedMember.displayName || selectedMember.userId} />
                      </div>
                      <div>
                         <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>{selectedMember.displayName || selectedMember.userId}</h3>
-                        <p style={{ margin: 0, fontSize: 11, color: getRoleColor(selectedMember.role), fontWeight: 600 }}>{getRoleLabel(selectedMember.role)}</p>
+                        {!isSiteOwner(selectedMember) && <p style={{ margin: 0, fontSize: 11, color: getRoleColor(selectedMember.role), fontWeight: 600 }}>{getRoleLabel(selectedMember.role)}</p>}
                      </div>
                   </div>
 
@@ -701,7 +699,7 @@ export function TowerManageModal({
               }}>
                 <Crown size={13} color="var(--accent-primary)" />
                 <span>
-                  Kule Komutanı: <strong style={{ color: 'var(--text-primary)' }}>{tower.ownerName}</strong>
+                  Kule sahibi: <strong style={{ color: 'var(--text-primary)' }}>{tower.ownerName}</strong>
                 </span>
               </div>
             </div>

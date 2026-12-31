@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { X } from 'lucide-react';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 import { gatherHistory, durationLabel } from '@/lib/history/gather';
 import { HISTORY_START, historyEdge, loadHistory, type HistoryPart } from '@/lib/history/load';
 import type { Gathering } from '@/lib/history/types';
@@ -98,7 +99,7 @@ function GatheringCard({ card }: { card: Gathering }) {
       <div className="hist-card-top">
         <div className="hist-faces" aria-hidden>
           {card.people.slice(0, 5).map((person) => (
-            <Face key={person.userId} name={person.name} photoURL={person.photoURL} />
+            <span key={person.userId} className="hist-ava"><UserAvatar seed={person.userId || person.name} name={person.name} /></span>
           ))}
           {card.people.length > 5 && <span className="hist-more">+{card.people.length - 5}</span>}
         </div>
@@ -140,19 +141,6 @@ function GatheringCard({ card }: { card: Gathering }) {
         ))}
       </ul>
     </article>
-  );
-}
-
-function Face({ name, photoURL }: { name: string; photoURL: string }) {
-  const [broken, setBroken] = useState(false);
-  const letter = (name || '?').slice(0, 1);
-  const src = /^https?:\/\//i.test(photoURL) ? photoURL : '';
-  return (
-    <span className="hist-ava" title={name}>
-      {src && !broken
-        ? <img src={src} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} />
-        : letter}
-    </span>
   );
 }
 

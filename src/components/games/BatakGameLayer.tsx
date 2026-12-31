@@ -8,6 +8,7 @@ import { seatOf } from '@/lib/games/batak/engine';
 import type { BatakMode, BatakState } from '@/lib/games/batak/types';
 import { Bulbs, CasinoLoader, Dealer, PlayMoney } from './cards/Casino';
 import dynamic from 'next/dynamic';
+import { initials } from '@/lib/initials';
 
 /** three.js masası yalnızca bir masa açılınca indirilir; oda sayfası hafif kalır. */
 const BatakTable = dynamic(() => import('./batak/BatakTable').then((m) => m.BatakTable), {
@@ -160,7 +161,7 @@ export function BatakGameLayer({ game, open, onLeave, onDissolve }: { game: Game
                         <b>{host ? bare(host.name) : 'Masa'} masası</b>
                         <small>{s.mode === 'team' ? 'Eşli' : 'Tekli'} · {phaseText(s)}</small>
                         <div className="bk-list-seats">
-                          {s.seats.map((x, i) => <span key={i} className={x.type}>{x.type === 'open' ? '·' : bare(x.name).slice(0, 1).toUpperCase()}</span>)}
+                          {s.seats.map((x, i) => <span key={i} className={x.type}>{x.type === 'open' ? '·' : initials(x.name)}</span>)}
                         </div>
                       </div>
                       <div className="bk-list-btns">

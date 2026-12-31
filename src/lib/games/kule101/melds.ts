@@ -471,6 +471,7 @@ export function canOpen(groups: Tile[][], indicator: Tile, mode: 'series' | 'pai
 /**
  * Per kurmak/açmak elde hiç taş bırakmıyorsa, atacak bir taş kalsın diye
  * bir taşı (ya da gerekirse bir peri) çıkarır. Mümkün değilse null.
+ * `keep` verilirse (yerden alınan taş) o taş perlerde kalır.
  */
 export function leaveOne(
   groups: Tile[][],
@@ -478,6 +479,7 @@ export function leaveOne(
   indicator: Tile,
   mode: 'series' | 'pairs',
   needPoints: boolean,
+  keep?: Tile,
 ): Tile[][] | null {
   const total = groups.reduce((s, g) => s + g.length, 0);
   if (total < handCount) return groups;
@@ -486,6 +488,7 @@ export function leaveOne(
   let bestPts = -1;
   const consider = (candidate: Tile[][]) => {
     if (!candidate.length || !ok(candidate)) return;
+    if (keep && !candidate.some((g) => g.some((t) => t.id === keep.id))) return;
     const pts = mode === 'pairs' ? candidate.length : groupsPoints(candidate, indicator);
     if (pts > bestPts) {
       best = candidate;
