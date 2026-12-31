@@ -1,13 +1,14 @@
 /** Batak motoru: bütün botlarla oyunlar oynatıp kural ve puan tutarlılığını denetler. */
 import {
-  AUTO_MS, applyAction, controllerOf, dummyOf, legalCards, moverOf, partnerOf, publicView, redact, tick, TURN_MS, waitingTable,
+  AUTO_MS, applyAction, controllerOf, dummyOf, legalCards, minBidFor, moverOf, partnerOf, publicView, redact, suitOf, tick, TEAM_MIN_BID, TURN_MS,
+  waitingTable,
 } from '../src/lib/games/batak/engine';
 import type { BatakState, Suit } from '../src/lib/games/batak/types';
 
 let seed = 7;
 const rng = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
 const fails: string[] = [];
-let hands = 0, made = 0, multiRound = 0;
+let hands = 0, made = 0, multiRound = 0, teamHands = 0, teamMade = 0, teamForced = 0;
 
 for (let g = 0; g < 300; g++) {
   const mode = g % 2 ? 'team' : 'single';
@@ -36,6 +37,8 @@ for (let g = 0; g < 300; g++) {
       if (log.tricks.reduce((a, b) => a + b, 0) !== 13) fails.push('13 el değil');
       if (s.history.length !== 13) fails.push('geçmiş 13 değil');
       if (log.made) made++;
+      if (mode === 'team') { teamHands++; if (log.made) teamMade++; if (s.bids.filter((b) => b === 0).length === 3 && log.bidder === s.dealer && log.bid === TEAM_MIN_BID) teamForced++; }
+      if (log.bid < (mode === 'team' ? TEAM_MIN_BID : 4)) fails.push(`${mode} ihale ${log.bid}`);
       const side = mode === 'team' ? [log.bidder, (log.bidder + 2) % 4] : [log.bidder];
       const got = side.reduce((a, i) => a + log.tricks[i], 0);
       if (log.made !== got >= log.bid) fails.push('tuttu/battı yanlış');
@@ -71,10 +74,34 @@ function teamTable(bidder: number, now: number): BatakState {
   s = applyAction(s, { type: 'begin', mode: 'team', rounds: 3, fillBots: true }, 'p0', now, rng);
   while (s.phase === 'bidding') {
     const w = s.bidTurn;
-    s = applyAction(s, { type: 'bid', amount: w === bidder ? 13 : (s.high || w !== s.dealer ? 0 : 4) }, `p${w}`, now, rng);
+    s = applyAction(s, { type: 'bid', amount: w === bidder ? 13 : (s.high || w !== s.dealer ? 0 : minBidFor(s)) }, `p${w}`, now, rng);
   }
   if (dummyOf(s) !== -1 || redact(s).hands.flat().some((c) => c >= 0)) fails.push('koz seçilmeden el açıldı');
   return applyAction(s, { type: 'trump', suit: Math.floor(rng() * 4) as Suit }, `p${bidder}`, now, rng);
+}
+// İhale tabanı ve kozla çıkma: eşlide en az 8 ve ilk elden koz serbest; teklide en az 5 (dağıtana kalırsa 4) ve koz düşmeden kozla çıkılmaz.
+let leadChecks = 0;
+for (let g = 0; g < 200; g++) {
+  const team = g % 2 === 1, now = 1_000;
+  let s = waitingTable('p0', 'P0');
+  for (const i of [1, 2, 3]) s = applyAction(s, { type: 'sit', name: `P${i}`, seat: i }, `p${i}`, now, rng);
+  s = applyAction(s, { type: 'begin', mode: team ? 'team' : 'single', rounds: 3, fillBots: true }, 'p0', now, rng);
+  const bid = (amount: number) => applyAction(s, { type: 'bid', amount }, `p${s.bidTurn}`, now, rng);
+  while (s.bidTurn !== s.dealer) {
+    const floor = team ? 8 : 5;
+    if (!throws(() => bid(floor - 1)) || throws(() => bid(floor))) fails.push(`ihale tabanı yanlış (${team ? 'eşli' : 'tekli'})`);
+    s = bid(0);
+  }
+  const floor = team ? 8 : 4;
+  if (!throws(() => bid(0)) || !throws(() => bid(floor - 1))) fails.push('dağıtan tabanın altında kaldı');
+  s = bid(floor);
+  const lead = s.dealer, trump = suitOf(s.hands[lead][0]);
+  s = applyAction(s, { type: 'trump', suit: trump }, `p${lead}`, now, rng);
+  const card = s.hands[lead].find((c) => suitOf(c) === trump) as number;
+  const onlyTrumps = s.hands[lead].every((c) => suitOf(c) === trump);
+  const blocked = throws(() => applyAction(s, { type: 'play', card }, `p${lead}`, now, rng));
+  if (blocked !== (!team && !onlyTrumps)) fails.push(`kozla çıkma yanlış (${team ? 'eşli' : 'tekli'})`);
+  leadChecks++;
 }
 for (let g = 0; g < 200; g++) {
   const bidder = g % 4, dummy = partnerOf(bidder);
@@ -134,4 +161,4 @@ for (let g = 0; g < 40; g++) {
   const gone = applyAction(s, { type: 'leave', userId: `p${dummy}` }, `p${dummy}`, now, rng);
   if (moverOf(gone) !== bidder || gone.deadline !== s.deadline || gone.botAt !== s.botAt) fails.push('ortak kalkınca ihalecinin süresi bozuldu');
 }
-console.log(JSON.stringify({ dummyHands, dummyPlays, hands, madePct: Math.round((100 * made) / hands), multiRound, failCount: fails.length, fails: [...new Set(fails)].slice(0, 8) }, null, 1));
+console.log(JSON.stringify({ leadChecks, teamHands, teamMadePct: Math.round((100 * teamMade) / teamHands), teamForced, dummyHands, dummyPlays, hands, madePct: Math.round((100 * made) / hands), multiRound, failCount: fails.length, fails: [...new Set(fails)].slice(0, 8) }, null, 1));

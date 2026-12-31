@@ -32,7 +32,7 @@ function ModePick({ mode, onMode }: { mode: BatakMode; onMode: (m: BatakMode) =>
       <button type="button" className={mode === 'team' ? 'on' : ''} onClick={() => onMode('team')}>
         <span className="bk-mode-ico">♥♣</span>
         <b>Eşli</b>
-        <small>Karşılıklı oturanlar ortak. Koz belli olunca ihaleyi alanın ortağı elini açar; iki eli de ihaleyi alan oynar.</small>
+        <small>Karşılıklı oturanlar ortak. İhale en az 8, kozla ilk elden çıkılabilir. Koz belli olunca ihaleyi alanın ortağı elini açar; iki eli de ihaleyi alan oynar.</small>
       </button>
     </div>
   );

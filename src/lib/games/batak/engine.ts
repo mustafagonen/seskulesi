@@ -4,6 +4,8 @@ import type { BatakAction, BatakMode, BatakState, Contract, HandLog, Suit } from
 export const SEATS = 4;
 export const MIN_BID = 5;
 export const DEALER_MIN_BID = 4;
+/** Eşli oyunda ihale en az 8'den açılır; herkes pas geçip ihale dağıtana kalsa da. */
+export const TEAM_MIN_BID = 8;
 export const BID_MS = 25_000;
 export const TURN_MS = 30_000;
 /** Süresini iki kez kaçıran oyuncunun yerine oynanana kadar beklenen süre. */
@@ -83,7 +85,8 @@ export function legalCards(s: BatakState, seat: number, hand = s.hands[seat]): n
   const trumps = bySuit(trump);
   if (s.trick.length === 0) {
     const side = hand.filter((c) => suitOf(c) !== trump);
-    if (side.length === 0) return [...hand];
+    // Eşli oyunda kozla ilk elden bile çıkılabilir; tekli oyunda önce kozun düşmesi gerekir.
+    if (s.mode === 'team' || side.length === 0) return [...hand];
     if (s.trickNo === 0 || !s.broken) return side;
     return [...hand];
   }
@@ -114,6 +117,7 @@ export function legalCards(s: BatakState, seat: number, hand = s.hands[seat]): n
 
 export function minBidFor(s: BatakState): number {
   if (s.high) return Math.min(13, s.high.bid + 1);
+  if (s.mode === 'team') return TEAM_MIN_BID;
   return s.bidTurn === s.dealer ? DEALER_MIN_BID : MIN_BID;
 }
 export const canPass = (s: BatakState) => !(s.bidTurn === s.dealer && !s.high);

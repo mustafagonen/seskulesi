@@ -100,8 +100,8 @@ export const sfx = {
 
 /** Kevin MacLeod (incompetech.com), CC BY 4.0. Lisans gereği adı mağaza ekranında yazar. */
 const TRACKS = ['backbay-lounge', 'airport-lounge', 'bossa-antigua', 'deuces'];
-/** Sohbetin altında kalacak kadar kısık. */
-const MUSIC_VOL = 0.45;
+/** Oyuncular aynı anda odada sesli konuşur: müzik konuşmanın epey altında kalmalı. */
+const MUSIC_VOL = 0.22;
 let player: { el: HTMLAudioElement; gain: GainNode; track: number } | null = null;
 let pausing = 0;
 

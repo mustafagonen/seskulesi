@@ -52,7 +52,7 @@ export interface BatakState {
   turn: number;
   trickNo: number;
   tricksWon: number[];
-  /** Koz bir önceki elde oynandı mı (koz açılabilir). */
+  /** Koz bir önceki elde oynandı mı (tekli oyunda kozla çıkılabilir). */
   broken: boolean;
   lastTrick: { cards: { seat: number; card: number }[]; winner: number } | null;
   /** Bu elde kapanan eller, sırayla (kazananın önünde kapalı deste olarak durur). */

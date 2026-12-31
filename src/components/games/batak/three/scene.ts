@@ -213,23 +213,30 @@ export class BatakScene {
     const n = hand.length;
     const half = Math.ceil(n / 2);
     const side = rel % 2 === 1;
+    const suit = (x: number) => Math.floor(x / 13);
     // Her kartın panel üzerindeki yeri (x sağa, y yukarı).
     const at: [number, number][] = [];
     let s: number;
     let c: THREE.Vector3;
     if (side && portrait) {
+      // İki sütun; sütunlar çok uzamıyorsa bir renk ikiye bölünmez.
       s = 0.95; c = new THREE.Vector3(rel === 1 ? -2.9 : 2.9, 0.4, -0.2);
-      hand.forEach((_, i) => { const col = i < half ? 0 : 1; at.push([(col - 0.5) * 0.95, ((half - 1) / 2 - (i - col * half)) * 0.66]); });
+      const tall = (k: number) => Math.max(k, n - k);
+      const cut = hand.map((_, i) => i).filter((i) => i > 0 && suit(hand[i]) !== suit(hand[i - 1])).sort((x, y) => tall(x) - tall(y))[0];
+      const split = cut !== undefined && tall(cut) <= 8 ? cut : half;
+      const rows = tall(split);
+      const step = Math.min(0.66, 3.96 / Math.max(1, rows - 1));
+      hand.forEach((_, i) => { const col = i < split ? 0 : 1; at.push([(col - 0.5) * 0.95, ((rows - 1) / 2 - (i - col * split)) * step]); });
     } else if (side) {
-      // Her renk ayrı sırada, briçteki yer eli gibi.
-      s = 0.92; c = new THREE.Vector3(rel === 1 ? -4.15 : 4.15, 0.45, -0.1);
-      const suits = [...new Set(hand.map((x) => Math.floor(x / 13)))];
+      // Her renk ayrı sırada, briçteki yer eli gibi; sıralar soldan hizalı.
+      s = 0.92; c = new THREE.Vector3(rel === 1 ? -4 : 4.3, 0.45, -0.1);
+      const suits = [...new Set(hand.map(suit))];
+      const longest = Math.max(...suits.map((su) => hand.filter((x) => suit(x) === su).length));
+      const gap = Math.min(0.46, (3.1 - CW * s) / Math.max(1, longest - 1));
       hand.forEach((x, i) => {
-        const row = suits.indexOf(Math.floor(x / 13));
-        const first = hand.findIndex((y) => Math.floor(y / 13) === suits[row]);
-        const len = hand.filter((y) => Math.floor(y / 13) === suits[row]).length;
-        const gap = Math.min(0.46, (3.1 - CW * s) / Math.max(1, len - 1));
-        at.push([(i - first - (len - 1) / 2) * gap, ((suits.length - 1) / 2 - row) * 0.82]);
+        const row = suits.indexOf(suit(x));
+        const first = hand.findIndex((y) => suit(y) === suits[row]);
+        at.push([(i - first - (longest - 1) / 2) * gap, ((suits.length - 1) / 2 - row) * 0.82]);
       });
     } else {
       s = 1.15; c = rel === 2 ? new THREE.Vector3(0, 0.5, portrait ? -3.77 : -3) : new THREE.Vector3(0, 1.1, portrait ? 4 : 3.7);
@@ -240,12 +247,17 @@ export class BatakScene {
         else at.push([(i - top - (half - 1) / 2) * 0.86, -0.49]);
       });
     }
+    // Eğik panelin alt sırası çuhanın içine girmesin: kartlar kameraya doğru çekilip aynı oranda
+    // küçültülür. Ekrandaki yerleri ve boyları değişmez, yalnızca masanın üstüne çıkarlar.
+    const eye = this.camera.position;
+    const low = c.y + up.y * (Math.min(...at.map((a) => a[1])) - (CH * s) / 2);
+    const near = low < 0.05 ? (eye.y - 0.05) / (eye.y - low) : 1;
     return hand.map((card, i) => {
       const legal = this.input?.myTurn && this.input.legal.has(card);
       const hot = legal && card === this.hovered;
       const p = c.clone().addScaledVector(up, at[i][1] + (legal ? 0.1 : 0) + (hot ? 0.12 : 0)).addScaledVector(dir, i * 0.012 + (hot ? 0.2 : 0));
       p.x += at[i][0];
-      return { p, q, s };
+      return { p: p.sub(eye).multiplyScalar(near).add(eye), q, s: s * near };
     });
   }
   private pilePose(rel: number, j: number, k: number, card: number): Pose {
@@ -437,7 +449,8 @@ export class BatakScene {
   /** Dağıtan yer eliyse düğme açık kartların altında kalmaz, yanına konur. */
   private buttonBeside(rel: number) {
     const side = rel % 2 === 1;
-    if (side) return this.seatPoint(rel, (rel === 1 ? 1 : -1) * (this.portrait ? 3.5 : 2.75), 0.04, this.portrait ? 2.4 : 3.6);
+    // Dikey masada solda benim fişlerim durur; düğme onların sağına konur.
+    if (side) return this.seatPoint(rel, (rel === 1 ? 1 : -1) * (this.portrait ? 3.5 : 2.75), 0.04, this.portrait ? (rel === 1 ? 1.5 : 2.4) : 3.6);
     return this.seatPoint(rel, (rel === 2 ? 1 : -1) * (this.portrait ? 2.6 : 4.9), 0.04, this.portrait ? 2.1 : 1.9);
   }
 

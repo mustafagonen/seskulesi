@@ -12,7 +12,7 @@ import {
   AUTO_MS, BID_MS, canPass, controllerOf, dummyOf, handOpen, legalCards, minBidFor, moverOf, partnerOf, playRuleHint, seatOf,
   SUIT_NAME, SUIT_SYMBOL, suitOf, teamOf, TURN_MS,
 } from '@/lib/games/batak/engine';
-import { botTrump, estimate } from '@/lib/games/batak/bot';
+import { botTrump, estimate, teamEstimate } from '@/lib/games/batak/bot';
 import type { BatakAction, BatakSeat, BatakState, Suit } from '@/lib/games/batak/types';
 
 type Act = (a: Partial<BatakAction> & { type: string }) => Promise<boolean>;
@@ -108,7 +108,9 @@ function BidPanel({ s, my, t, onBid }: { s: BatakState; my: number; t: number; o
   const min = minBidFor(s);
   const hand = s.hands[my];
   const best = botTrump(hand);
-  const est = Math.round(estimate(hand, best) + (s.mode === 'team' ? 1.5 : 0));
+  const est = Math.round(s.mode === 'team' ? teamEstimate(hand, best) : estimate(hand, best));
+  // El en düşük ihaleye yetmiyorsa ve pas geçilebiliyorsa sayı önerilmez.
+  const advice = est < min && canPass(s) ? -1 : Math.max(min, Math.min(13, est));
   const left = Math.max(0, s.deadline - t);
   const amounts = Array.from({ length: 14 - min }, (_, i) => min + i);
   return (
@@ -119,11 +121,11 @@ function BidPanel({ s, my, t, onBid }: { s: BatakState; my: number; t: number; o
       </header>
       <p className="bk-panel-sub">
         {s.high ? <>En yüksek: <b>{s.seats[s.high.seat].name.replace(/\s*\(Bot\)$/, '')} · {s.high.bid}</b></> : canPass(s) ? 'Henüz ihale yok.' : 'Herkes pas geçti: dağıtan olarak ihaleyi sen alırsın.'}
-        <span className="bk-est">Elin yaklaşık <b>{est}</b> el alır (<Suit s={best} /> koz)</span>
+        <span className="bk-est">{s.mode === 'team' ? 'Ortağınla' : 'Elin'} yaklaşık <b>{est}</b> el {s.mode === 'team' ? 'alırsınız' : 'alır'} (<Suit s={best} /> koz)</span>
       </p>
       <div className="bk-bid-grid">
         {amounts.map((n) => (
-          <button key={n} type="button" className={n === Math.max(min, Math.min(13, est)) ? 'hint' : ''} onClick={() => onBid(n)}>{n}</button>
+          <button key={n} type="button" className={n === advice ? 'hint' : ''} onClick={() => onBid(n)}>{n}</button>
         ))}
         <button type="button" className="pass" style={{ '--rest': 7 - (amounts.length % 7) } as CSSProperties} disabled={!canPass(s)} onClick={() => onBid(0)}>Pas</button>
       </div>
@@ -290,7 +292,7 @@ export function BatakTable({ state, userId, now, active, onAction, onBack, onLea
       if (state.phase !== 'handEnd') say({ title: w === my && seated ? 'Eli aldın' : `${name(w)} aldı`, tone: w === my && seated ? 'green' : undefined });
       sfx.card(0); sfx.card(0.08); sfx.card(0.16);
     }
-    if (!p.broken && state.broken && state.phase === 'playing') say({ title: 'Koz kırıldı!', sub: 'Artık kozla el açılabilir', tone: 'red' });
+    if (!team && !p.broken && state.broken && state.phase === 'playing') say({ title: 'Koz kırıldı!', sub: 'Artık kozla el açılabilir', tone: 'red' });
     if (p.phase !== 'handEnd' && state.phase === 'handEnd') {
       const log = state.log[state.log.length - 1];
       const mine = seated && (log.bidder === my || (team && log.bidder === partnerOf(my)));

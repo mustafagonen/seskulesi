@@ -30,6 +30,12 @@ export function estimate(hand: number[], trump: Suit): number {
   return est;
 }
 
+/**
+ * Eşli oyunda iki elin birlikte kaç el alacağı. Katsayılar bot oyunlarından ölçüldü: ortak ortalama
+ * beş el katar, kendi elimdeki fazlalığın bir kısmı onunkiyle çakışır.
+ */
+export const teamEstimate = (hand: number[], trump: Suit) => Math.min(13, 5 + 0.65 * estimate(hand, trump));
+
 export function botTrump(hand: number[]): Suit {
   let best: Suit = 0, bestV = -1;
   for (const su of [0, 1, 2, 3] as Suit[]) {
@@ -42,8 +48,8 @@ export function botTrump(hand: number[]): Suit {
 export function botBid(s: BatakState, seat: number, rng: Rng): number {
   const hand = s.hands[seat];
   const trump = botTrump(hand);
-  const est = estimate(hand, trump) + (s.mode === 'team' ? 1.6 : 0);
-  const target = Math.max(0, Math.min(13, Math.floor(est + 0.75 + (rng() < 0.2 ? 0.5 : 0))));
+  const est = s.mode === 'team' ? teamEstimate(hand, trump) : estimate(hand, trump) + 0.75;
+  const target = Math.max(0, Math.min(13, Math.floor(est + (rng() < 0.2 ? 0.5 : 0))));
   const min = minBidFor(s);
   if (s.mode === 'team' && s.high && s.high.seat === partnerOf(seat) && canPass(s) && target < s.high.bid + 2) return 0;
   if (!canPass(s)) return Math.max(min, Math.min(13, target));
